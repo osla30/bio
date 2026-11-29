@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WBCraft — Western Blot 灰階分析與論文排版工具</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 左側導覽側邊欄 -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">WB</div>
+        <div class="brand-text">
+          <h1>WBCraft</h1>
+          <span>WB 灰階分析工作站</span>
+        </div>
+      </div>
+
+      <nav class="nav-menu" aria-label="主要功能">
+        <button type="button" class="nav-item is-active" data-view="analysis">
+          <span class="nav-icon">◫</span>
+          <span>條帶分析與定量</span>
+        </button>
+        <button type="button" class="nav-item" data-view="layout">
+          <span class="nav-icon">⊞</span>
+          <span>條帶排版編輯</span>
+        </button>
+        <button type="button" class="nav-item" data-view="stats">
+          <span class="nav-icon">◔</span>
+          <span>條帶統計繪圖</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-head">
+          <span>專案與批次圖組</span>
+          <button type="button" id="addGroupBtn" class="icon-btn" title="新增圖組">＋</button>
+        </div>
+        <div id="groupList" class="group-list"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button type="button" id="exportBackupBtn" class="btn-ghost sm" title="去重重複圖片並以 Gzip 壓縮匯出所有專案資料">匯出備份</button>
+        <button type="button" id="importBackupBtn" class="btn-ghost sm" title="從 .wbcraft.gz 或 .json 備份檔還原專案">匯入備份</button>
+        <button type="button" id="resetAllBtn" class="btn-ghost sm danger full-col" title="清除瀏覽器內所有已儲存的圖組、圖片與設定，還原為全新狀態">重置 / 還原預設值</button>
+        <input type="file" id="importBackupInput" accept=".gz,.wbcraft.gz,.json" hidden>
+      </div>
+    </aside>
+
+    <!-- 主內容區 -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title-wrap">
+          <h2 id="viewTitle">條帶分析與定量</h2>
+          <div class="active-group-pill">
+            <span>目前圖組：</span>
+            <input type="text" id="activeGroupNameInput" class="inline-title-input" aria-label="目前圖組名稱">
+            <button type="button" id="duplicateGroupBtn" class="btn-ghost xs" title="複製目前圖組">複製</button>
+            <button type="button" id="deleteGroupBtn" class="btn-ghost xs danger" title="刪除目前圖組">刪除</button>
+          </div>
+        </div>
+        <div class="topbar-meta">
+          <span id="saveStatusBadge" class="status-pill">已自動儲存於本機</span>
+          <span class="version-pill">Static Web v2.0</span>
+        </div>
+      </header>
+
+      <!-- 視圖 1：圖片分析與定量 -->
+      <section id="view-analysis" class="view-pane is-active">
+        <div class="analysis-grid">
+          <!-- 左側：條帶圖片清單（無限制上傳） -->
+          <div class="card blot-list-card">
+            <div class="card-head">
+              <div>
+                <h3>條帶圖片清單</h3>
+                <p class="card-sub">支援無限制上傳 PNG / JPG / WebP / TIFF</p>
+              </div>
+              <span id="blotCountBadge" class="count-badge">0 張</span>
+            </div>
+
+            <div id="uploadDropzone" class="dropzone" tabindex="0" role="button" aria-label="點擊或拖曳上傳條帶圖片">
+              <div class="dropzone-icon">⬆</div>
+              <div class="dropzone-title">點擊選擇或拖曳多張圖片至此</div>
+              <div class="dropzone-hint">不限張數，可一次選取多張內參與目標蛋白原圖</div>
+              <input type="file" id="blotFileInput" accept="image/*,.tif,.tiff" multiple hidden>
+            </div>
+
+            <div id="blotList" class="blot-list"></div>
+          </div>
+
+          <!-- 中間：互動式影像檢視與 ROI 定量畫布 -->
+          <div class="card canvas-card">
+            <div class="card-head canvas-toolbar-head">
+              <div class="canvas-blot-meta">
+                <input type="text" id="blotNameInput" placeholder="蛋白名稱（如 p-AKT / β-Actin）" class="input-compact">
+                <select id="blotRoleSelect" class="input-compact" aria-label="蛋白角色">
+                  <option value="target">目標蛋白</option>
+                  <option value="reference">內參蛋白</option>
+                </select>
+                <div class="input-unit">
+                  <input type="text" id="blotMwInput" placeholder="分子量" class="input-compact mw-input">
+                  <span>kDa</span>
+                </div>
+              </div>
+              <div class="canvas-quick-actions">
+                <button type="button" id="autoAlignRoiBtn" class="btn-secondary sm" title="保持外框不變，將內部泳道分隔線恢復為等寬均分">均分分隔線</button>
+                <button type="button" id="applyRoiAllBtn" class="btn-secondary sm" title="將目前長形框與分隔線間距套用至本圖組所有圖片">套用框選至全部</button>
+                <button type="button" id="clearRoiBtn" class="btn-ghost sm" title="清除目前框選，於畫布拖曳重新拉出長形框">清除選區</button>
+                <button type="button" id="resetImageAdjBtn" class="btn-ghost sm">重設影像</button>
+              </div>
+            </div>
+
+            <div class="image-controls-bar">
+              <label class="ctrl-item">
+                <span>縮放</span>
+                <input type="range" id="zoomRange" min="0.5" max="4" step="0.1" value="1">
+                <span id="zoomVal" class="mono-val">1.0x</span>
+              </label>
+              <button type="button" id="fitCanvasBtn" class="btn-ghost xs" title="縮放恢復為適應畫布">適應畫布</button>
+              <label class="ctrl-item">
+                <span>泳道數</span>
+                <input type="number" id="laneCountInput" min="1" max="30" value="6" class="num-sm">
+              </label>
+              <label class="ctrl-item">
+                <span>條帶極性</span>
+                <select id="bandPolaritySelect" class="input-compact">
+                  <option value="dark">深色條帶（白底黑帶）</option>
+                  <option value="light">淺色條帶（黑底白帶）</option>
+                </select>
+              </label>
+              <label class="ctrl-item" id="bitDepthModeWrap" style="display:none;" title="偵測到 16-bit TIFF 原圖：可選擇以 8-bit（ImageJ 標準）或 16-bit 無損原圖進行定量">
+                <span>定量位元</span>
+                <select id="bitDepthModeSelect" class="input-compact">
+                  <option value="8bit" selected>8-bit 灰階（ImageJ 標準）</option>
+                  <option value="16bit">16-bit 原圖（0–65535）</option>
+                </select>
+              </label>
+              <label class="ctrl-item">
+                <span>背景扣除</span>
+                <select id="bgModeSelect" class="input-compact">
+                  <option value="profile_baseline" selected>ImageJ 峰谷基線扣除 (Gel Analyzer)</option>
+                  <option value="rolling_ball">ImageJ / Bio-Rad 滾球扣除 (Rolling Disk)</option>
+                  <option value="local_border">Bio-Rad 局部邊界中位數扣除</option>
+                  <option value="none">不扣除背景 (Raw IntDen)</option>
+                </select>
+              </label>
+              <label class="ctrl-item" id="rollingRadiusWrap" style="display:none;" title="滾球半徑越大越能保留寬條帶，預設 50px（同 ImageJ）">
+                <span>滾球半徑</span>
+                <input type="number" id="rollingRadiusInput" min="10" max="250" step="5" value="50" class="num-sm">
+                <span>px</span>
+              </label>
+              <label class="ctrl-item" title="僅調整預覽與排版視覺，不影響原圖灰階定量">
+                <span>預覽亮度</span>
+                <input type="range" id="brightnessRange" min="-100" max="100" value="0">
+              </label>
+              <label class="ctrl-item" title="僅調整預覽與排版視覺，不影響原圖灰階定量">
+                <span>預覽對比</span>
+                <input type="range" id="contrastRange" min="-100" max="100" value="0">
+              </label>
+              <label class="ctrl-item">
+                <span>旋轉</span>
+                <input type="range" id="rotateRange" min="-15" max="15" step="0.2" value="0">
+                <span id="rotateVal" class="mono-val">0°</span>
+              </label>
+              <label class="ctrl-check">
+                <input type="checkbox" id="invertCheck">
+                <span>反相</span>
+              </label>
+              <button type="button" id="rotate90Btn" class="btn-ghost xs" title="順時針旋轉 90°">↻ 90°</button>
+              <button type="button" id="flipHBtn" class="btn-ghost xs" title="水平翻轉">⇄</button>
+            </div>
+
+            <div id="canvasStage" class="canvas-stage">
+              <div id="canvasEmptyState" class="empty-state">
+                <p>尚未選擇條帶圖片</p>
+                <span>請從左側上傳一張或多張 Western Blot 圖片開始分析</span>
+              </div>
+              <canvas id="blotCanvas" hidden></canvas>
+            </div>
+            <div class="canvas-footer-hint">
+              <span><b style="color:#047857;">✓ 操作方式：</b>在圖片空白處拖曳即可拉出長形測量框並自動等分泳道；拖曳上方 <b>↔</b> 按鈕可微調各泳道間距；拖曳外框邊角可縮放或移動整組框選（亮度/對比僅供預覽，定量永遠鎖定原圖像素）。</span>
+            </div>
+          </div>
+
+          <!-- 下方全寬：樣本分組設定與灰階定量結果表 -->
+          <div class="card results-card">
+            <div class="card-head">
+              <div>
+                <h3>灰階定量結果與泳道設定</h3>
+                <p class="card-sub">即時計算各泳道積分灰階值（IntDen）、目標/內參比值與歸一化相對表達量</p>
+              </div>
+              <div class="card-actions">
+                <label class="ctrl-item">
+                  <span>內參基準</span>
+                  <select id="refBlotSelect" class="input-compact"></select>
+                </label>
+                <label class="ctrl-item">
+                  <span>歸一化對照組</span>
+                  <select id="controlGroupSelect" class="input-compact"></select>
+                </label>
+                <button type="button" id="exportQuantCsvBtn" class="btn-primary sm">匯出 CSV 表格</button>
+              </div>
+            </div>
+
+            <div class="lane-meta-editor">
+              <div class="lane-meta-label">泳道樣本與分組標籤（修改後同步套用至排版與統計）：</div>
+              <div id="laneMetaGrid" class="lane-meta-grid"></div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table" id="quantTable">
+                <thead id="quantTableHead"></thead>
+                <tbody id="quantTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 視圖 2：論文排版編輯 -->
+      <section id="view-layout" class="view-pane">
+        <div class="layout-grid">
+          <div class="card layout-controls-card">
+            <div class="card-head">
+              <h3>排版樣式設定</h3>
+            </div>
+            <div class="form-stack">
+              <label class="field-row">
+                <span>條帶顯示高度 (px)</span>
+                <input type="number" id="layoutStripHeight" min="24" max="200" value="54" class="input-compact">
+              </label>
+              <label class="field-row">
+                <span>條帶顯示寬度 (px)</span>
+                <input type="number" id="layoutStripWidth" min="180" max="1200" value="440" class="input-compact">
+              </label>
+              <label class="field-row">
+                <span>列間距 (px)</span>
+                <input type="number" id="layoutRowGap" min="2" max="48" value="10" class="input-compact">
+              </label>
+              <label class="field-row">
+                <span>條帶裁切上下留白 (%)</span>
+                <input type="number" id="layoutPadY" min="0" max="100" value="25" class="input-compact">
+              </label>
+              <label class="field-row">
+                <span>字型大小 (px)</span>
+                <input type="number" id="layoutFontSize" min="10" max="28" value="14" class="input-compact">
+              </label>
+              <label class="field-row">
+                <span>字型</span>
+                <select id="layoutFontFamily" class="input-compact">
+                  <option value="Arial, Helvetica, sans-serif">Arial (期刊標準)</option>
+                  <option value="'Times New Roman', serif">Times New Roman</option>
+                  <option value="'Segoe UI', 'Microsoft JhengHei', sans-serif">微軟正黑體 / Sans</option>
+                </select>
+              </label>
+              <label class="ctrl-check">
+                <input type="checkbox" id="layoutShowBorder" checked>
+                <span>顯示條帶外框線</span>
+              </label>
+              <label class="field-row" id="layoutBorderWidthRow">
+                <span>外框線粗細</span>
+                <span style="display:inline-flex;align-items:center;gap:6px;">
+                  <input type="range" id="layoutBorderWidth" min="0.5" max="5" step="0.1" value="1.2" style="width:96px;accent-color:var(--primary);">
+                  <span id="layoutBorderWidthVal" class="mono-val">1.2px</span>
+                </span>
+              </label>
+              <label class="ctrl-check">
+                <input type="checkbox" id="layoutShowMw" checked>
+                <span>顯示分子量 (kDa)</span>
+              </label>
+              <label class="ctrl-check">
+                <input type="checkbox" id="layoutSwapLabels">
+                <span>交換蛋白 / 分子量位置（左 kDa、右蛋白）</span>
+              </label>
+              <label class="ctrl-check">
+                <input type="checkbox" id="layoutShowLaneLabels" checked>
+                <span>頂部顯示泳道 / 分組標籤</span>
+              </label>
+              <label class="ctrl-check">
+                <input type="checkbox" id="layoutGroupBrackets" checked>
+                <span>以分組橫線彙整相同分組</span>
+              </label>
+            </div>
+
+            <div class="divider"></div>
+            <div class="card-head compact">
+              <h4>條帶排序與顯示</h4>
+            </div>
+            <div id="layoutOrderList" class="layout-order-list"></div>
+
+            <div class="divider"></div>
+            <div class="export-stack">
+              <button type="button" id="exportLayoutPngBtn" class="btn-primary">匯出高解析 PNG (300 DPI)</button>
+              <button type="button" id="exportLayoutSvgBtn" class="btn-secondary">匯出可編輯 SVG (AI / PPT)</button>
+            </div>
+          </div>
+
+          <div class="card layout-preview-card">
+            <div class="card-head">
+              <div>
+                <h3>即時排版預覽</h3>
+                <p class="card-sub">自動依各圖 ROI 裁切對齊，可直接匯出論文級 SVG 或高解析 PNG</p>
+              </div>
+              <button type="button" id="refreshLayoutBtn" class="btn-ghost sm">重新整理預覽</button>
+            </div>
+            <div id="layoutPreviewStage" class="layout-preview-stage"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 視圖 3：跨圖組統計繪圖 -->
+      <section id="view-stats" class="view-pane">
+        <div class="stats-grid">
+          <div class="card stats-config-card">
+            <div class="card-head">
+              <h3>納入統計的圖組</h3>
+              <button type="button" id="statsSelectAllBtn" class="btn-ghost xs">全選</button>
+            </div>
+            <div id="statsGroupCheckboxes" class="stats-group-checks"></div>
+
+            <div class="divider"></div>
+            <div class="form-stack">
+              <label class="field-col">
+                <span>目標蛋白</span>
+                <select id="statsProteinSelect" class="input-compact"></select>
+              </label>
+              <label class="field-col">
+                <span>統計指標</span>
+                <select id="statsMetricSelect" class="input-compact">
+                  <option value="ratio">目標 / 內參比值</option>
+                  <option value="raw">扣除背景原始灰階值</option>
+                </select>
+              </label>
+              <label class="field-col">
+                <span>實驗設計模式</span>
+                <select id="statsDesignModeSelect" class="input-compact">
+                  <option value="unpaired" selected>獨立樣本 (Unpaired)</option>
+                  <option value="paired">配對 / 重複測量 (Paired / RM-ANOVA)</option>
+                </select>
+              </label>
+              <label class="field-col">
+                <span>統計檢定方法</span>
+                <select id="statsTestMethodSelect" class="input-compact">
+                  <option value="anova_dunnett" selected>ANOVA + Dunnett's（多組 vs 對照組）</option>
+                  <option value="anova_tukey">ANOVA + Tukey-Kramer（任意兩兩比較）</option>
+                  <option value="welch">t-test（兩組比較：Welch / Paired）</option>
+                </select>
+              </label>
+              <label class="ctrl-check">
+                <input type="checkbox" id="statsNormalizeCheck" checked>
+                <span>依對照組均值歸一化（對照組 = 1.0）</span>
+              </label>
+              <label class="ctrl-check">
+                <input type="checkbox" id="statsPerBatchNormCheck" checked>
+                <span>跨圖組逐批次歸一化（消除跨膜誤差）</span>
+              </label>
+              <label class="ctrl-check">
+                <input type="checkbox" id="statsLog2Check">
+                <span>Log2 轉換統計（圖表維持線性）</span>
+              </label>
+              <label class="field-col">
+                <span>對照組（用於歸一化與檢定基準）</span>
+                <select id="statsControlSelect" class="input-compact"></select>
+              </label>
+              <label class="field-col">
+                <span>誤差線類型</span>
+                <select id="statsErrorBarSelect" class="input-compact">
+                  <option value="sd">Mean ± SD</option>
+                  <option value="sem">Mean ± SEM</option>
+                </select>
+              </label>
+              <label class="ctrl-check">
+                <input type="checkbox" id="statsShowDotsCheck" checked>
+                <span>疊加個別樣本散點</span>
+              </label>
+              <label class="ctrl-check">
+                <input type="checkbox" id="statsShowSigCheck" checked>
+                <span>顯示顯著性標記</span>
+              </label>
+            </div>
+
+            <div class="divider"></div>
+            <div class="export-stack">
+              <button type="button" id="exportStatsSvgBtn" class="btn-primary">匯出統計圖 SVG</button>
+              <button type="button" id="exportStatsPngBtn" class="btn-secondary">匯出統計圖 PNG</button>
+              <button type="button" id="exportStatsCsvBtn" class="btn-ghost">匯出統計摘要 CSV</button>
+            </div>
+          </div>
+
+          <div class="stats-main-col">
+            <div id="statsWarningsBox" class="stats-warnings" hidden></div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3>相對表達量統計圖</h3>
+                  <p id="statsMethodSubtitle" class="card-sub">One-way ANOVA + Dunnett's 多重比較（vs 對照組）：* p&lt;0.05, ** p&lt;0.01, *** p&lt;0.001, **** p&lt;0.0001</p>
+                </div>
+              </div>
+              <div id="statsChartWrap" class="stats-chart-wrap"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>分組統計摘要</h3>
+                <span id="statsAnovaBanner" class="status-pill" hidden></span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>實驗分組</th>
+                      <th>樣本數 (n)</th>
+                      <th>平均值 (Mean)</th>
+                      <th>標準差 (SD)</th>
+                      <th>標準誤 (SEM)</th>
+                      <th id="statsPValColHead">校正 p 值 (vs 對照組)</th>
+                      <th>顯著性</th>
+                    </tr>
+                  </thead>
+                  <tbody id="statsSummaryBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div id="statsPairwiseCard" class="card" hidden>
+              <div class="card-head">
+                <div>
+                  <h3>Tukey-Kramer 兩兩互相比較結果</h3>
+                  <p class="card-sub">精確 Studentized Range 分布積分計算之多重比較校正 p 值</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>比較組別</th>
+                      <th class="num-cell">均值差 (Mean Diff)</th>
+                      <th class="num-cell">q 值</th>
+                      <th class="num-cell">Tukey 校正 p 值</th>
+                      <th>顯著性</th>
+                    </tr>
+                  </thead>
+                  <tbody id="statsPairwiseBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 輕量通知條 -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="./db.js"></script>
+  <script src="./quant.js"></script>
+  <script src="./layout-composer.js"></script>
+  <script src="./stats.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
