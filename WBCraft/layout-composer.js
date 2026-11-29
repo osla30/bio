@@ -35,7 +35,8 @@
     const roiW = Math.max(0.05, maxX - minX);
     const roiH = Math.max(0.05, maxY - minY);
     const padX = roiW * 0.04;
-    const padY = roiH * (Number(padYPct || 25) / 100);
+    const parsedPadY = padYPct === "" || padYPct == null ? 25 : Number(padYPct);
+    const padY = roiH * (Math.max(0, Number.isFinite(parsedPadY) ? parsedPadY : 25) / 100);
 
     const sx = Math.max(0, Math.round((minX - padX) * w));
     const sy = Math.max(0, Math.round((minY - padY) * h));
@@ -58,7 +59,8 @@
   function buildLayoutSvg(strips, lanes, cfg) {
     const stripW = Number(cfg.stripWidth) || 440;
     const stripH = Number(cfg.stripHeight) || 54;
-    const rowGap = Number(cfg.rowGap) || 10;
+    const parsedGap = cfg.rowGap === "" || cfg.rowGap == null ? 10 : Number(cfg.rowGap);
+    const rowGap = Math.max(0, Number.isFinite(parsedGap) ? parsedGap : 10);
     const fontSize = Number(cfg.fontSize) || 14;
     const fontFamily = cfg.fontFamily || "Arial, Helvetica, sans-serif";
     const showBorder = Boolean(cfg.showBorder);
@@ -85,10 +87,15 @@
     );
     parts.push(`<rect x="0" y="0" width="${totalW}" height="${totalH}" fill="#ffffff"/>`);
 
-    // 頂部泳道與分組標籤
+    // 頂部泳道與分組標籤（支援依實際 ↔ 分隔線比例對齊泳道中心）
     if (showLaneLabels && lanes && lanes.length) {
       const n = lanes.length;
-      const laneW = stripW / n;
+      const customDivs = Array.isArray(cfg.dividers) && cfg.dividers.length === n - 1 ? cfg.dividers : null;
+      // 裁切時左右各有 padX = 0.04 * roiW，因此框內比例 f 對應條帶寬度 (0.04 + f) / 1.08
+      const fracToX = (f) => leftPad + ((0.04 + f) / 1.08) * stripW;
+      const laneEdges = customDivs
+        ? [0, ...customDivs, 1].map(fracToX)
+        : Array.from({ length: n + 1 }, (_, i) => leftPad + (i / n) * stripW);
 
       if (groupBrackets) {
         // 合併連續相同分組名稱繪製橫線與置中分組標題
@@ -99,8 +106,8 @@
           while (end + 1 < n && (lanes[end + 1].group || "").trim() === gName) {
             end++;
           }
-          const gx1 = leftPad + start * laneW + 4;
-          const gx2 = leftPad + (end + 1) * laneW - 4;
+          const gx1 = laneEdges[start] + 4;
+          const gx2 = laneEdges[end + 1] - 4;
           const gMid = (gx1 + gx2) / 2;
           if (gName) {
             parts.push(
@@ -116,7 +123,7 @@
 
       const labelY = groupBrackets ? 46 : 24;
       for (let i = 0; i < n; i++) {
-        const cx = leftPad + (i + 0.5) * laneW;
+        const cx = (laneEdges[i] + laneEdges[i + 1]) / 2;
         const label = lanes[i].name || `L${i + 1}`;
         parts.push(
           `<text x="${cx.toFixed(1)}" y="${labelY}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${Math.max(10, fontSize - 2)}" fill="#374151">${escapeXml(label)}</text>`

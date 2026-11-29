@@ -154,6 +154,7 @@
       rotate: Number(blot.adj?.rotate || 0),
       rotate90: Number(blot.adj?.rotate90 || 0),
       flipH: Boolean(blot.adj?.flipH),
+      polarity: blot.raw16 ? (blot.polarity || "dark") : "dark",
     });
     const cached = rawGeoCache.get(blot.id);
     if (cached && cached.key === geoKey) return cached;
@@ -161,7 +162,13 @@
     const canvas = window.BlotQuant.renderRawGeometryCanvas(img, blot.adj || {});
     let raw16Info = null;
     if (blot.raw16 && blot.raw16.length && blot.width && blot.height) {
-      raw16Info = window.BlotQuant.transformRaw16(blot.raw16, blot.width, blot.height, blot.adj || {});
+      raw16Info = window.BlotQuant.transformRaw16(
+        blot.raw16,
+        blot.width,
+        blot.height,
+        blot.adj || {},
+        blot.polarity || "dark"
+      );
     }
     const entry = { key: geoKey, canvas, raw16Info };
     rawGeoCache.set(blot.id, entry);
@@ -305,7 +312,7 @@
     }
 
     listEl.innerHTML = grp.blots
-      .map((b) => {
+      .map((b, idx) => {
         const isRef = b.role === "reference";
         return `
         <div class="blot-item ${b.id === activeBlot?.id ? "is-active" : ""}" data-blot-id="${b.id}">
@@ -317,7 +324,11 @@
               ${b.mw ? `<span class="tag-mw">${escapeHtml(b.mw)} kDa</span>` : ""}
             </div>
           </div>
-          <button type="button" class="btn-ghost xs danger" data-delete-blot="${b.id}" title="刪除此圖片">✕</button>
+          <div class="blot-item-actions">
+            <button type="button" class="btn-ghost xs" data-move-analysis-blot="${idx}" data-dir="-1" title="上移" ${idx === 0 ? "disabled" : ""}>↑</button>
+            <button type="button" class="btn-ghost xs" data-move-analysis-blot="${idx}" data-dir="1" title="下移" ${idx === grp.blots.length - 1 ? "disabled" : ""}>↓</button>
+            <button type="button" class="btn-ghost xs danger" data-delete-blot="${b.id}" title="刪除此圖片">✕</button>
+          </div>
         </div>`;
       })
       .join("");
@@ -618,7 +629,7 @@
         const satPixels = q.saturatedPixels ?? 0;
         const satPct = q.saturatedPct ?? 0;
         const refNet = refBlot ? refQList[i]?.netIntDen ?? 0 : 0;
-        const ratio = refBlot && refNet > 0 ? net / refNet : net;
+        const ratio = refBlot ? (refNet > 0 ? net / refNet : null) : net;
         ratios.push({ laneIdx: i, net, raw, bgMean, satPixels, satPct, ratio });
       }
 
@@ -626,7 +637,7 @@
       const ctrlVals = ratios
         .filter((r) => (grp.lanes[r.laneIdx]?.group || "").trim() === grp.controlGroup)
         .map((r) => r.ratio)
-        .filter((v) => Number.isFinite(v) && v > 0);
+        .filter((v) => v != null && Number.isFinite(v) && v > 0);
       const ctrlMean = ctrlVals.length
         ? ctrlVals.reduce((s, v) => s + v, 0) / ctrlVals.length
         : 0;
@@ -647,7 +658,7 @@
           satPixels: r.satPixels,
           satPct: r.satPct,
           ratio: refBlot ? r.ratio : null,
-          normalized: ctrlMean > 0 ? r.ratio / ctrlMean : null,
+          normalized: ctrlMean > 0 && r.ratio != null ? r.ratio / ctrlMean : null,
         });
       });
     }
@@ -852,7 +863,8 @@
           origBox: JSON.parse(JSON.stringify(blot.stripBox)),
         };
       } else {
-        // 在空白處拖曳 → 拉出全新長形測量框並依泳道數自動等分
+        // 在空白處拖曳 → 拉出全新長形測量框並依泳道數自動等分（同時備份舊框避免輕點誤清）
+        const prevBox = blot.stripBox ? JSON.parse(JSON.stringify(blot.stripBox)) : null;
         const sx = Math.max(0, Math.min(1, pt.x));
         const sy = Math.max(0, Math.min(1, pt.y));
         blot.stripBox = {
@@ -866,6 +878,7 @@
           mode: "draw",
           startX: sx,
           startY: sy,
+          prevBox,
         };
       }
       canvas.setPointerCapture(e.pointerId);
@@ -938,13 +951,14 @@
     canvas.addEventListener("pointerup", async () => {
       if (!dragState) return;
       const mode = dragState.mode;
+      const prevBox = dragState.prevBox;
       dragState = null;
       const grp = getActiveGroup();
       const blot = getActiveBlot();
       if (grp && blot) {
-        // 若使用者只是輕點空白處沒有拉出框，恢復合理最小框或維持不誤清
+        // 若使用者只是輕點空白處沒有拉出框，還原原本已調好的框選，避免誤清
         if (mode === "draw" && blot.stripBox && (blot.stripBox.w < 0.03 || blot.stripBox.h < 0.025)) {
-          blot.stripBox = createDefaultStripBox(grp.laneCount);
+          blot.stripBox = prevBox !== undefined ? prevBox : null;
         }
         syncRoisFromStripBox(blot, grp.laneCount);
         await recomputeBlotQuant(blot, grp.laneCount);
@@ -1020,7 +1034,11 @@
       });
     }
 
-    lastLayoutSvg = window.BlotLayout.buildLayoutSvg(strips, grp.lanes, cfg);
+    const firstDividers = visibleBlots[0]?.stripBox?.dividers || null;
+    lastLayoutSvg = window.BlotLayout.buildLayoutSvg(strips, grp.lanes, {
+      ...cfg,
+      dividers: firstDividers,
+    });
     document.getElementById("layoutPreviewStage").innerHTML = lastLayoutSvg.svg;
   }
 
@@ -1429,10 +1447,23 @@
     document.getElementById("duplicateGroupBtn").addEventListener("click", () => {
       const grp = getActiveGroup();
       if (!grp) return;
-      const copy = JSON.parse(JSON.stringify(grp));
+      const copy = typeof structuredClone === "function" ? structuredClone(grp) : JSON.parse(JSON.stringify(grp));
       copy.id = uid("grp");
       copy.name = `${grp.name} (副本)`;
-      copy.blots.forEach((b) => (b.id = uid("blot")));
+      const idMap = new Map();
+      copy.blots.forEach((b, idx) => {
+        const oldId = b.id;
+        const newId = uid("blot");
+        b.id = newId;
+        idMap.set(oldId, newId);
+        // 若環境不支援 structuredClone，補還原 16-bit Uint16Array
+        if (grp.blots[idx]?.raw16 instanceof Uint16Array && !(b.raw16 instanceof Uint16Array)) {
+          b.raw16 = new Uint16Array(grp.blots[idx].raw16);
+        }
+      });
+      if (copy.refBlotId && idMap.has(copy.refBlotId)) {
+        copy.refBlotId = idMap.get(copy.refBlotId);
+      }
       state.groups.push(copy);
       state.activeGroupId = copy.id;
       state.activeBlotId = copy.blots[0]?.id || "";
@@ -1548,11 +1579,29 @@
       fileInput.value = "";
     });
 
-    // Blot List Selection & Deletion
+    // Blot List Selection, Reordering & Deletion
     document.getElementById("blotList").addEventListener("click", async (e) => {
-      const delBtn = e.target.closest("[data-delete-blot]");
       const grp = getActiveGroup();
       if (!grp) return;
+
+      const moveBtn = e.target.closest("[data-move-analysis-blot]");
+      if (moveBtn) {
+        e.stopPropagation();
+        const idx = Number(moveBtn.dataset.moveAnalysisBlot);
+        const dir = Number(moveBtn.dataset.dir);
+        const target = idx + dir;
+        if (target >= 0 && target < grp.blots.length) {
+          const [moved] = grp.blots.splice(idx, 1);
+          grp.blots.splice(target, 0, moved);
+          scheduleSave();
+          renderBlotList();
+          renderQuantSelectors();
+          renderQuantTable();
+        }
+        return;
+      }
+
+      const delBtn = e.target.closest("[data-delete-blot]");
       if (delBtn) {
         e.stopPropagation();
         const bid = delBtn.dataset.deleteBlot;
@@ -1798,11 +1847,13 @@
       document.getElementById(id).addEventListener("input", () => {
         const grp = getActiveGroup();
         if (!grp) return;
+        const rawGap = document.getElementById("layoutRowGap").value;
+        const rawPadY = document.getElementById("layoutPadY").value;
         grp.layout = {
           stripHeight: Number(document.getElementById("layoutStripHeight").value) || 54,
           stripWidth: Number(document.getElementById("layoutStripWidth").value) || 440,
-          rowGap: Number(document.getElementById("layoutRowGap").value) || 10,
-          padY: Number(document.getElementById("layoutPadY").value) || 25,
+          rowGap: rawGap === "" ? 10 : Math.max(0, Number(rawGap)),
+          padY: rawPadY === "" ? 25 : Math.max(0, Number(rawPadY)),
           fontSize: Number(document.getElementById("layoutFontSize").value) || 14,
           fontFamily: document.getElementById("layoutFontFamily").value,
           showBorder: document.getElementById("layoutShowBorder").checked,

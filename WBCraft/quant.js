@@ -288,7 +288,7 @@
   /**
    * 將 16-bit 原始灰階矩陣做同樣的幾何旋轉/翻轉（雙線性內插），保留完整 16-bit 精度
    */
-  function transformRaw16(raw16, srcW, srcH, adj) {
+  function transformRaw16(raw16, srcW, srcH, adj, polarity = "dark") {
     const rotDeg = Number(adj?.rotate || 0) + Number(adj?.rotate90 || 0);
     const swapDims = Math.abs(Number(adj?.rotate90 || 0)) % 180 === 90;
     const flipH = Boolean(adj?.flipH);
@@ -300,6 +300,7 @@
     const dstW = swapDims ? srcH : srcW;
     const dstH = swapDims ? srcW : srcH;
     const out = new Float32Array(dstW * dstH);
+    const fillVal = polarity === "light" ? 0 : 65535;
     const rad = (-rotDeg * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
@@ -320,7 +321,7 @@
         if (ix >= 0 && ix < srcW && iy >= 0 && iy < srcH) {
           out[y * dstW + x] = raw16[iy * srcW + ix];
         } else {
-          out[y * dstW + x] = 65535;
+          out[y * dstW + x] = fillVal;
         }
       }
     }
