@@ -18,6 +18,7 @@
   let rawGeoCache = new Map(); // blotId -> { key, canvas, raw16Info } (期刊級原圖定量用)
   let lastLayoutSvg = null;
   let lastStatsSvg = null;
+  let autoSwitchedFromMethod = null;
   let saveTimer = null;
 
   // Canvas drag & zoom state
@@ -1068,21 +1069,51 @@
     const selectedGroupIds = [...document.querySelectorAll(".stats-grp-cb:checked")].map((el) => el.value);
     const selectedGroups = state.groups.filter((g) => selectedGroupIds.includes(g.id));
 
-    // 收集所有可用蛋白名稱
-    const proteinSet = new Set();
-    selectedGroups.forEach((g) => g.blots.forEach((b) => proteinSet.add(b.name)));
-    const proteins = [...proteinSet];
+    const metric = document.getElementById("statsMetricSelect").value;
+
+    // 依統計指標動態過濾可選蛋白：
+    // - ratio（目標 / 內參比值）：排除作為內參基準或角色為內參的蛋白（避免自己除以自己恆等於 1）
+    // - raw（扣除背景原始灰階值）：保留內參蛋白並排於後方標註 [內參 / QC]，方便檢視內參穩定度
+    const proteinMeta = new Map(); // name -> { hasTarget: boolean, hasRef: boolean }
+    selectedGroups.forEach((g) => {
+      g.blots.forEach((b) => {
+        const isRef = b.id === g.refBlotId || b.role === "reference";
+        if (!proteinMeta.has(b.name)) {
+          proteinMeta.set(b.name, { hasTarget: false, hasRef: false });
+        }
+        const meta = proteinMeta.get(b.name);
+        if (isRef) meta.hasRef = true;
+        else meta.hasTarget = true;
+      });
+    });
+
+    const targetProteins = [];
+    const refOnlyProteins = [];
+    for (const [name, meta] of proteinMeta.entries()) {
+      if (meta.hasTarget) targetProteins.push({ name, isRefOnly: false });
+      else if (meta.hasRef) refOnlyProteins.push({ name, isRefOnly: true });
+    }
+
+    const proteinOptions =
+      metric === "ratio" ? targetProteins : [...targetProteins, ...refOnlyProteins];
 
     const proteinSel = document.getElementById("statsProteinSelect");
     const prevProtein = proteinSel.value;
-    proteinSel.innerHTML = proteins.length
-      ? proteins.map((p) => `<option value="${escapeHtml(p)}" ${p === prevProtein ? "selected" : ""}>${escapeHtml(p)}</option>`).join("")
-      : `<option value="">（尚無資料）</option>`;
+    proteinSel.innerHTML = proteinOptions.length
+      ? proteinOptions
+          .map(
+            (p) =>
+              `<option value="${escapeHtml(p.name)}" ${p.name === prevProtein ? "selected" : ""}>${escapeHtml(p.name)}${p.isRefOnly ? " [內參 / QC]" : ""}</option>`
+          )
+          .join("")
+      : `<option value="">${
+          metric === "ratio" && refOnlyProteins.length
+            ? "（無目標蛋白，可改選原始灰階值檢視內參）"
+            : "（尚無資料）"
+        }</option>`;
     const targetProtein = proteinSel.value;
 
-    const metric = document.getElementById("statsMetricSelect").value;
     const isPaired = document.getElementById("statsDesignModeSelect").value === "paired";
-    const testMethod = document.getElementById("statsTestMethodSelect").value;
     const normalize = document.getElementById("statsNormalizeCheck").checked;
     const perBatchNorm = document.getElementById("statsPerBatchNormCheck").checked;
     const useLog2 = document.getElementById("statsLog2Check").checked;
@@ -1096,6 +1127,53 @@
     const warningsBox = document.getElementById("statsWarningsBox");
     const pairwiseCard = document.getElementById("statsPairwiseCard");
     const pairwiseBody = document.getElementById("statsPairwiseBody");
+
+    // 收集該蛋白的跨圖組記錄（帶入 batchId 以支援逐批次歸一化）
+    const records = [];
+    const missingRefGroups = [];
+    selectedGroups.forEach((g) => {
+      const metrics = computeGroupMetrics(g);
+      const matched = metrics.filter(
+        (m) => m.protein === targetProtein && !(metric === "ratio" && m.blotId === g.refBlotId)
+      );
+      if (!matched.length) return;
+      if (metric === "ratio" && matched.every((m) => m.ratio == null)) {
+        missingRefGroups.push(g.name);
+        return;
+      }
+      matched.forEach((m) => {
+        const val = metric === "ratio" ? m.ratio : m.netIntDen;
+        if (val != null && Number.isFinite(val)) {
+          records.push({ group: m.group, value: val, batchId: g.id });
+        }
+      });
+    });
+
+    const expGroups = [...new Set(records.map((r) => r.group))];
+
+    // 兩組防呆：當組數剛好為 2 時，自動切換為 t-test 並停用 ANOVA 選項；恢復 3 組以上時重新啟用並還原先前選擇
+    const testMethodSel = document.getElementById("statsTestMethodSelect");
+    const isTwoGroups = expGroups.length === 2;
+    const anovaOptions = [...testMethodSel.options].filter(
+      (opt) => opt.value === "anova_dunnett" || opt.value === "anova_tukey"
+    );
+    if (isTwoGroups) {
+      if (
+        (testMethodSel.value === "anova_dunnett" || testMethodSel.value === "anova_tukey") &&
+        !autoSwitchedFromMethod
+      ) {
+        autoSwitchedFromMethod = testMethodSel.value;
+      }
+      anovaOptions.forEach((opt) => (opt.disabled = true));
+      testMethodSel.value = "welch";
+    } else {
+      anovaOptions.forEach((opt) => (opt.disabled = false));
+      if (expGroups.length >= 3 && autoSwitchedFromMethod) {
+        testMethodSel.value = autoSwitchedFromMethod;
+        autoSwitchedFromMethod = null;
+      }
+    }
+    const testMethod = testMethodSel.value;
 
     const anovaPrefix = isPaired ? "RM-ANOVA" : "One-way ANOVA";
     const logSuffix = useLog2 ? " [Log2 尺度]" : "";
@@ -1114,26 +1192,6 @@
       else pHeadEl.textContent = isPaired ? "Paired t 檢定 p 值 (vs 對照組)" : "Welch's t 檢定 p 值 (vs 對照組)";
     }
 
-    // 收集該蛋白的跨圖組記錄（帶入 batchId 以支援逐批次歸一化）
-    const records = [];
-    const missingRefGroups = [];
-    selectedGroups.forEach((g) => {
-      const metrics = computeGroupMetrics(g);
-      const matched = metrics.filter((m) => m.protein === targetProtein);
-      if (!matched.length) return;
-      if (metric === "ratio" && matched.every((m) => m.ratio == null)) {
-        missingRefGroups.push(g.name);
-        return;
-      }
-      matched.forEach((m) => {
-        const val = metric === "ratio" ? m.ratio : m.netIntDen;
-        if (val != null && Number.isFinite(val)) {
-          records.push({ group: m.group, value: val, batchId: g.id });
-        }
-      });
-    });
-
-    const expGroups = [...new Set(records.map((r) => r.group))];
     const ctrlSel = document.getElementById("statsControlSelect");
     const prevCtrl = ctrlSel.value;
     ctrlSel.innerHTML = expGroups.length
@@ -1146,9 +1204,11 @@
 
     if (!records.length) {
       chartWrap.innerHTML = `<div style="color:#64748b;padding:48px;">${
-        missingRefGroups.length
-          ? "所選圖組皆未指定「內參基準」，請先於「條帶分析與定量」選擇內參，或改選「扣除背景原始灰階值」。"
-          : "請先上傳條帶圖片並確認所選圖組包含定量數據"
+        metric === "ratio" && !proteinOptions.length && refOnlyProteins.length
+          ? "所選圖組目前僅包含內參蛋白，在「目標 / 內參比值」模式下無法計算比值；請上傳目標蛋白，或改選「扣除背景原始灰階值」以檢視內參穩定度。"
+          : missingRefGroups.length
+            ? "所選圖組皆未指定「內參基準」，請先於「條帶分析與定量」選擇內參，或改選「扣除背景原始灰階值」。"
+            : "請先上傳條帶圖片並確認所選圖組包含定量數據"
       }</div>`;
       summaryBody.innerHTML = "";
       if (anovaBanner) anovaBanner.hidden = true;

@@ -472,6 +472,11 @@
 
     const groupNames = [...groupLinearMap.keys()];
     const statGroups = groupNames.map((g) => ({ group: g, values: groupStatMap.get(g) }));
+    // 兩組防呆：當組數剛好為 2 時，強制改用 t-test（Welch / Paired），不執行 ANOVA
+    const effectiveTestMethod =
+      groupNames.length === 2 && (testMethod === "anova_dunnett" || testMethod === "anova_tukey")
+        ? "welch"
+        : testMethod;
 
     // 異質變異數檢查（Unpaired、3 組以上、未開 Log2）
     if (!isPaired && groupNames.length >= 3 && !useLog2) {
@@ -494,7 +499,7 @@
     // 計算 ANOVA / RM-ANOVA（僅在實際執行 Unpaired 多批次逐組校正時扣除 Batches - 1 自由度）
     const extraDfDeduct = !isPaired && applyPerBatch ? batchIds.length - 1 : 0;
     let anova = null;
-    if (testMethod === "anova_dunnett" || testMethod === "anova_tukey") {
+    if (effectiveTestMethod === "anova_dunnett" || effectiveTestMethod === "anova_tukey") {
       anova = isPaired ? rmOneWayAnova(statGroups) : oneWayAnova(statGroups, extraDfDeduct);
       if (anova?.error) {
         warnings.push(anova.error);
@@ -516,7 +521,7 @@
 
     // 兩兩比較結果（Tukey-Kramer 或兩組檢定）
     const pairwise = [];
-    if (testMethod === "anova_tukey" && anova && anova.df2 > 0) {
+    if (effectiveTestMethod === "anova_tukey" && anova && anova.df2 > 0) {
       const k = statGroups.length;
       for (let i = 0; i < k; i++) {
         for (let j = i + 1; j < k; j++) {
@@ -557,12 +562,12 @@
 
       let pValue = null;
       if (!isCtrl) {
-        if (testMethod === "anova_tukey") {
+        if (effectiveTestMethod === "anova_tukey") {
           const pair = pairwise.find(
             (p) => (p.i === ctrlIdx && p.j === idx) || (p.j === ctrlIdx && p.i === idx)
           );
           pValue = pair ? pair.pValue : null;
-        } else if (testMethod === "anova_dunnett") {
+        } else if (effectiveTestMethod === "anova_dunnett") {
           if (anova && anova.df2 > 0 && n > 0 && n0 > 0) {
             const sp = Math.sqrt(anova.msWithin);
             const se = sp * Math.sqrt(1 / n + 1 / n0);
@@ -588,7 +593,7 @@
       };
     });
 
-    return { summaries, anova, pairwise, warnings, testMethod, isPaired, useLog2 };
+    return { summaries, anova, pairwise, warnings, testMethod: effectiveTestMethod, isPaired, useLog2 };
   }
 
   /**
