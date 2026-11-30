@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🧪 科科計算器 BioCalculator | 實驗室隨身計算神器 · Google Play 正式上架</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              200: '#a7f3d0',
+              300: '#6ee7b7',
+              400: '#34d399',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+            },
+            skysoft: {
+              50: '#f0f9ff',
+              100: '#e0f2fe',
+              500: '#0ea5e9',
+              600: '#0284c7',
+            }
+          },
+          fontFamily: {
+            sans: ['"Nunito"', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', '"Noto Sans TC"', 'sans-serif'],
+          },
+          boxShadow: {
+            'cute': '0 10px 25px -5px rgba(16, 185, 129, 0.12), 0 8px 10px -6px rgba(16, 185, 129, 0.08)',
+            'cute-hover': '0 20px 30px -10px rgba(16, 185, 129, 0.22)',
+            'bubble-emerald': '0 8px 0px 0px rgba(16, 185, 129, 0.22)',
+          }
+        }
+      }
+    }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    /* 輕快波浪與彈跳呼吸效果 */
+    @keyframes bounce-gentle {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
+    }
+    .animate-bounce-gentle {
+      animation: bounce-gentle 3s ease-in-out infinite;
+    }
+
+    /* 隱藏滾動條但保持觸控水平滑動流暢 */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="bg-[#FAFDFB] text-slate-700 font-sans antialiased selection:bg-brand-200 selection:text-brand-900 relative min-h-screen">
+
+  <!-- 背景柔和可愛氣泡光暈 (純CSS裝飾) -->
+  <div class="fixed inset-0 pointer-events-none -z-10 overflow-hidden">
+    <div class="absolute -top-24 -left-24 w-96 h-96 bg-brand-100/70 rounded-full blur-3xl"></div>
+    <div class="absolute top-1/4 -right-24 w-80 h-80 bg-skysoft-100/80 rounded-full blur-3xl"></div>
+    <div class="absolute bottom-10 left-10 w-96 h-96 bg-amber-100/70 rounded-full blur-3xl"></div>
+    <div class="absolute bottom-1/3 right-1/4 w-72 h-72 bg-pink-100/50 rounded-full blur-3xl"></div>
+  </div>
+
+  <!-- 頂部可愛浮動導航 -->
+  <header class="sticky top-3 z-40 max-w-4xl mx-auto px-4">
+    <div class="bg-white/90 backdrop-blur-md border-2 border-brand-100 rounded-3xl shadow-sm px-4 py-2.5 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-brand-400 to-teal-400 flex items-center justify-center text-white text-xl shadow-md shadow-brand-200 animate-bounce-gentle">
+          🧪
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <span class="font-extrabold text-base tracking-tight text-slate-800">科科計算器</span>
+            <span class="bg-brand-100 text-brand-800 text-[10px] font-bold px-2 py-0.5 rounded-full">v1.0.1 正式上架</span>
+          </div>
+          <span class="text-xs text-brand-600 font-bold tracking-wide">BioCalculator</span>
+        </div>
+      </div>
+      
+      <div class="flex items-center gap-2">
+        <a href="https://play.google.com/store/apps/details?id=com.kkbiocalculator.app" target="_blank" rel="noopener noreferrer" class="inline-flex items-center text-xs sm:text-sm font-black bg-brand-500 hover:bg-brand-600 active:scale-95 text-white px-4 py-2 rounded-2xl transition shadow-md shadow-brand-200">
+          <span>立即下載</span>
+          <span class="ml-1 text-base leading-none">📲</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主視覺區塊 (Hero) -->
+  <main class="max-w-4xl mx-auto px-4 pt-8 pb-16 sm:pt-12 sm:pb-20">
+    
+    <div class="text-center space-y-4">
+      <!-- 醒目標籤 -->
+      <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-brand-50 border border-brand-200 text-brand-700 text-xs sm:text-sm font-bold shadow-sm">
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-brand-500 animate-ping"></span>
+        <span>🎉 Google Play 正式上架 · v1.0.1 最新版免費下載！</span>
+      </div>
+
+      <!-- 大標題 -->
+      <h1 class="text-3xl sm:text-5xl font-black text-slate-800 leading-tight tracking-tight">
+        實驗桌前的隨身神器<br>
+        <span class="bg-gradient-to-r from-brand-500 via-teal-500 to-skysoft-500 bg-clip-text text-transparent">
+          科科計算器 BioCalculator
+        </span> 🧫
+      </h1>
+
+      <!-- 副標題 -->
+      <p class="text-slate-600 text-sm sm:text-base max-w-2xl mx-auto leading-relaxed font-medium">
+        專為生命科學、生化分生、細胞房與動物實驗設計的超貼心幫算隊友！<br class="hidden sm:inline">
+        <span class="text-brand-800 font-bold bg-brand-50 px-2 py-0.5 rounded-md">無跳出廣告干擾</span>、
+        <span class="text-skysoft-600 font-bold bg-skysoft-50 px-2 py-0.5 rounded-md">100% 完全離線</span>、
+        <span class="text-amber-800 font-bold bg-amber-50 px-2 py-0.5 rounded-md">16 項常用實驗算式一鍵搞定</span> ✨
+      </p>
+
+      <!-- 特性標籤 -->
+      <div class="flex flex-wrap justify-center gap-2.5 pt-1 text-xs sm:text-sm">
+        <span class="px-3.5 py-1.5 rounded-2xl bg-white border-2 border-brand-100 text-slate-700 font-bold shadow-sm flex items-center gap-1.5">
+          <span class="text-brand-500">📶</span> 離線照常算
+        </span>
+        <span class="px-3.5 py-1.5 rounded-2xl bg-white border-2 border-brand-100 text-slate-700 font-bold shadow-sm flex items-center gap-1.5">
+          <span class="text-rose-400">🛡️</span> 純淨零彈出廣告
+        </span>
+        <span class="px-3.5 py-1.5 rounded-2xl bg-white border-2 border-brand-100 text-slate-700 font-bold shadow-sm flex items-center gap-1.5">
+          <span class="text-skysoft-500">🌏</span> 繁中 / EN 語系記憶
+        </span>
+        <span class="px-3.5 py-1.5 rounded-2xl bg-white border-2 border-brand-100 text-slate-700 font-bold shadow-sm flex items-center gap-1.5">
+          <span class="text-amber-500">🧫</span> BCA 定量與動物投藥
+        </span>
+      </div>
+
+      <!-- 快速行動按鈕 -->
+      <div class="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
+        <a href="https://play.google.com/store/apps/details?id=com.kkbiocalculator.app" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-brand-500 to-teal-500 hover:opacity-95 active:scale-95 text-white font-extrabold text-base shadow-lg shadow-brand-200 transition-all flex items-center justify-center gap-2">
+          <span>前往 Google Play 免費下載</span>
+          <span class="text-lg">🚀</span>
+        </a>
+        <button onclick="copyShareText()" class="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-white hover:bg-brand-50 active:scale-95 border-2 border-brand-200 text-brand-800 font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2">
+          <span>📋 分享推薦給實驗室夥伴</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ============================================== -->
+    <!-- ✨ v1.0.1 最新版本更新公告橫幅 ✨ -->
+    <!-- ============================================== -->
+    <section class="mt-12 sm:mt-14">
+      <div class="relative bg-gradient-to-r from-brand-50 via-emerald-50 to-skysoft-50 rounded-3xl p-6 sm:p-7 shadow-bubble-emerald border-2 border-brand-200 overflow-hidden">
+        <div class="absolute -right-4 -bottom-4 text-7xl opacity-15 select-none pointer-events-none">✨</div>
+        
+        <div class="flex flex-col sm:flex-row items-start gap-4">
+          <div class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-brand-500 to-teal-400 text-white flex items-center justify-center text-3xl shrink-0 shadow-md shadow-brand-200">
+            🆕
+          </div>
+          <div class="space-y-2.5 flex-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-black bg-brand-500 text-white px-2.5 py-0.5 rounded-full shadow-sm">WHAT'S NEW · v1.0.1</span>
+              <h2 class="text-xl sm:text-2xl font-black text-slate-800">
+                v1.0.1 版本更新亮點
+              </h2>
+            </div>
+
+            <div class="space-y-2 text-xs sm:text-sm text-slate-700 leading-relaxed font-medium">
+              <div class="bg-white/90 p-3.5 rounded-2xl border border-brand-100 shadow-sm">
+                <p class="font-black text-brand-800 text-sm sm:text-base mb-1">
+                  🧫 新增「BCA Working Sol. 體積計算」工具（位於「其他工具」分區）
+                </p>
+                <p class="text-slate-600">
+                  支援<strong class="text-slate-800">方案 A / B</strong> 即時計算 Working Solution、Reagent A 與 Reagent B 體積（已貼心預留 <strong class="text-brand-700">Pipetting Loss</strong>），並內建 <strong class="text-slate-800">3 組 BSA 標準品稀釋對照表</strong>與常用試劑說明書連結！
+                </p>
+              </div>
+
+              <div class="bg-white/90 p-3.5 rounded-2xl border border-skysoft-100 shadow-sm">
+                <p class="font-black text-skysoft-600 text-sm sm:text-base mb-1">
+                  🌐 新增「語系記憶功能」
+                </p>
+                <p class="text-slate-600">
+                  自動記住您上次選擇的顯示語言（<strong class="text-slate-800">繁體中文 / 英文</strong>），關閉 App 重新開啟後直接維持您的慣用語言，無需重複切換。
+                </p>
+              </div>
+            </div>
+
+            <div class="pt-1 flex flex-wrap items-center gap-2 text-xs font-bold text-brand-900">
+              <span class="bg-white/90 px-3 py-1 rounded-xl border border-brand-200">✅ 免註冊登入、100% 離線可用</span>
+              <span class="bg-white/90 px-3 py-1 rounded-xl border border-brand-200">✅ 內建通用科學計算機隨時調用</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================== -->
+    <!-- 📱 App 截圖展示區塊 (Phone Mockup + 標籤選單) 📱 -->
+    <!-- ============================================== -->
+    <section class="mt-14 sm:mt-18">
+      <div class="text-center mb-6">
+        <span class="inline-block bg-skysoft-100 text-skysoft-600 text-xs font-extrabold px-3 py-1 rounded-full mb-1">
+          APP SCREENSHOTS PREVIEW
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-black text-slate-800">實際操作介面一覽</h2>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1">簡潔大字體、清晰卡片分組，戴手套也能輕鬆點選</p>
+      </div>
+
+      <!-- 截圖 Tab 切換按鈕 -->
+      <div class="flex items-center justify-start sm:justify-center gap-2 overflow-x-auto pb-3 no-scrollbar text-xs font-bold">
+        <!-- Tab 0: 預設選中 (ACTIVE) -->
+        <button type="button" onclick="switchScreenshot(0)" class="screenshot-tab flex items-center gap-1.5 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition-all duration-200 shrink-0 bg-brand-500 text-white border-brand-500 shadow-md shadow-brand-500/25">
+          <span>📋</span> 溶液與分生主頁
+        </button>
+        <!-- Tab 1: 未選中 (INACTIVE) -->
+        <button type="button" onclick="switchScreenshot(1)" class="screenshot-tab flex items-center gap-1.5 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition-all duration-200 shrink-0 bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:border-slate-300">
+          <span>🧬</span> 細胞與鑄膠選單
+        </button>
+        <!-- Tab 2: 未選中 (INACTIVE) -->
+        <button type="button" onclick="switchScreenshot(2)" class="screenshot-tab flex items-center gap-1.5 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition-all duration-200 shrink-0 bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:border-slate-300">
+          <span>🐭</span> 動物批量投藥
+        </button>
+        <!-- Tab 3: 未選中 (INACTIVE) -->
+        <button type="button" onclick="switchScreenshot(3)" class="screenshot-tab flex items-center gap-1.5 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition-all duration-200 shrink-0 bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:border-slate-300">
+          <span>⚗️</span> 莫耳濃度換算
+        </button>
+        <!-- Tab 4: 未選中 (INACTIVE) -->
+        <button type="button" onclick="switchScreenshot(4)" class="screenshot-tab flex items-center gap-1.5 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition-all duration-200 shrink-0 bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:border-slate-300">
+          <span>🔬</span> 細胞計數與種植
+        </button>
+      </div>
+
+      <!-- 手機外框展示框 -->
+      <div class="mt-4 flex flex-col items-center">
+        <div class="relative w-full max-w-[310px] sm:max-w-[340px] bg-slate-900 p-3.5 rounded-[46px] shadow-2xl border-4 border-slate-700 ring-8 ring-brand-100">
+          <!-- 頂部聽筒打孔 -->
+          <div class="absolute top-5 left-1/2 -translate-x-1/2 w-20 h-4 bg-slate-800 rounded-full flex items-center justify-center z-20">
+            <div class="w-2.5 h-2.5 rounded-full bg-slate-950"></div>
+          </div>
+
+          <!-- 螢幕視窗容器 -->
+          <div class="relative rounded-[36px] overflow-hidden bg-slate-100 aspect-[9/19.5] shadow-inner flex flex-col justify-center items-center">
+            
+            <div id="screens-slider" class="w-full h-full relative">
+              <!-- 截圖 1 -->
+              <div class="screen-item absolute inset-0 transition-opacity duration-300 opacity-100 flex flex-col">
+                <img src="photo_1_2026-11-10_21-08-51.jpg" alt="科科計算器主選單-溶液與核酸" class="w-full h-full object-cover" onerror="this.onerror=null; this.src='https://placehold.co/400x850/2563EB/ffffff?text=功能主選單+溶液+核酸';">
+              </div>
+
+              <!-- 截圖 2 -->
+              <div class="screen-item absolute inset-0 transition-opacity duration-300 opacity-0 pointer-events-none flex flex-col">
+                <img src="photo_2_2026-11-10_21-08-51.jpg" alt="細胞計數與鑄膠功能" class="w-full h-full object-cover" onerror="this.onerror=null; this.src='https://placehold.co/400x850/2563EB/ffffff?text=細胞+鑄膠+動物投藥';">
+              </div>
+
+              <!-- 截圖 3 -->
+              <div class="screen-item absolute inset-0 transition-opacity duration-300 opacity-0 pointer-events-none flex flex-col">
+                <img src="photo_3_2026-11-10_21-08-51.jpg" alt="動物投藥計算介面" class="w-full h-full object-cover" onerror="this.onerror=null; this.src='https://placehold.co/400x850/2563EB/ffffff?text=動物投藥計算';">
+              </div>
+
+              <!-- 截圖 4 -->
+              <div class="screen-item absolute inset-0 transition-opacity duration-300 opacity-0 pointer-events-none flex flex-col">
+                <img src="photo_4_2026-11-10_21-08-51.jpg" alt="莫耳濃度換算介面" class="w-full h-full object-cover" onerror="this.onerror=null; this.src='https://placehold.co/400x850/2563EB/ffffff?text=莫耳濃度計算';">
+              </div>
+
+              <!-- 截圖 5 -->
+              <div class="screen-item absolute inset-0 transition-opacity duration-300 opacity-0 pointer-events-none flex flex-col">
+                <img src="photo_5_2026-11-10_21-08-51.jpg" alt="細胞計數種植計算" class="w-full h-full object-cover" onerror="this.onerror=null; this.src='https://placehold.co/400x850/2563EB/ffffff?text=細胞計數與種植';">
+              </div>
+            </div>
+
+            <!-- 底部 Home Indicator 虛擬橫條 -->
+            <div class="absolute bottom-1.5 left-1/2 -translate-x-1/2 w-28 h-1 bg-slate-300 rounded-full z-20 pointer-events-none"></div>
+          </div>
+        </div>
+
+        <!-- 截圖說明動態切換欄 -->
+        <div id="screen-caption" class="text-center mt-3 text-xs sm:text-sm font-bold text-brand-800 bg-brand-50 border border-brand-200 px-4 py-1.5 rounded-full">
+          💡 截圖 1/5：主選單一覽（莫耳濃度、C1V1稀釋、Primer Tm值、Ligation換算）
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 大核心特色 Grid -->
+    <section class="mt-16 sm:mt-20">
+      <div class="text-center mb-8">
+        <span class="inline-block bg-brand-100 text-brand-800 text-xs font-extrabold px-3 py-1 rounded-full mb-1">
+          LAB ESSENTIALS
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-black text-slate-800">為什麼實驗室夥伴都需要它？</h2>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1">杜絕繁複手算與查表失誤，把寶貴時間留給專注實驗</p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <!-- Feature 1 -->
+        <div class="bg-white border-2 border-brand-100 rounded-3xl p-5 hover:border-brand-300 transition-all shadow-cute hover:shadow-cute-hover">
+          <div class="w-11 h-11 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center text-2xl mb-3">
+            📶
+          </div>
+          <h3 class="font-extrabold text-slate-800 text-base mb-1">100% 離線運作</h3>
+          <p class="text-slate-500 text-xs sm:text-sm leading-relaxed font-medium">
+            無塵室、地下室暗房或深層低溫冷房訊號弱也不怕。完全不耗手機流量，隨開即算。
+          </p>
+        </div>
+
+        <!-- Feature 2 -->
+        <div class="bg-white border-2 border-skysoft-100 rounded-3xl p-5 hover:border-skysoft-500 transition-all shadow-cute hover:shadow-cute-hover">
+          <div class="w-11 h-11 rounded-2xl bg-skysoft-50 text-skysoft-600 flex items-center justify-center text-2xl mb-3">
+            🥽
+          </div>
+          <h3 class="font-extrabold text-slate-800 text-base mb-1">純淨無廣告干擾</h3>
+          <p class="text-slate-500 text-xs sm:text-sm leading-relaxed font-medium">
+            戴著手套操作時，最怕誤觸煩人的全螢幕彈跳廣告！介面乾淨純粹，計算絕不分心。
+          </p>
+        </div>
+
+        <!-- Feature 3 -->
+        <div class="bg-white border-2 border-purple-100 rounded-3xl p-5 hover:border-purple-300 transition-all shadow-cute hover:shadow-cute-hover">
+          <div class="w-11 h-11 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center text-2xl mb-3">
+            🌐
+          </div>
+          <h3 class="font-extrabold text-slate-800 text-base mb-1">繁中 / 英文雙語與記憶</h3>
+          <p class="text-slate-500 text-xs sm:text-sm leading-relaxed font-medium">
+            支援繁體中文與流暢英文切換，並自動記憶上次選擇的語言偏好，重開 App 無需重新設定。
+          </p>
+        </div>
+
+        <!-- Feature 4 -->
+        <div class="bg-white border-2 border-amber-100 rounded-3xl p-5 hover:border-amber-300 transition-all shadow-cute hover:shadow-cute-hover">
+          <div class="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center text-2xl mb-3">
+            🧪
+          </div>
+          <h3 class="font-extrabold text-slate-800 text-base mb-1">16 項核心實驗計算</h3>
+          <p class="text-slate-500 text-xs sm:text-sm leading-relaxed font-medium">
+            莫耳濃度、C1V1 稀釋、Primer 回溶與 Tm、細胞計數、SDS 鑄膠、BCA 蛋白定量工作液及動物投藥全方位整合。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================== -->
+    <!-- 🧰 內建 16 大計算工具完整清單 🧰 -->
+    <!-- ============================================== -->
+    <section id="tools-list" class="mt-16 sm:mt-20 scroll-mt-20">
+      <div class="text-center mb-8">
+        <span class="inline-block bg-amber-100 text-amber-800 text-xs font-extrabold px-3 py-1 rounded-full mb-1">
+          ALL-IN-ONE TOOLKIT
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-black text-slate-800">內建 16 項實驗室必備計算工具</h2>
+        <p class="text-slate-500 text-xs sm:text-sm mt-1">
+          從配藥、分生、養細胞、跑膠、蛋白定量到動物實驗一次包辦
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- 分類 1：溶液與濃度 -->
+        <div class="p-5 rounded-3xl bg-white border-2 border-brand-100 shadow-cute">
+          <div class="flex items-center gap-2.5 mb-3">
+            <span class="w-8 h-8 rounded-xl bg-brand-100 text-brand-700 flex items-center justify-center text-base">🧪</span>
+            <h3 class="font-black text-slate-800 text-base">溶液與濃度 (4 項)</h3>
+          </div>
+          <ul class="space-y-2 text-xs sm:text-sm text-slate-600 font-medium">
+            <li class="flex items-start gap-2"><span class="text-brand-500 font-black">•</span><span><strong class="text-slate-800">莫耳濃度：</strong>莫耳濃度、體積、質量自由互算</span></li>
+            <li class="flex items-start gap-2"><span class="text-brand-500 font-black">•</span><span><strong class="text-slate-800">稀釋計算：</strong>C₁V₁ = C₂V₂ 儲備液稀釋換算</span></li>
+            <li class="flex items-start gap-2"><span class="text-brand-500 font-black">•</span><span><strong class="text-slate-800">酸鹼濃度：</strong>由密度與 w/w % 換算莫耳濃度</span></li>
+            <li class="flex items-start gap-2"><span class="text-brand-500 font-black">•</span><span><strong class="text-slate-800">溶液配製：</strong>多種溶質一次算出完整配製清單</span></li>
+          </ul>
+        </div>
+
+        <!-- 分類 2：核酸 / Primer -->
+        <div class="p-5 rounded-3xl bg-white border-2 border-skysoft-100 shadow-cute">
+          <div class="flex items-center gap-2.5 mb-3">
+            <span class="w-8 h-8 rounded-xl bg-skysoft-100 text-skysoft-600 flex items-center justify-center text-base">🧬</span>
+            <h3 class="font-black text-slate-800 text-base">核酸 / Primer (4 項)</h3>
+          </div>
+          <ul class="space-y-2 text-xs sm:text-sm text-slate-600 font-medium">
+            <li class="flex items-start gap-2"><span class="text-skysoft-500 font-black">•</span><span><strong class="text-slate-800">Primer 回溶/稀釋：</strong>快速計算回溶體積與工作濃度</span></li>
+            <li class="flex items-start gap-2"><span class="text-skysoft-500 font-black">•</span><span><strong class="text-slate-800">Primer Tm 計算：</strong>Tm 值、GC% 與二級結構分析</span></li>
+            <li class="flex items-start gap-2"><span class="text-skysoft-500 font-black">•</span><span><strong class="text-slate-800">核酸轉換：</strong>反轉、互補、DNA ↔ RNA 序列轉換</span></li>
+            <li class="flex items-start gap-2"><span class="text-skysoft-500 font-black">•</span><span><strong class="text-slate-800">Ligation 計算：</strong>Insert / Vector 莫耳比例與用量計算</span></li>
+          </ul>
+        </div>
+
+        <!-- 分類 3：細胞與鑄膠 -->
+        <div class="p-5 rounded-3xl bg-white border-2 border-teal-100 shadow-cute">
+          <div class="flex items-center gap-2.5 mb-3">
+            <span class="w-8 h-8 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center text-base">🔬</span>
+            <h3 class="font-black text-slate-800 text-base">細胞培養與鑄膠 (5 項)</h3>
+          </div>
+          <ul class="space-y-2 text-xs sm:text-sm text-slate-600 font-medium">
+            <li class="flex items-start gap-2"><span class="text-teal-500 font-black">•</span><span><strong class="text-slate-800">細胞計數/種植：</strong>血球計數盤細胞濃度與種盤體積計算</span></li>
+            <li class="flex items-start gap-2"><span class="text-teal-500 font-black">•</span><span><strong class="text-slate-800">細胞凍存/稀釋：</strong>凍管數量與凍存液比例快速計算</span></li>
+            <li class="flex items-start gap-2"><span class="text-teal-500 font-black">•</span><span><strong class="text-slate-800">經典 SDS-PAGE 鑄膠：</strong>30% Acrylamide 上下膠（支援梯度膠）</span></li>
+            <li class="flex items-start gap-2"><span class="text-teal-500 font-black">•</span><span><strong class="text-slate-800">TGOne & Bio-Rad TGX 鑄膠：</strong>上下膠及 A·B 液配方（支援梯度膠）</span></li>
+          </ul>
+        </div>
+
+        <!-- 分類 4：其他工具（蛋白定量、動物與通用工具） -->
+        <div class="p-5 rounded-3xl bg-white border-2 border-amber-100 shadow-cute">
+          <div class="flex items-center gap-2.5 mb-3">
+            <span class="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-base">🧰</span>
+            <h3 class="font-black text-slate-800 text-base">其他工具 (3 項)</h3>
+          </div>
+          <ul class="space-y-2 text-xs sm:text-sm text-slate-600 font-medium">
+            <li class="flex items-start gap-2">
+              <span class="text-amber-500 font-black">•</span>
+              <span>
+                <strong class="text-slate-800">BCA Working Sol. 體積計算：</strong>
+                <span class="inline-block bg-rose-100 text-rose-700 text-[10px] font-black px-1.5 py-0.5 rounded-md mr-1">NEW</span>
+                方案 A / B 即時算 Reagent A & B 體積（含 Pipetting Loss），附 3 組 BSA 標準品稀釋對照表
+              </span>
+            </li>
+            <li class="flex items-start gap-2"><span class="text-amber-500 font-black">•</span><span><strong class="text-slate-800">動物投藥計算：</strong>支援「批量配藥」與「單隻依體重投藥」雙模式</span></li>
+            <li class="flex items-start gap-2"><span class="text-amber-500 font-black">•</span><span><strong class="text-slate-800">通用科學計算機：</strong>右上角按鈕隨時一鍵調用，算式不中斷</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================== -->
+    <!-- 📲 立即下載 CTA 卡片 📲 -->
+    <!-- ============================================== -->
+    <section id="download-section" class="mt-16 sm:mt-20 scroll-mt-20">
+      <div class="p-6 sm:p-8 rounded-3xl bg-gradient-to-br from-brand-500 via-teal-500 to-skysoft-500 text-white shadow-xl shadow-brand-200/70 text-center space-y-4">
+        <div class="inline-flex items-center gap-1.5 bg-white/20 backdrop-blur-sm px-3.5 py-1 rounded-full text-xs font-extrabold">
+          <span>📱</span><span>Android 免費下載 · Google Play 官方商店 (v1.0.1)</span>
+        </div>
+        <h2 class="text-2xl sm:text-3xl font-black">把實驗室小幫手裝進口袋！</h2>
+        <p class="text-white/90 text-xs sm:text-sm max-w-xl mx-auto leading-relaxed font-medium">
+          點擊下方按鈕直接前往 Google Play 商店安裝《科科計算器 BioCalculator》，隨時隨地輕鬆完成實驗計算。
+        </p>
+        <div class="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+          <a href="https://play.google.com/store/apps/details?id=com.kkbiocalculator.app" target="_blank" rel="noopener noreferrer"
+             class="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-white hover:bg-brand-50 active:scale-95 text-brand-700 font-black text-sm sm:text-base shadow-lg transition-all flex items-center justify-center gap-2">
+            <span>前往 Google Play 商店安裝</span>
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          </a>
+          <button onclick="copyShareText()" class="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-brand-800/30 hover:bg-brand-800/45 active:scale-95 border border-white/40 text-white font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2">
+            <span>一鍵複製推薦文案（轉傳群組）</span>
+            <span>🔗</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 交流與回饋說明小卡 -->
+    <section class="mt-10 sm:mt-12">
+      <div class="p-6 sm:p-7 rounded-3xl bg-white border-2 border-brand-100 shadow-cute">
+        <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+          <div class="space-y-1.5 flex-1">
+            <div class="inline-flex items-center gap-1.5 text-xs font-black text-brand-700 bg-brand-50 px-2.5 py-1 rounded-full">
+              <span>💌</span> 意見回饋與新功能敲碗
+            </div>
+            <h3 class="text-lg font-black text-slate-800">歡迎隨時在商店評論或敲碗新算式</h3>
+            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed font-medium">
+              您在實驗室中最常遇到哪些手算痛點？若有任何操作建議或想要新增的計算工具，歡迎隨時回饋，讓《科科計算器》持續進化！
+            </p>
+          </div>
+          <div class="shrink-0 w-full md:w-auto">
+            <a href="https://play.google.com/store/apps/details?id=com.kkbiocalculator.app" target="_blank" rel="noopener noreferrer" class="w-full md:w-auto px-6 py-3 rounded-2xl bg-brand-50 hover:bg-brand-100 active:scale-95 border-2 border-brand-200 text-brand-800 font-black text-xs sm:text-sm transition flex items-center justify-center gap-2">
+              <span>⭐ 到 Google Play 評分與留言</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 頁尾 -->
+  <footer class="border-t-2 border-brand-50 bg-white py-8 text-center text-xs text-slate-400">
+    <div class="max-w-4xl mx-auto px-4 space-y-1.5 font-medium">
+      <p class="text-slate-600 font-bold">🧪 科科計算器 BioCalculator • 陪伴實驗台的安心小工具</p>
+      <p>專為生命科學、生化分生、細胞房與動物實驗設計 • 100% 離線無廣告</p>
+      <p class="pt-1">
+        <a href="https://www.youtube.com/@GrandpaCan" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-slate-500 hover:text-rose-500 font-bold transition">
+          <span>by 我阿公都會</span>
+        </a>
+      </p>
+    </div>
+  </footer>
+
+  <!-- 浮動 Toast 提示 -->
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white font-extrabold px-5 py-3 rounded-2xl shadow-2xl text-xs sm:text-sm opacity-0 pointer-events-none transition-all duration-300 z-50 flex items-center gap-2">
+    <span>✨</span>
+    <span id="toast-msg">已成功複製推薦文案！</span>
+  </div>
+
+  <!-- JavaScript 交互邏輯 -->
+  <script>
+    // 截圖切換說明清單
+    const screenCaptions = [
+      "💡 截圖 1/5：主選單一覽（莫耳濃度、C1V1稀釋、Primer Tm值、Ligation換算）",
+      "💡 截圖 2/5：功能延伸（細胞計數/種植、SDS-PAGE 鑄膠配方、動物投藥計算）",
+      "💡 截圖 3/5：動物批量投藥計算（依體重、目標劑量秒算配置濃度與總體積）",
+      "💡 截圖 4/5：莫耳濃度換算（輸入任意兩項自動求第三項，支援單位自選）",
+      "💡 截圖 5/5：白血球/細胞計數與種植（血球計數盤格數、稀釋倍數精確計算）"
+    ];
+
+    // 核心樣式常數定義：徹底隔離 Active 與 Inactive 樣式
+    const ACTIVE_CLASSES = ['bg-brand-500', 'text-white', 'border-brand-500', 'shadow-md', 'shadow-brand-500/25'];
+    const INACTIVE_CLASSES = ['bg-white', 'text-slate-600', 'border-slate-200', 'hover:bg-slate-50', 'hover:border-slate-300'];
+
+    // 切換截圖邏輯
+    function switchScreenshot(index) {
+      const items = document.querySelectorAll('.screen-item');
+      const tabs = document.querySelectorAll('.screenshot-tab');
+      const caption = document.getElementById('screen-caption');
+
+      // 1. 切換截圖淡入淡出
+      items.forEach((item, i) => {
+        if (i === index) {
+          item.classList.remove('opacity-0', 'pointer-events-none');
+          item.classList.add('opacity-100');
+        } else {
+          item.classList.add('opacity-0', 'pointer-events-none');
+          item.classList.remove('opacity-100');
+        }
+      });
+
+      // 2. 切換按鈕狀態
+      tabs.forEach((tab, i) => {
+        if (i === index) {
+          tab.classList.remove(...INACTIVE_CLASSES);
+          tab.classList.add(...ACTIVE_CLASSES);
+        } else {
+          tab.classList.remove(...ACTIVE_CLASSES);
+          tab.classList.add(...INACTIVE_CLASSES);
+        }
+      });
+
+      // 3. 更新下方提示文字
+      if (caption) {
+        caption.textContent = screenCaptions[index];
+      }
+    }
+
+    // 複製推薦文字到剪貼簿 (相容 iframe / 手機瀏覽器)
+    function copyShareText() {
+      const shareContent = `【科科計算器 BioCalculator】Google Play 正式上架（v1.0.1 更新）🧪✨
+專為生命科學、分生生化、細胞培養與動物實驗打造的隨身計算神器！
+100% 離線運作、零跳出廣告、中英雙語切換＋語系記憶，內建 16 項常用計算（莫耳濃度、C1V1稀釋、Primer Tm、SDS-PAGE 鑄膠、血球計數盤、BCA Working Sol. 體積計算、動物批量投藥等）。
+
+📲 Google Play 免費下載：
+https://play.google.com/store/apps/details?id=com.kkbiocalculator.app
+
+推薦給實驗室的學長姐與學弟妹一起使用！❤️`;
+
+      const tempTextArea = document.createElement("textarea");
+      tempTextArea.value = shareContent;
+      document.body.appendChild(tempTextArea);
+      tempTextArea.select();
+      try {
+        document.execCommand('copy');
+        showToast("已成功複製推薦文案！可直接貼到 LINE 或實驗室群組 🎉");
+      } catch (err) {
+        showToast("複製失敗，請手動複製文字與連結");
+      }
+      document.body.removeChild(tempTextArea);
+    }
+
+    // Toast 浮動提示
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      const toastMsg = document.getElementById("toast-msg");
+      toastMsg.textContent = message;
+      toast.classList.remove("opacity-0", "pointer-events-none");
+      toast.classList.add("opacity-100");
+      setTimeout(() => {
+        toast.classList.remove("opacity-100");
+        toast.classList.add("opacity-0", "pointer-events-none");
+      }, 2800);
+    }
+  </script>
+</body>
+</html>
