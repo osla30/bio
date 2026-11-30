@@ -629,7 +629,7 @@
     const title = options.title || "相對表達量";
     const yLabel = options.yLabel || "Relative Expression";
     const errorType = options.errorType || "sd";
-    const showDots = options.showDots !== false;
+    const showDots = Boolean(options.showDots);
     const showSig = options.showSig !== false;
     const pairwise = Array.isArray(options.pairwise) ? options.pairwise : [];
     const isTukey = options.testMethod === "anova_tukey";
@@ -659,7 +659,7 @@
     let maxDataVal = 0.5;
     for (const s of summaries) {
       const err = errorType === "sem" ? s.sem : s.sd;
-      const topDot = s.values.length ? Math.max(...s.values) : 0;
+      const topDot = showDots && s.values.length ? Math.max(...s.values) : 0;
       maxDataVal = Math.max(maxDataVal, s.mean + err, topDot);
     }
 
@@ -747,7 +747,7 @@
 
       // 非 Tukey 模式（Dunnett / Welch / Paired t）：於柱上方標示 vs 對照組顯著性
       if (showSig && !isTukey && !s.isCtrl && s.sig && s.sig !== "—") {
-        const topVal = Math.max(s.mean + err, s.values.length ? Math.max(...s.values) : 0);
+        const topVal = Math.max(s.mean + err, showDots && s.values.length ? Math.max(...s.values) : 0);
         const ySig = yToPx(topVal) - 10;
         parts.push(
           `<text x="${cx.toFixed(1)}" y="${Math.max(padT + 10, ySig).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${s.sig === "ns" ? 11 : 14}" font-weight="700" fill="#0f172a">${escapeXml(s.sig)}</text>`
