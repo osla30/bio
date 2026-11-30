@@ -142,7 +142,8 @@
   }
 
   function pairedTTest(arr1, arr2) {
-    const n = Math.min(arr1.length, arr2.length);
+    if (arr1.length !== arr2.length) return null;
+    const n = arr1.length;
     if (n < 2) return null;
     const diffs = [];
     for (let i = 0; i < n; i++) diffs.push(arr1[i] - arr2[i]);
@@ -478,16 +479,20 @@
         ? "welch"
         : testMethod;
 
-    // 異質變異數檢查（Unpaired、3 組以上、未開 Log2）
-    if (!isPaired && groupNames.length >= 3 && !useLog2) {
+    // 異質變異數檢查（Unpaired、3 組以上）
+    if (!isPaired && groupNames.length >= 3) {
       const vars = statGroups.map((g) => varianceOf(g.values));
       const maxV = Math.max(...vars);
       const minV = Math.min(...vars);
-      if (maxV > 0 && (minV === 0 || maxV / minV > 4)) {
+      if (maxV > 0 && minV === 0) {
         warnings.push(
-          minV === 0
-            ? "偵測到有組別變異數為 0（異質變異數），傳統 ANOVA 可能造成假陽性，建議勾選「Log2 轉換統計」。"
-            : `組間變異數差異過大（最大為最小的 ${(maxV / minV).toFixed(1)} 倍），建議勾選「Log2 轉換統計」以符合變異數同質假設。`
+          applyPerBatch
+            ? "偵測到有組別（例如每批次僅 1 道對照組經逐批次歸一化後）變異數為 0，Log2 轉換亦無法消除此問題；傳統 Unpaired ANOVA 可能造成假陽性，建議改用「配對 / 重複測量 (RM-ANOVA)」模式。"
+            : "偵測到有組別變異數為 0（異質變異數），傳統 ANOVA 可能造成假陽性，請檢查數據或考慮改用配對模式。"
+        );
+      } else if (!useLog2 && maxV > 0 && minV > 0 && maxV / minV > 4) {
+        warnings.push(
+          `組間變異數差異過大（最大為最小的 ${(maxV / minV).toFixed(1)} 倍），建議勾選「Log2 轉換統計」以符合變異數同質假設。`
         );
       }
     }
@@ -576,7 +581,14 @@
             pValue = dunnettTwoSidedPValue(dAbs, anova.df2, rhos);
           }
         } else {
-          pValue = isPaired ? pairedTTest(stVals, ctrlStatVals) : welchTTest(stVals, ctrlStatVals);
+          if (isPaired && stVals.length !== ctrlStatVals.length) {
+            warnings.push(
+              `配對 t 檢定要求比較組別樣本數必須相等（${group} n=${stVals.length}，${controlGroupName} n=${ctrlStatVals.length}），已略過該組配對計算。`
+            );
+            pValue = null;
+          } else {
+            pValue = isPaired ? pairedTTest(stVals, ctrlStatVals) : welchTTest(stVals, ctrlStatVals);
+          }
         }
       }
 
@@ -597,32 +609,55 @@
   }
 
   /**
-   * 產生乾淨整齊的 Y 軸刻度（優先 0.5 / 1.0 / 2.0 / 5.0 等倍數，絕不出現 0.6、1.2 等不整齊數字）
+   * 產生乾淨整齊的 Y 軸刻度（支援任意數量級：極小比值至 16-bit 原始灰階數億級，不產生過密格線或溢出標籤）
    */
+  function formatTickLabel(val, step, yMax) {
+    if (val === 0) return "0";
+    const absVal = Math.abs(val);
+    if (absVal >= 1e9) return `${Number((val / 1e9).toFixed(2))}G`;
+    if (absVal >= 1e6) return `${Number((val / 1e6).toFixed(2))}M`;
+    if (absVal >= 1e4) return `${Number((val / 1e3).toFixed(1))}k`;
+    if (step < 1) {
+      const mag = Math.floor(Math.log10(step));
+      const norm = step / Math.pow(10, mag);
+      const decimals = Math.min(6, Math.max(1, -mag + (Math.abs(norm - 2.5) < 1e-6 ? 1 : 0)));
+      return val.toFixed(decimals);
+    }
+    return yMax <= 10 && step <= 2 ? val.toFixed(1) : String(Math.round(val));
+  }
+
   function computeCleanYAxis(rawMax) {
-    const safeMax = Math.max(0.05, rawMax);
-    const niceSteps =
-      safeMax < 0.6
-        ? [0.05, 0.1, 0.2, 0.25, 0.5]
-        : [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 50000, 100000];
-    let step = niceSteps[niceSteps.length - 1];
-    for (const candidate of niceSteps) {
+    const safeMax = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : 1;
+    const roughStep = safeMax / 5;
+    const mag = Math.pow(10, Math.floor(Math.log10(roughStep)));
+    const candidates = [1, 2, 2.5, 5, 10, 20].map((m) => m * mag);
+
+    let step = candidates[candidates.length - 1];
+    for (const candidate of candidates) {
       const tickCount = Math.ceil(safeMax / candidate);
       if (tickCount >= 2 && tickCount <= 6) {
         step = candidate;
         break;
       }
     }
-    const yMax = Math.ceil(safeMax / step) * step;
+
+    const count = Math.max(2, Math.ceil(safeMax / step));
+    const yMax = count * step;
     const ticks = [];
-    const decimals = step < 0.1 ? 2 : step < 1 ? 1 : step <= 2 ? 1 : 0;
-    const count = Math.round(yMax / step);
     for (let i = 0; i <= count; i++) {
-      const val = Number((i * step).toFixed(4));
-      const label = val === 0 ? "0" : val.toFixed(decimals);
+      const val = Number((i * step).toPrecision(10));
+      const label = formatTickLabel(val, step, yMax);
       ticks.push({ val, label });
     }
     return { yMax, step, ticks };
+  }
+
+  function estimateLabelWidth(str, fontSize = 12) {
+    let w = 0;
+    for (const ch of String(str || "")) {
+      w += /[^\x00-\x7f]/.test(ch) ? fontSize * 1.02 : fontSize * 0.64;
+    }
+    return w;
   }
 
   function renderBarChartSvg(summaries, options = {}) {
@@ -636,9 +671,11 @@
 
     const palette = ["#0f766e", "#2563eb", "#d97706", "#7c3aed", "#dc2626", "#059669", "#475569"];
     const barW = 54;
-    const gap = 36;
+    const maxLabelW = summaries.reduce((m, s) => Math.max(m, estimateLabelWidth(s.group, 12)), 0);
+    const slotW = Math.min(220, Math.max(90, Math.ceil(maxLabelW) + 20));
+    const gap = Math.max(36, slotW - barW);
     const padL = 76;
-    const padR = 32;
+    const padR = Math.max(32, Math.ceil(maxLabelW / 2) - Math.floor(barW / 2) + 12);
     const padB = 64;
 
     // 篩選顯著的兩兩比較括號（依跨距由短到長排序以利分層堆疊）
@@ -656,12 +693,13 @@
     const totalW = padL + plotW + padR;
     const totalH = padT + plotH + padB;
 
-    let maxDataVal = 0.5;
+    let maxDataVal = 0;
     for (const s of summaries) {
       const err = errorType === "sem" ? s.sem : s.sd;
       const topDot = showDots && s.values.length ? Math.max(...s.values) : 0;
       maxDataVal = Math.max(maxDataVal, s.mean + err, topDot);
     }
+    if (maxDataVal <= 0) maxDataVal = 1;
 
     // 預留少量頂部緩衝給非 Tukey 星號
     const targetTop = isTukey ? maxDataVal * 1.12 : maxDataVal * 1.18;

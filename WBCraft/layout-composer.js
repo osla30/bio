@@ -14,6 +14,28 @@
       .replace(/"/g, "&quot;");
   }
 
+  let _measureCtx = null;
+  function measureTextWidth(text, fontSize, fontFamily, fontWeight = "600") {
+    const str = String(text || "");
+    if (!str) return 0;
+    try {
+      if (!_measureCtx && typeof document !== "undefined") {
+        const c = document.createElement("canvas");
+        _measureCtx = c.getContext("2d");
+      }
+      if (_measureCtx) {
+        _measureCtx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+        return _measureCtx.measureText(str).width;
+      }
+    } catch {}
+    // 後備估算：中文字約 1.0em，英文約 0.62em
+    let w = 0;
+    for (const ch of str) {
+      w += /[^\x00-\x7f]/.test(ch) ? fontSize * 1.02 : fontSize * 0.64;
+    }
+    return w;
+  }
+
   /**
    * 依 ROI 邊界與上下留白裁切單張條帶，回傳高解析 PNG DataURL
    */
@@ -70,9 +92,30 @@
     const showLaneLabels = Boolean(cfg.showLaneLabels);
     const groupBrackets = Boolean(cfg.groupBrackets);
 
-    const leftPad = swapLabels ? (showMw ? 88 : 28) : 130;
-    const rightPad = swapLabels ? 130 : (showMw ? 84 : 28);
-    const topPad = showLaneLabels ? (groupBrackets ? 58 : 36) : 20;
+    const mwFontSize = Math.max(11, fontSize - 1);
+    const maxNameW = strips.reduce(
+      (m, s) => Math.max(m, measureTextWidth(s.name, fontSize, fontFamily, "600")),
+      0
+    );
+    const maxMwW = showMw
+      ? strips.reduce((m, s) => {
+          const mwLabel = s.mw ? (/kda/i.test(s.mw) ? s.mw : `${s.mw} kDa`) : "";
+          return Math.max(m, measureTextWidth(mwLabel, mwFontSize, fontFamily, "400"));
+        }, 0)
+      : 0;
+
+    const namePad = Math.max(100, Math.ceil(maxNameW) + 26);
+    const mwPad = showMw && maxMwW > 0 ? Math.max(76, Math.ceil(maxMwW) + 22) : 28;
+    const leftPad = swapLabels ? mwPad : namePad;
+    const rightPad = swapLabels ? namePad : mwPad;
+
+    const laneFontSize = Math.max(10, fontSize - 2);
+    const groupTitleY = Math.round(fontSize * 1.45);
+    const bracketLineY = groupTitleY + 7;
+    const labelY = groupBrackets
+      ? bracketLineY + Math.round(laneFontSize * 1.55)
+      : Math.round(laneFontSize * 1.85);
+    const topPad = showLaneLabels ? labelY + 12 : 20;
     const bottomPad = 20;
 
     const totalW = leftPad + stripW + rightPad;
@@ -111,22 +154,21 @@
           const gMid = (gx1 + gx2) / 2;
           if (gName) {
             parts.push(
-              `<text x="${gMid.toFixed(1)}" y="20" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${fontSize}" font-weight="700" fill="#111827">${escapeXml(gName)}</text>`
+              `<text x="${gMid.toFixed(1)}" y="${groupTitleY}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${fontSize}" font-weight="700" fill="#111827">${escapeXml(gName)}</text>`
             );
             parts.push(
-              `<line x1="${gx1.toFixed(1)}" y1="27" x2="${gx2.toFixed(1)}" y2="27" stroke="#111827" stroke-width="1.3"/>`
+              `<line x1="${gx1.toFixed(1)}" y1="${bracketLineY}" x2="${gx2.toFixed(1)}" y2="${bracketLineY}" stroke="#111827" stroke-width="1.3"/>`
             );
           }
           start = end + 1;
         }
       }
 
-      const labelY = groupBrackets ? 46 : 24;
       for (let i = 0; i < n; i++) {
         const cx = (laneEdges[i] + laneEdges[i + 1]) / 2;
         const label = lanes[i].name || `L${i + 1}`;
         parts.push(
-          `<text x="${cx.toFixed(1)}" y="${labelY}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${Math.max(10, fontSize - 2)}" fill="#374151">${escapeXml(label)}</text>`
+          `<text x="${cx.toFixed(1)}" y="${labelY}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${laneFontSize}" fill="#374151">${escapeXml(label)}</text>`
         );
       }
     }

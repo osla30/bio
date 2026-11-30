@@ -44,7 +44,7 @@
       <div class="sidebar-footer">
         <button type="button" id="exportBackupBtn" class="btn-ghost sm" title="去重重複圖片並以 Gzip 壓縮匯出所有專案資料">匯出備份</button>
         <button type="button" id="importBackupBtn" class="btn-ghost sm" title="從 .wbcraft.gz 或 .json 備份檔還原專案">匯入備份</button>
-        <button type="button" id="resetAllBtn" class="btn-ghost sm danger full-col" title="清除瀏覽器內所有已儲存的圖組、圖片與設定，還原為全新狀態">重置 / 還原預設值</button>
+        <button type="button" id="resetAllBtn" class="btn-ghost sm danger full-col" title="清除瀏覽器內所有已儲存的圖組、圖片與設定，還原為全新狀態">重設 / 清空瀏覽器暫存資料</button>
         <input type="file" id="importBackupInput" accept=".gz,.wbcraft.gz,.json" hidden>
       </div>
     </aside>
@@ -64,6 +64,7 @@
         <div class="topbar-meta">
           <span class="privacy-note">🔒 資料儲存於您本機瀏覽器內建的 IndexedDB 資料庫，不會上傳至任何雲端，請安心使用</span>
           <span id="saveStatusBadge" class="status-pill">已自動儲存於本機</span>
+          <button type="button" id="openHelpModalBtn" class="btn-secondary sm help-trigger-btn" title="開啟 WBCraft 使用教學">？ 使用說明</button>
         </div>
       </header>
 
@@ -159,11 +160,12 @@
                 <span>預覽對比</span>
                 <input type="range" id="contrastRange" min="-100" max="100" value="0">
               </label>
-              <label class="ctrl-item">
-                <span>旋轉</span>
-                <input type="range" id="rotateRange" min="-15" max="15" step="0.2" value="0">
-                <span id="rotateVal" class="mono-val">0°</span>
-              </label>
+              <div class="ctrl-item">
+                <label for="rotateRange">旋轉</label>
+                <input type="range" id="rotateRange" min="-90" max="90" step="0.1" value="0">
+                <input type="number" id="rotateNumberInput" min="-90" max="90" step="0.1" value="0" class="num-sm rotate-num" aria-label="旋轉角度（度）">
+                <span>°</span>
+              </div>
               <label class="ctrl-check">
                 <input type="checkbox" id="invertCheck">
                 <span>反相</span>
@@ -450,6 +452,176 @@
           </div>
         </div>
       </section>
+    </div>
+  </div>
+
+  <!-- 使用說明彈窗 -->
+  <div id="helpModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="helpModalTitle">WBCraft 使用說明</h3>
+          <p class="modal-sub">Western Blot 灰階分析、論文級排版與跨批次統計工作站指南</p>
+        </div>
+        <button type="button" id="closeHelpModalBtn" class="modal-close-btn" aria-label="關閉使用說明">✕</button>
+      </div>
+
+      <div class="help-tabs" role="tablist" aria-label="教學章節">
+        <button type="button" class="help-tab is-active" role="tab" aria-selected="true" data-help-tab="quickstart">快速上手</button>
+        <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="analysis">1. 條帶分析與定量</button>
+        <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="layout">2. 論文排版編輯</button>
+        <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="stats">3. 統計繪圖</button>
+        <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="backup">備份與常見問題</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Tab 1: 快速上手 -->
+        <div class="help-panel is-active" data-help-panel="quickstart">
+          <div class="help-callout">
+            <strong>🔒 本機離線運作，隱私無憂：</strong>所有圖片、ROI 框選與定量設定皆自動儲存在您瀏覽器內建的 <b>IndexedDB</b>，不會上傳至任何雲端伺服器，也不受 localStorage 5MB 容量限制。
+          </div>
+          <h4>標準工作流程（4 步驟完成論文圖表）</h4>
+          <ol class="help-steps">
+            <li><strong>建立實驗圖組</strong>：在左側「專案與批次圖組」點 <code>＋</code>，可為每次獨立重複實驗（如 <code>Rep 1</code>、<code>Rep 2</code>、<code>Rep 3</code>）各自建立圖組。</li>
+            <li><strong>條帶分析與定量</strong>：一次拖曳上傳多張目標蛋白與內參圖片 → 拖曳拉出長形測量框並微調泳道 → 填寫泳道樣本與分組標籤 → 即時取得灰階比值與 CSV。</li>
+            <li><strong>條帶排版編輯</strong>：自動依各圖 ROI 裁切並對齊泳道，設定字型、分子量與分組橫線後，一鍵匯出 <b>300 DPI PNG</b> 或可於 AI / PPT 編輯的 <b>SVG</b>。</li>
+            <li><strong>條帶統計繪圖</strong>：勾選單一或多個重複實驗圖組，自動合併同名目標蛋白進行 ANOVA / t-test 統計檢定並繪製長條圖。</li>
+          </ol>
+        </div>
+
+        <!-- Tab 2: 條帶分析與定量 -->
+        <div class="help-panel" data-help-panel="analysis">
+          <h4>1. 上傳圖片與自動辨識內參</h4>
+          <ul class="help-list">
+            <li>支援不限張數上傳 <b>PNG / JPG / WebP / 未壓縮 8-bit 與 16-bit TIFF</b>。</li>
+            <li>檔名若含 <code>actin</code>、<code>gapdh</code>、<code>tubulin</code>、<code>vinculin</code>、<code>lamin</code>、<code>hsp90</code>、<code>histone</code>，系統會自動標記為<b>內參蛋白</b>並設為內參基準。</li>
+            <li>若上傳 <b>16-bit 灰階 TIFF</b>，工具列會自動顯示「定量位元」選單，可切換 <b>8-bit（ImageJ 標準）</b>或 <b>16-bit 原圖（0–65535 無損線性定量）</b>。</li>
+          </ul>
+
+          <h4>2. ROI 框選與泳道微調</h4>
+          <ul class="help-list">
+            <li><b>拉出測量框</b>：在圖片空白處按住滑鼠拖曳，即會建立長形測量框並依泳道數（1–30）自動等分；輕點空白處不會誤清現有框選。</li>
+            <li><b>微調泳道寬度</b>：拖曳分隔線上方的 <code>↔</code> 按鈕（或直接拖曳垂直分隔線）即可單獨調整每道寬度。</li>
+            <li><b>移動與縮放</b>：拖曳框內可整組移動；拖曳外框四角或邊線可縮放大小。</li>
+            <li><b>套用框選至全部</b>：調好一張圖的框選與間距後，點選此鈕可一鍵套用到同圖組所有蛋白圖；點選<b>均分分隔線</b>可恢復等寬。</li>
+          </ul>
+
+          <h4>3. 背景扣除演算法對照</h4>
+          <table class="help-table">
+            <thead>
+              <tr>
+                <th>背景扣除模式</th>
+                <th>原理與適用情境</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><b>ImageJ 峰谷基線扣除</b>（預設）</td>
+                <td>連接 ROI 上下邊緣中位數形成線性基線，最貼近 ImageJ Gel Analyzer 流程。</td>
+              </tr>
+              <tr>
+                <td><b>ImageJ / Bio-Rad 滾球扣除</b></td>
+                <td>沿泳道垂直剖面計算滾球下包絡線，適合背景漸層不均的膜；可自訂滾球半徑（10–250 px，預設 50 px）。</td>
+              </tr>
+              <tr>
+                <td><b>Bio-Rad 局部邊界中位數扣除</b></td>
+                <td>取 ROI 上下外緣 3 px 區域中位數作為局部背景扣除。</td>
+              </tr>
+              <tr>
+                <td><b>不扣除背景 (Raw IntDen)</b></td>
+                <td>直接計算原始積分灰階值。</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="help-callout">
+            <strong>💡 期刊級定量保護 &amp; 過曝警示：</strong>「預覽亮度、對比、反相」<b>僅影響畫面顯示與排版</b>，灰階定量永遠鎖定未調色原圖像素（僅套用旋轉/翻轉）。若單一 ROI 內飽和像素 ≥ 3 個且佔比 ≥ 0.5%，表格會顯示 <b>⚠️ 過曝</b> 提示非線性定量風險。
+          </div>
+        </div>
+
+        <!-- Tab 3: 論文排版編輯 -->
+        <div class="help-panel" data-help-panel="layout">
+          <h4>自動裁切對齊與期刊版面設定</h4>
+          <ul class="help-list">
+            <li><b>依 ROI 自動裁切</b>：系統會自動抓取每張蛋白圖的測量框區域，並依自訂的 <code>↔</code> 分隔線比例對齊上方泳道與分組標籤。</li>
+            <li><b>版面細調</b>：可調整條帶顯示高度/寬度、列間距、裁切上下留白 (%)、字型（內建 <b>Arial 期刊標準</b> / Times New Roman / 微軟正黑體）與字型大小。</li>
+            <li><b>標籤與邊框</b>：可開關條帶外框線並調整粗細、顯示分子量 (kDa)、切換「左 kDa / 右蛋白」，以及勾選<b>「以分組橫線彙整相同分組」</b>，將連續相同組名自動加上置中標題與橫線。</li>
+            <li><b>排序與隱藏</b>：在左下角「條帶排序與顯示」勾選要納入排版的蛋白，並用 <code>↑</code> <code>↓</code> 調整順序（通常將內參移至最下方）。</li>
+          </ul>
+
+          <h4>匯出格式建議</h4>
+          <ul class="help-list">
+            <li><b>匯出高解析 PNG (300 DPI)</b>：以 4 倍倍率渲染，適合直接貼入 Word、簡報或快速預覽。</li>
+            <li><b>匯出可編輯 SVG (AI / PPT)</b>：文字與高解析條帶分層封裝，拖進 Adobe Illustrator 或 PowerPoint 後仍可自由修改文字、字體與位置。</li>
+          </ul>
+        </div>
+
+        <!-- Tab 4: 統計繪圖 -->
+        <div class="help-panel" data-help-panel="stats">
+          <h4>1. 跨圖組重複實驗整合</h4>
+          <ul class="help-list">
+            <li>勾選多個圖組（如 <code>Rep 1</code>～<code>Rep 3</code>），系統會自動將<b>同名目標蛋白</b>的數據跨圖組合併統計。</li>
+            <li><b>目標 / 內參比值</b>模式會自動排除內參本身；若想檢驗內參表現是否穩定，可改選<b>扣除背景原始灰階值</b>檢視標註 <code>[內參 / QC]</code> 的內參數據。</li>
+          </ul>
+
+          <h4>2. 統計方法選擇</h4>
+          <table class="help-table">
+            <thead>
+              <tr>
+                <th>設定項目</th>
+                <th>說明與適用情境</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><b>獨立樣本 / 配對模式</b></td>
+                <td>支援 Unpaired（獨立樣本）與 Paired（配對 / 重複測量 RM-ANOVA）。</td>
+              </tr>
+              <tr>
+                <td><b>ANOVA + Dunnett's</b></td>
+                <td>3 組以上，各處理組分別與「對照組」比較。</td>
+              </tr>
+              <tr>
+                <td><b>ANOVA + Tukey-Kramer</b></td>
+                <td>3 組以上「兩兩互相比較」，圖表上方自動繪製顯著性括號，下方展開完整兩兩比較表。</td>
+              </tr>
+              <tr>
+                <td><b>t-test (Welch / Paired)</b></td>
+                <td>兩組比較。註：當組數剛好為 2 組時，系統會自動防呆切換為 t-test。</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h4>3. 歸一化與進階統計選項</h4>
+          <ul class="help-list">
+            <li><b>跨圖組逐批次歸一化</b>：多張膜合併統計時建議勾選，以消除跨膜曝光與批次誤差（Unpaired 模式下會自動扣除批次自由度）。</li>
+            <li><b>Log2 轉換統計（圖表維持線性）</b>：若各組變異數差異過大，上方會跳出警示建議勾選此項，讓檢定符合同質變異假設，同時圖表維持直覺的線性 Fold Change。</li>
+            <li>支援切換 <b>Mean ± SD / Mean ± SEM</b>、疊加個別樣本散點、顯示顯著性星號（<code>*</code> 至 <code>****</code> / <code>ns</code>），並匯出 <b>SVG / PNG / 統計摘要 CSV</b>。</li>
+          </ul>
+        </div>
+
+        <!-- Tab 5: 備份與常見問題 -->
+        <div class="help-panel" data-help-panel="backup">
+          <h4>專案備份、轉移與重置</h4>
+          <ul class="help-list">
+            <li><b>匯出備份</b>：位於左側邊欄底部，會自動去重跨圖組重複的圖片並以 Gzip 壓縮成 <code>.wbcraft.gz</code> 檔（舊版瀏覽器則輸出 <code>.json</code>），方便封存或移至其他電腦繼續分析。</li>
+            <li><b>匯入備份</b>：選取先前匯出的 <code>.wbcraft.gz</code> 或 <code>.json</code> 即可完整還原所有圖組、圖片、框選與排版設定。</li>
+            <li><b>重設 / 清空瀏覽器暫存資料</b>：一鍵清空瀏覽器內所有暫存資料，執行前建議先匯出備份。</li>
+          </ul>
+
+          <h4>常見問題</h4>
+          <ul class="help-list">
+            <li><b>為什麼調整亮度與對比後，定量數字完全沒有改變？</b><br>這是刻意的期刊級防呆設計。亮度、對比與反相僅供視覺檢視與排版美化，所有灰階計算都直接讀取未調色的原始像素，確保符合學術倫理規範。</li>
+            <li><b>TIFF 圖片無法讀取怎麼辦？</b><br>內建解析器支援未壓縮的 8-bit / 16-bit 灰階或 RGB TIFF；若顯影儀匯出的是 LZW / PackBits 壓縮 TIFF，請先轉存為未壓縮 TIFF 或 PNG 再上傳。</li>
+            <li><b>不同圖組如何合併統計？</b><br>請確認各圖組中的<b>目標蛋白名稱</b>與<b>實驗分組名稱</b>（例如 <code>Control</code>、<code>Treat</code>）拼字完全一致，並各別指定內參基準，再到「條帶統計繪圖」同時勾選這些圖組即可。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <span class="modal-footer-hint">提示：按 <kbd>Esc</kbd> 或點擊視窗外空白處即可關閉</span>
+        <button type="button" id="closeHelpModalFooterBtn" class="btn-primary sm">我知道了</button>
+      </div>
     </div>
   </div>
 

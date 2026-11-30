@@ -104,7 +104,8 @@
         let ptr = stripOffsets[s];
         for (let r = 0; r < rows; r++) {
           for (let c = 0; c < width * samplesPerPixel; c++) {
-            const v = view.getUint16(ptr, littleEndian);
+            let v = view.getUint16(ptr, littleEndian);
+            if (samplesPerPixel < 3 && photometric === 0) v = 65535 - v;
             if (v > maxVal) maxVal = v;
             ptr += 2;
           }
@@ -140,7 +141,7 @@
               ptr += samplesPerPixel * 2;
               if (photometric === 0) v16 = 65535 - v16;
               if (raw16) raw16[y * width + x] = v16;
-              gray8 = Math.round((v16 / maxVal) * 255);
+              gray8 = clamp(Math.round((v16 / maxVal) * 255), 0, 255);
             } else {
               gray8 = view.getUint8(ptr);
               ptr += samplesPerPixel;
@@ -225,21 +226,29 @@
     return rois;
   }
 
+  function computeRotatedDims(srcW, srcH, rotDeg) {
+    const rad = (rotDeg * Math.PI) / 180;
+    const absCos = Math.abs(Math.cos(rad));
+    const absSin = Math.abs(Math.sin(rad));
+    return {
+      width: Math.max(1, Math.round(srcW * absCos + srcH * absSin)),
+      height: Math.max(1, Math.round(srcW * absSin + srcH * absCos)),
+    };
+  }
+
   /**
    * 幾何變換離屏 Canvas（僅旋轉 / 翻轉，完全不套用亮度/對比/反相，專供嚴謹原圖定量使用）
    */
-  function renderRawGeometryCanvas(img, adj) {
+  function renderRawGeometryCanvas(img, adj, polarity = "dark") {
     const rotDeg = Number(adj?.rotate || 0) + Number(adj?.rotate90 || 0);
-    const swapDims = Math.abs(Number(adj?.rotate90 || 0)) % 180 === 90;
-    const w = swapDims ? img.naturalHeight : img.naturalWidth;
-    const h = swapDims ? img.naturalWidth : img.naturalHeight;
+    const { width: w, height: h } = computeRotatedDims(img.naturalWidth, img.naturalHeight, rotDeg);
 
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = polarity === "light" ? "#000000" : "#ffffff";
     ctx.fillRect(0, 0, w, h);
 
     ctx.save();
@@ -255,8 +264,8 @@
   /**
    * 視覺顯示與排版用離屏 Canvas（包含亮度 / 對比 / 反相）
    */
-  function renderAdjustedCanvas(img, adj) {
-    const canvas = renderRawGeometryCanvas(img, adj);
+  function renderAdjustedCanvas(img, adj, polarity = "dark") {
+    const canvas = renderRawGeometryCanvas(img, adj, polarity);
     const w = canvas.width;
     const h = canvas.height;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -290,15 +299,13 @@
    */
   function transformRaw16(raw16, srcW, srcH, adj, polarity = "dark") {
     const rotDeg = Number(adj?.rotate || 0) + Number(adj?.rotate90 || 0);
-    const swapDims = Math.abs(Number(adj?.rotate90 || 0)) % 180 === 90;
     const flipH = Boolean(adj?.flipH);
 
     if (rotDeg === 0 && !flipH) {
       return { data: raw16, width: srcW, height: srcH };
     }
 
-    const dstW = swapDims ? srcH : srcW;
-    const dstH = swapDims ? srcW : srcH;
+    const { width: dstW, height: dstH } = computeRotatedDims(srcW, srcH, rotDeg);
     const out = new Float32Array(dstW * dstH);
     const fillVal = polarity === "light" ? 0 : 65535;
     const rad = (-rotDeg * Math.PI) / 180;
