@@ -426,6 +426,10 @@
 
     if (!grp || !blot) {
       canvas.hidden = true;
+      canvas.width = 0;
+      canvas.height = 0;
+      canvas.style.width = "";
+      canvas.style.height = "";
       empty.hidden = false;
       return;
     }
@@ -1135,6 +1139,12 @@
     const targetProtein = proteinSel.value;
 
     const isPaired = document.getElementById("statsDesignModeSelect").value === "paired";
+    const ggCheckEl = document.getElementById("statsGgCheck");
+    const ggWrapEl = document.getElementById("statsGgWrap");
+    const useGG = ggCheckEl ? ggCheckEl.checked : true;
+    const welchCheckEl = document.getElementById("statsWelchCheck");
+    const welchWrapEl = document.getElementById("statsWelchWrap");
+    const useWelchAnova = !isPaired && Boolean(welchCheckEl && welchCheckEl.checked);
     const normalize = document.getElementById("statsNormalizeCheck").checked;
     const perBatchNorm = document.getElementById("statsPerBatchNormCheck").checked;
     const useLog2 = document.getElementById("statsLog2Check").checked;
@@ -1145,9 +1155,14 @@
     const subtitleEl = document.getElementById("statsMethodSubtitle");
     const pHeadEl = document.getElementById("statsPValColHead");
     const anovaBanner = document.getElementById("statsAnovaBanner");
+    const recommendBox = document.getElementById("statsRecommendBox");
     const warningsBox = document.getElementById("statsWarningsBox");
     const pairwiseCard = document.getElementById("statsPairwiseCard");
     const pairwiseBody = document.getElementById("statsPairwiseBody");
+    const pairwiseTitle = document.getElementById("statsPairwiseTitle");
+    const pairwiseSub = document.getElementById("statsPairwiseSub");
+    const pairwiseStatHead = document.getElementById("statsPairwiseStatHead");
+    const pairwisePHead = document.getElementById("statsPairwisePHead");
 
     // 收集該蛋白的跨圖組記錄（帶入 batchId 以支援逐批次歸一化）
     const records = [];
@@ -1201,21 +1216,51 @@
     }
     const testMethod = testMethodSel.value;
 
-    const anovaPrefix = isPaired ? "RM-ANOVA" : "One-way ANOVA";
+    const showGgOption =
+      isPaired &&
+      expGroups.length >= 3 &&
+      (testMethod === "anova_dunnett" || testMethod === "anova_tukey");
+    if (ggWrapEl) ggWrapEl.hidden = !showGgOption;
+
+    const showWelchOption =
+      !isPaired &&
+      expGroups.length >= 3 &&
+      (testMethod === "anova_dunnett" || testMethod === "anova_tukey");
+    if (welchWrapEl) welchWrapEl.hidden = !showWelchOption;
+
+    const activeWelchAnova = showWelchOption && useWelchAnova;
+
+    const anovaPrefix = isPaired
+      ? useGG && expGroups.length >= 3
+        ? "RM-ANOVA (GG)"
+        : "RM-ANOVA"
+      : activeWelchAnova
+        ? "Welch / Brown-Forsythe ANOVA"
+        : "One-way ANOVA";
     const logSuffix = useLog2 ? " [Log2 尺度]" : "";
     if (subtitleEl) {
       if (testMethod === "anova_tukey") {
-        subtitleEl.textContent = `${anovaPrefix} + Tukey-Kramer 兩兩互相比較${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`;
+        subtitleEl.textContent = activeWelchAnova
+          ? `${anovaPrefix} + Dunnett's T3 兩兩互相比較${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`
+          : `${anovaPrefix} + Tukey-Kramer 兩兩互相比較${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`;
       } else if (testMethod === "anova_dunnett") {
-        subtitleEl.textContent = `${anovaPrefix} + Dunnett's 多重比較（vs 對照組）${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`;
+        subtitleEl.textContent = activeWelchAnova
+          ? `${anovaPrefix} + Dunnett's T3 多重比較（vs 對照組）${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`
+          : `${anovaPrefix} + Dunnett's 多重比較（vs 對照組）${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`;
       } else {
         subtitleEl.textContent = `雙尾 ${isPaired ? "Paired" : "Welch's"} t 檢定（vs 對照組）${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`;
       }
     }
     if (pHeadEl) {
-      if (testMethod === "anova_tukey") pHeadEl.textContent = "Tukey 校正 p 值 (vs 對照組)";
-      else if (testMethod === "anova_dunnett") pHeadEl.textContent = "Dunnett 校正 p 值 (vs 對照組)";
-      else pHeadEl.textContent = isPaired ? "Paired t 檢定 p 值 (vs 對照組)" : "Welch's t 檢定 p 值 (vs 對照組)";
+      if (activeWelchAnova && (testMethod === "anova_tukey" || testMethod === "anova_dunnett")) {
+        pHeadEl.textContent = "Dunnett T3 校正 p 值 (vs 對照組)";
+      } else if (testMethod === "anova_tukey") {
+        pHeadEl.textContent = "Tukey 校正 p 值 (vs 對照組)";
+      } else if (testMethod === "anova_dunnett") {
+        pHeadEl.textContent = "Dunnett 校正 p 值 (vs 對照組)";
+      } else {
+        pHeadEl.textContent = isPaired ? "Paired t 檢定 p 值 (vs 對照組)" : "Welch's t 檢定 p 值 (vs 對照組)";
+      }
     }
 
     const ctrlSel = document.getElementById("statsControlSelect");
@@ -1243,6 +1288,7 @@
       }</div>`;
       summaryBody.innerHTML = "";
       if (anovaBanner) anovaBanner.hidden = true;
+      if (recommendBox) recommendBox.hidden = true;
       if (warningsBox) {
         if (missingRefGroups.length) {
           warningsBox.innerHTML = `<div class="stats-warn-item">⚠️ 以下圖組尚未指定「內參基準」：${escapeHtml(missingRefGroups.join("、"))}。</div>`;
@@ -1256,7 +1302,7 @@
       return;
     }
 
-    const { summaries, anova, pairwise, warnings } = window.BlotStats.summarizeGroups(
+    const { summaries, anova, brownForsythe, pairwise, warnings, recommendation } = window.BlotStats.summarizeGroups(
       records,
       controlGroup,
       {
@@ -1264,9 +1310,29 @@
         perBatchNorm,
         useLog2,
         isPaired,
+        useGG,
+        useWelchAnova: activeWelchAnova,
         testMethod,
       }
     );
+
+    if (recommendBox) {
+      if (recommendation && recommendation.title) {
+        const icon = recommendation.matched ? "✓" : "🧭";
+        recommendBox.classList.toggle("is-matched", Boolean(recommendation.matched));
+        recommendBox.innerHTML = `
+          <div class="stats-recommend-head">
+            <span class="stats-recommend-title">${icon} ${escapeHtml(recommendation.title)}</span>
+            <span class="stats-recommend-meta">${escapeHtml(recommendation.meta)}</span>
+          </div>
+          <div class="stats-recommend-detail">${escapeHtml(recommendation.detail)}</div>`;
+        recommendBox.hidden = false;
+      } else {
+        recommendBox.classList.remove("is-matched");
+        recommendBox.innerHTML = "";
+        recommendBox.hidden = true;
+      }
+    }
 
     const allWarnings = [...(warnings || [])];
     if (duplicateProteinGroups.length) {
@@ -1294,9 +1360,19 @@
 
     if (anovaBanner) {
       if ((testMethod === "anova_dunnett" || testMethod === "anova_tukey") && anova) {
-        const pTxt = anova.pValue < 0.0001 ? "< 0.0001" : anova.pValue.toFixed(4);
-        const fTxt = Number.isFinite(anova.F) ? anova.F.toFixed(2) : "∞";
-        anovaBanner.textContent = `${anova.type}: F(${anova.df1}, ${anova.df2}) = ${fTxt}, p = ${pTxt} (${anova.sig})`;
+        const fmtP = (p) => (p < 0.0001 ? "< 0.0001" : p.toFixed(4));
+        const fmtF = (f) => (Number.isFinite(f) ? f.toFixed(2) : "∞");
+        if (anova.ggApplied) {
+          anovaBanner.textContent = `${anova.type} (ε=${anova.epsilon.toFixed(3)}): F(${anova.df1.toFixed(2)}, ${anova.df2.toFixed(2)}) = ${fmtF(anova.F)}, p = ${fmtP(anova.pValue)} (${anova.sig})`;
+        } else if (anova.unequalVar) {
+          const wTxt = `Welch: W(${anova.df1}, ${Number.isFinite(anova.df2) ? anova.df2.toFixed(2) : "∞"}) = ${fmtF(anova.F)}, p = ${fmtP(anova.pValue)} (${anova.sig})`;
+          const bfTxt = brownForsythe
+            ? ` | Brown-Forsythe: F*(${brownForsythe.df1}, ${Number.isFinite(brownForsythe.df2) ? brownForsythe.df2.toFixed(2) : "∞"}) = ${fmtF(brownForsythe.F)}, p = ${fmtP(brownForsythe.pValue)} (${brownForsythe.sig})`
+            : "";
+          anovaBanner.textContent = wTxt + bfTxt;
+        } else {
+          anovaBanner.textContent = `${anova.type}: F(${anova.df1}, ${anova.df2}) = ${fmtF(anova.F)}, p = ${fmtP(anova.pValue)} (${anova.sig})`;
+        }
         anovaBanner.hidden = false;
       } else {
         anovaBanner.hidden = true;
@@ -1331,6 +1407,18 @@
 
     if (pairwiseCard && pairwiseBody) {
       if (testMethod === "anova_tukey" && pairwise.length) {
+        if (pairwiseTitle) {
+          pairwiseTitle.textContent = activeWelchAnova
+            ? "Dunnett's T3 兩兩互相比較結果"
+            : "Tukey-Kramer 兩兩互相比較結果";
+        }
+        if (pairwiseSub) {
+          pairwiseSub.textContent = activeWelchAnova
+            ? "不假設等變異數：以 Welch-Satterthwaite 自由度與 Studentized Maximum Modulus 積分計算校正 p 值"
+            : "精確 Studentized Range 分布積分計算之多重比較校正 p 值";
+        }
+        if (pairwiseStatHead) pairwiseStatHead.textContent = activeWelchAnova ? "t 值 (Welch)" : "q 值";
+        if (pairwisePHead) pairwisePHead.textContent = activeWelchAnova ? "Dunnett T3 校正 p 值" : "Tukey 校正 p 值";
         pairwiseCard.hidden = false;
         pairwiseBody.innerHTML = pairwise
           .map(
@@ -1338,7 +1426,7 @@
           <tr>
             <td><b>${escapeHtml(p.groupA)}</b> vs <b>${escapeHtml(p.groupB)}</b></td>
             <td class="num-cell">${p.meanDiff.toFixed(4)}</td>
-            <td class="num-cell">${Number.isFinite(p.qValue) ? p.qValue.toFixed(3) : "∞"}</td>
+            <td class="num-cell">${p.qValue == null ? "—" : Number.isFinite(p.qValue) ? p.qValue.toFixed(3) : "∞"}</td>
             <td class="num-cell">${p.pValue != null ? (p.pValue < 0.0001 ? "< 0.0001" : p.pValue.toFixed(4)) : "—"}</td>
             <td><b>${escapeHtml(p.sig)}</b></td>
           </tr>`
@@ -2074,6 +2162,8 @@
       "statsProteinSelect",
       "statsMetricSelect",
       "statsDesignModeSelect",
+      "statsGgCheck",
+      "statsWelchCheck",
       "statsTestMethodSelect",
       "statsNormalizeCheck",
       "statsPerBatchNormCheck",
@@ -2113,8 +2203,11 @@
       }
       const pairTrs = [...document.querySelectorAll("#statsPairwiseBody tr")];
       if (pairTrs.length) {
+        const pairTitleTxt = document.getElementById("statsPairwiseTitle")?.textContent || "兩兩比較";
+        const pairStatTxt = document.getElementById("statsPairwiseStatHead")?.textContent || "q值";
+        const pairPTxt = document.getElementById("statsPairwisePHead")?.textContent || "校正p值";
         rows.push([]);
-        rows.push(["Tukey-Kramer 兩兩比較", "均值差", "q值", "Tukey校正p值", "顯著性"]);
+        rows.push([pairTitleTxt, "均值差", pairStatTxt, pairPTxt, "顯著性"]);
         pairTrs.forEach((tr) => rows.push([...tr.querySelectorAll("td")].map((td) => td.textContent.trim())));
       }
       downloadCsv(

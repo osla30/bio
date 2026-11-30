@@ -204,9 +204,251 @@
   }
 
   /**
-   * 重複測量單因子變異數分析 (RM-ANOVA)，需各組樣本數相等且 n >= 2
+   * Welch's ANOVA（不假設等變異數，GraphPad Prism 標準）
+   * 要求各組 n >= 2 且組內變異數 > 0
    */
-  function rmOneWayAnova(groupsData) {
+  function welchAnova(groupsData) {
+    const valid = groupsData.filter((g) => g.values.length > 0);
+    const k = valid.length;
+    if (k < 2) return null;
+
+    const stats = valid.map((g) => ({
+      n: g.values.length,
+      mean: meanOf(g.values),
+      v: varianceOf(g.values),
+    }));
+
+    for (const s of stats) {
+      if (s.n < 2) {
+        return { error: "Welch ANOVA 要求每組樣本數至少為 2（n ≥ 2）。" };
+      }
+      if (s.v <= 1e-18) {
+        return {
+          error:
+            "Welch ANOVA 要求每組變異數大於 0（偵測到某組 SD = 0，無法計算倒數權重；若為跨膜單道對照組請改用配對 RM-ANOVA 模式）。",
+        };
+      }
+    }
+
+    const weights = stats.map((s) => s.n / s.v);
+    const sumW = weights.reduce((a, b) => a + b, 0);
+    const weightedMean = stats.reduce((acc, s, i) => acc + weights[i] * s.mean, 0) / sumW;
+
+    let numSum = 0;
+    let lambdaSum = 0;
+    for (let i = 0; i < k; i++) {
+      numSum += weights[i] * (stats[i].mean - weightedMean) ** 2;
+      const term = 1 - weights[i] / sumW;
+      lambdaSum += (term * term) / (stats[i].n - 1);
+    }
+
+    const df1 = k - 1;
+    const lambda = (3 * lambdaSum) / (k * k - 1);
+    const df2 = lambda > 1e-18 ? 1 / lambda : Infinity;
+    const F = (numSum / df1) / (1 + ((2 * (k - 2)) / 3) * lambda);
+    const pValue = !Number.isFinite(F)
+      ? 0
+      : F <= 0
+        ? 1
+        : Number.isFinite(df2)
+          ? regularizedBeta(df2 / (df2 + df1 * F), df2 / 2, df1 / 2)
+          : 0;
+
+    return {
+      type: "Welch ANOVA",
+      unequalVar: true,
+      k,
+      df1,
+      df2,
+      F,
+      pValue,
+      sig: sigStars(pValue),
+    };
+  }
+
+  /**
+   * Brown-Forsythe ANOVA（不假設等變異數，GraphPad Prism 標準）
+   */
+  function brownForsytheAnova(groupsData) {
+    const valid = groupsData.filter((g) => g.values.length > 0);
+    const k = valid.length;
+    if (k < 2) return null;
+
+    const stats = valid.map((g) => ({
+      n: g.values.length,
+      mean: meanOf(g.values),
+      v: varianceOf(g.values),
+    }));
+
+    for (const s of stats) {
+      if (s.n < 2) {
+        return { error: "Brown-Forsythe ANOVA 要求每組樣本數至少為 2（n ≥ 2）。" };
+      }
+    }
+
+    const N = stats.reduce((a, s) => a + s.n, 0);
+    const grandMean = stats.reduce((a, s) => a + s.n * s.mean, 0) / N;
+
+    let ssBetween = 0;
+    let denom = 0;
+    for (const s of stats) {
+      ssBetween += s.n * (s.mean - grandMean) ** 2;
+      denom += (1 - s.n / N) * s.v;
+    }
+    if (denom <= 1e-18) {
+      return { error: "Brown-Forsythe ANOVA 分母變異數為 0，無法計算。" };
+    }
+
+    let invDf2 = 0;
+    for (const s of stats) {
+      const ci = ((1 - s.n / N) * s.v) / denom;
+      invDf2 += (ci * ci) / (s.n - 1);
+    }
+
+    const df1 = k - 1;
+    const df2 = invDf2 > 1e-18 ? 1 / invDf2 : Infinity;
+    const F = ssBetween / denom;
+    const pValue = !Number.isFinite(F)
+      ? 0
+      : F <= 0
+        ? 1
+        : Number.isFinite(df2)
+          ? regularizedBeta(df2 / (df2 + df1 * F), df2 / 2, df1 / 2)
+          : 0;
+
+    return {
+      type: "Brown-Forsythe ANOVA",
+      unequalVar: true,
+      k,
+      df1,
+      df2,
+      F,
+      pValue,
+      sig: sigStars(pValue),
+    };
+  }
+
+  /**
+   * 精確雙尾 Dunnett's T3 多重比較校正 p 值（Studentized Maximum Modulus 分布數值積分）
+   * m: 多重比較總組數（vs 對照組為 k-1；兩兩比較為 k(k-1)/2）
+   */
+  function dunnettT3PValue(tAbs, df, m) {
+    if (!Number.isFinite(tAbs)) return 0;
+    if (tAbs <= 0) return 1;
+    if (df <= 0 || m < 1) return null;
+    if (m === 1) {
+      return regularizedBeta(df / (df + tAbs * tAbs), df / 2, 0.5);
+    }
+
+    const halfDf = df / 2;
+    const logConst = Math.log(2) + halfDf * Math.log(halfDf) - logGamma(halfDf);
+    const sSpread = Math.max(0.7, 7.0 / Math.sqrt(2 * df));
+    const sMin = Math.max(1e-4, 1 - sSpread);
+    const sMax = 1 + sSpread;
+    const ns = 80;
+    const ds = (sMax - sMin) / ns;
+
+    let probInside = 0;
+    for (let i = 0; i < ns; i++) {
+      const s = sMin + (i + 0.5) * ds;
+      const logPdf = logConst + (df - 1) * Math.log(s) - halfDf * s * s;
+      if (logPdf < -35) continue;
+      const pOne = Math.max(0, 2 * normalCdf(tAbs * s) - 1);
+      probInside += Math.exp(logPdf) * ds * Math.pow(pOne, m);
+    }
+    return Math.max(0, Math.min(1, 1 - probInside));
+  }
+
+  function welchPairStats(arr1, arr2) {
+    const n1 = arr1.length;
+    const n2 = arr2.length;
+    if (n1 < 2 || n2 < 2) return null;
+    const m1 = meanOf(arr1);
+    const m2 = meanOf(arr2);
+    const v1 = varianceOf(arr1);
+    const v2 = varianceOf(arr2);
+    const se2 = v1 / n1 + v2 / n2;
+    if (se2 <= 1e-18) {
+      return {
+        tAbs: Math.abs(m1 - m2) <= 1e-12 ? 0 : Infinity,
+        df: n1 + n2 - 2,
+      };
+    }
+    const tAbs = Math.abs(m1 - m2) / Math.sqrt(se2);
+    const den = (v1 / n1) ** 2 / (n1 - 1) + (v2 / n2) ** 2 / (n2 - 1);
+    const df = den > 0 ? (se2 * se2) / den : n1 + n2 - 2;
+    return { tAbs, df };
+  }
+
+  /**
+   * 計算 Geisser-Greenhouse 球狀性係數 ε̂ ∈ [1/(k-1), 1]
+   * 基於 k×k 組間樣本共變異數矩陣 S 的閉式公式
+   */
+  function computeGeisserGreenhouseEpsilon(groupsData) {
+    const k = groupsData.length;
+    if (k <= 2) return 1;
+    const n = groupsData[0].values.length;
+    if (n < 2) return 1;
+
+    const means = groupsData.map((g) => meanOf(g.values));
+    const S = Array.from({ length: k }, () => new Float64Array(k));
+
+    let diagSum = 0;
+    let allSum = 0;
+    let sqSum = 0;
+    const rowMeans = new Float64Array(k);
+
+    for (let a = 0; a < k; a++) {
+      let rowSum = 0;
+      for (let b = 0; b < k; b++) {
+        let cov = 0;
+        const va = groupsData[a].values;
+        const vb = groupsData[b].values;
+        const ma = means[a];
+        const mb = means[b];
+        for (let r = 0; r < n; r++) {
+          cov += (va[r] - ma) * (vb[r] - mb);
+        }
+        cov /= n - 1;
+        S[a][b] = cov;
+        if (a === b) diagSum += cov;
+        allSum += cov;
+        rowSum += cov;
+        sqSum += cov * cov;
+      }
+      rowMeans[a] = rowSum / k;
+    }
+
+    const sDiag = diagSum / k;
+    const sAll = allSum / (k * k);
+    let sumRowMeansSq = 0;
+    for (let a = 0; a < k; a++) sumRowMeansSq += rowMeans[a] * rowMeans[a];
+
+    const num = k * k * (sDiag - sAll) * (sDiag - sAll);
+    const den = (k - 1) * (sqSum - 2 * k * sumRowMeansSq + k * k * sAll * sAll);
+    if (den <= 1e-18) return 1;
+
+    const rawEps = num / den;
+    return Math.max(1 / (k - 1), Math.min(1, rawEps));
+  }
+
+  /**
+   * 配對兩組之逐對差值標準誤 SE_diff = SD(x1 - x2) / sqrt(n)（GraphPad Prism GG 事後檢定標準）
+   */
+  function pairedDiffSe(arr1, arr2) {
+    const n = arr1.length;
+    if (n < 2 || arr2.length !== n) return null;
+    const diffs = [];
+    for (let i = 0; i < n; i++) diffs.push(arr1[i] - arr2[i]);
+    const v = varianceOf(diffs);
+    return Math.sqrt(v / n);
+  }
+
+  /**
+   * 重複測量單因子變異數分析 (RM-ANOVA)，需各組樣本數相等且 n >= 2
+   * 支援 Geisser-Greenhouse (GG) 球狀性校正（Prism 預設標準）
+   */
+  function rmOneWayAnova(groupsData, useGG = true) {
     const k = groupsData.length;
     if (k < 2) return null;
     const n = groupsData[0].values.length;
@@ -236,12 +478,16 @@
     }
 
     const ssError = Math.max(0, ssTotal - ssTreat - ssSubj);
-    const df1 = k - 1;
-    const df2 = (n - 1) * (k - 1);
-    if (df2 <= 0) return null;
+    const rawDf1 = k - 1;
+    const rawDf2 = (n - 1) * (k - 1);
+    if (rawDf2 <= 0) return null;
 
-    const msBetween = ssTreat / df1;
-    const msWithin = ssError / df2;
+    const epsilon = useGG && k >= 3 ? computeGeisserGreenhouseEpsilon(groupsData) : 1;
+    const df1 = useGG && k >= 3 ? rawDf1 * epsilon : rawDf1;
+    const df2 = useGG && k >= 3 ? rawDf2 * epsilon : rawDf2;
+
+    const msBetween = ssTreat / rawDf1;
+    const msWithin = ssError / rawDf2;
     const F = msWithin > 1e-18 ? msBetween / msWithin : msBetween > 1e-18 ? Infinity : 0;
     const pValue = !Number.isFinite(F)
       ? 0
@@ -250,10 +496,14 @@
         : regularizedBeta(df2 / (df2 + df1 * F), df2 / 2, df1 / 2);
 
     return {
-      type: "RM-ANOVA",
+      type: useGG && k >= 3 ? "RM-ANOVA (GG)" : "RM-ANOVA",
+      ggApplied: Boolean(useGG && k >= 3),
+      epsilon,
       k,
       N,
       nPerGroup: n,
+      rawDf1,
+      rawDf2,
       df1,
       df2,
       ssBetween: ssTreat,
@@ -394,6 +644,8 @@
     const perBatchNorm = Boolean(options.perBatchNorm);
     const useLog2 = Boolean(options.useLog2);
     const isPaired = Boolean(options.isPaired);
+    const useGG = options.useGG !== false;
+    const useWelchAnova = Boolean(options.useWelchAnova) && !isPaired;
     const testMethod = options.testMethod || "anova_dunnett";
 
     // 1. 決定線性顯示值（Fold Change 或原始值）與統計檢定值（可含 Log2 轉換）
@@ -480,19 +732,21 @@
         : testMethod;
 
     // 異質變異數檢查（Unpaired、3 組以上）
+    const groupVars = statGroups.map((g) => varianceOf(g.values));
+    const maxVar = groupVars.length ? Math.max(...groupVars) : 0;
+    const minVar = groupVars.length ? Math.min(...groupVars) : 0;
+    const varRatio = minVar > 1e-18 ? maxVar / minVar : maxVar > 0 ? Infinity : 1;
+
     if (!isPaired && groupNames.length >= 3) {
-      const vars = statGroups.map((g) => varianceOf(g.values));
-      const maxV = Math.max(...vars);
-      const minV = Math.min(...vars);
-      if (maxV > 0 && minV === 0) {
+      if (maxVar > 0 && minVar === 0) {
         warnings.push(
           applyPerBatch
-            ? "偵測到有組別（例如每批次僅 1 道對照組經逐批次歸一化後）變異數為 0，Log2 轉換亦無法消除此問題；傳統 Unpaired ANOVA 可能造成假陽性，建議改用「配對 / 重複測量 (RM-ANOVA)」模式。"
+            ? "偵測到有組別（例如每批次僅 1 道對照組經逐批次歸一化後）變異數為 0，Log2 轉換與 Welch ANOVA 皆無法消除此問題；建議改用「配對 / 重複測量 (RM-ANOVA)」模式。"
             : "偵測到有組別變異數為 0（異質變異數），傳統 ANOVA 可能造成假陽性，請檢查數據或考慮改用配對模式。"
         );
-      } else if (!useLog2 && maxV > 0 && minV > 0 && maxV / minV > 4) {
+      } else if (!useLog2 && !useWelchAnova && maxVar > 0 && minVar > 0 && varRatio > 4) {
         warnings.push(
-          `組間變異數差異過大（最大為最小的 ${(maxV / minV).toFixed(1)} 倍），建議勾選「Log2 轉換統計」以符合變異數同質假設。`
+          `組間變異數差異過大（最大為最小的 ${varRatio.toFixed(1)} 倍），建議勾選「不假設等變異數 (Welch / Brown-Forsythe + Dunnett's T3)」或「Log2 轉換統計」。`
         );
       }
     }
@@ -501,19 +755,31 @@
       warnings.push("偵測到跨多個圖組（多批次）合併統計，建議同時勾選「依對照組均值歸一化」與「跨圖組逐批次歸一化」以消除跨膜批次誤差。");
     }
 
-    // 計算 ANOVA / RM-ANOVA（僅在實際執行 Unpaired 多批次逐組校正時扣除 Batches - 1 自由度）
+    // 計算 ANOVA / RM-ANOVA / Welch & Brown-Forsythe ANOVA
     const extraDfDeduct = !isPaired && applyPerBatch ? batchIds.length - 1 : 0;
     let anova = null;
+    let brownForsythe = null;
     if (effectiveTestMethod === "anova_dunnett" || effectiveTestMethod === "anova_tukey") {
-      anova = isPaired ? rmOneWayAnova(statGroups) : oneWayAnova(statGroups, extraDfDeduct);
+      if (isPaired) {
+        anova = rmOneWayAnova(statGroups, useGG);
+      } else if (useWelchAnova && groupNames.length >= 3) {
+        anova = welchAnova(statGroups);
+        brownForsythe = brownForsytheAnova(statGroups);
+        if (brownForsythe?.error) brownForsythe = null;
+      } else {
+        anova = oneWayAnova(statGroups, extraDfDeduct);
+      }
       if (anova?.error) {
         warnings.push(anova.error);
         anova = null;
       }
     }
 
-    if (isPaired && groupNames.length >= 3) {
-      warnings.push("RM-ANOVA 假設球狀性（Sphericity）；若各組重複測量間變異差異極大，可考慮搭配 Log2 轉換。");
+    const useGgPostHoc = Boolean(isPaired && anova?.ggApplied);
+    const useT3PostHoc = Boolean(!isPaired && useWelchAnova && groupNames.length >= 3 && anova);
+
+    if (isPaired && groupNames.length >= 3 && !useGG) {
+      warnings.push("目前未啟用 Geisser-Greenhouse 球狀性校正（假設球狀性成立）；若各組重複測量間變異差異較大，建議勾選 GG 校正（GraphPad Prism 預設標準）。");
     }
 
     const ctrlIdx = groupNames.indexOf(controlGroupName);
@@ -524,10 +790,11 @@
     const rhos =
       n0 > 0 ? treatGroups.map((g) => Math.sqrt(g.values.length / (g.values.length + n0))) : [];
 
-    // 兩兩比較結果（Tukey-Kramer 或兩組檢定）
+    // 兩兩比較結果（Tukey-Kramer / GG 逐對配對 Tukey / Dunnett's T3）
     const pairwise = [];
     if (effectiveTestMethod === "anova_tukey" && anova && anova.df2 > 0) {
       const k = statGroups.length;
+      const numPairs = (k * (k - 1)) / 2;
       for (let i = 0; i < k; i++) {
         for (let j = i + 1; j < k; j++) {
           const g1 = statGroups[i];
@@ -536,9 +803,28 @@
           const m2 = meanOf(g2.values);
           const n1 = g1.values.length;
           const n2 = g2.values.length;
-          const se = Math.sqrt((anova.msWithin / 2) * (1 / n1 + 1 / n2));
-          const qVal = se > 1e-18 ? Math.abs(m1 - m2) / se : m1 === m2 ? 0 : Infinity;
-          const pVal = tukeyPValue(qVal, k, anova.df2);
+          let qVal;
+          let pVal;
+          if (useT3PostHoc) {
+            const wp = welchPairStats(g1.values, g2.values);
+            qVal = wp ? wp.tAbs : null;
+            pVal = wp ? dunnettT3PValue(wp.tAbs, wp.df, numPairs) : null;
+          } else if (useGgPostHoc) {
+            // GraphPad Prism GG 標準：使用該兩組配對差值之獨立標準誤 SE_diff，自由度 df = n - 1
+            const seDiff = pairedDiffSe(g1.values, g2.values);
+            const dfPair = n1 - 1;
+            qVal =
+              seDiff != null && seDiff > 1e-18
+                ? (Math.SQRT2 * Math.abs(m1 - m2)) / seDiff
+                : Math.abs(m1 - m2) <= 1e-12
+                  ? 0
+                  : Infinity;
+            pVal = dfPair > 0 ? tukeyPValue(qVal, k, dfPair) : null;
+          } else {
+            const se = Math.sqrt((anova.msWithin / 2) * (1 / n1 + 1 / n2));
+            qVal = se > 1e-18 ? Math.abs(m1 - m2) / se : m1 === m2 ? 0 : Infinity;
+            pVal = tukeyPValue(qVal, k, anova.df2);
+          }
           const dispM1 = meanOf(groupLinearMap.get(g1.group));
           const dispM2 = meanOf(groupLinearMap.get(g2.group));
           pairwise.push({
@@ -574,11 +860,27 @@
           pValue = pair ? pair.pValue : null;
         } else if (effectiveTestMethod === "anova_dunnett") {
           if (anova && anova.df2 > 0 && n > 0 && n0 > 0) {
-            const sp = Math.sqrt(anova.msWithin);
-            const se = sp * Math.sqrt(1 / n + 1 / n0);
             const stMean = meanOf(stVals);
-            const dAbs = se > 1e-18 ? Math.abs(stMean - ctrlStatMean) / se : stMean === ctrlStatMean ? 0 : Infinity;
-            pValue = dunnettTwoSidedPValue(dAbs, anova.df2, rhos);
+            if (useT3PostHoc) {
+              const wp = welchPairStats(stVals, ctrlStatVals);
+              pValue = wp ? dunnettT3PValue(wp.tAbs, wp.df, Math.max(1, groupNames.length - 1)) : null;
+            } else if (useGgPostHoc) {
+              // GraphPad Prism GG 標準：逐對配對差值標準誤 SE_diff，自由度 df = n - 1
+              const seDiff = pairedDiffSe(stVals, ctrlStatVals);
+              const dfPair = n - 1;
+              const dAbs =
+                seDiff != null && seDiff > 1e-18
+                  ? Math.abs(stMean - ctrlStatMean) / seDiff
+                  : Math.abs(stMean - ctrlStatMean) <= 1e-12
+                    ? 0
+                    : Infinity;
+              pValue = dfPair > 0 ? dunnettTwoSidedPValue(dAbs, dfPair, rhos) : null;
+            } else {
+              const sp = Math.sqrt(anova.msWithin);
+              const se = sp * Math.sqrt(1 / n + 1 / n0);
+              const dAbs = se > 1e-18 ? Math.abs(stMean - ctrlStatMean) / se : stMean === ctrlStatMean ? 0 : Infinity;
+              pValue = dunnettTwoSidedPValue(dAbs, anova.df2, rhos);
+            }
           }
         } else {
           if (isPaired && stVals.length !== ctrlStatVals.length) {
@@ -605,7 +907,147 @@
       };
     });
 
-    return { summaries, anova, pairwise, warnings, testMethod: effectiveTestMethod, isPaired, useLog2 };
+    // 智慧統計方法建議（依實際組數、樣本數、批次數與變異數分佈自動判斷）
+    const ns = statGroups.map((g) => g.values.length);
+    const minN = ns.length ? Math.min(...ns) : 0;
+    const maxN = ns.length ? Math.max(...ns) : 0;
+    const equalN = minN === maxN;
+    const kCount = groupNames.length;
+    const dataMeta = `共 ${kCount} 組、樣本數 n=${equalN ? minN : `${minN}–${maxN}`}${hasMultiBatch ? `、跨 ${batchIds.length} 個圖組` : "、單一圖組"}${
+      kCount >= 2 && minN >= 2
+        ? minVar === 0 && maxVar > 0
+          ? "、含變異數為 0 組別"
+          : `、組間變異數比 ${Number.isFinite(varRatio) ? `${varRatio.toFixed(1)}x` : "∞"}`
+        : ""
+    }`;
+
+    let recommendation = { title: "", detail: "", meta: dataMeta, matched: false };
+    if (kCount < 2 || minN < 2) {
+      recommendation = {
+        meta: dataMeta,
+        matched: false,
+        title: "樣本數不足，尚無法執行顯著性檢定",
+        detail: "建議每個實驗分組至少有 n ≥ 3 個獨立重複樣本（可新增多個獨立重複圖組後全選合併統計）。",
+      };
+    } else if (kCount === 2) {
+      if (equalN && hasMultiBatch) {
+        recommendation = {
+          meta: dataMeta,
+          matched: true,
+          title: isPaired
+            ? "目前設定符合建議：配對 t 檢定（Paired t-test）"
+            : "目前設定符合建議：獨立樣本 Welch's t-test（若屬同膜配對重複亦可改選配對模式）",
+          detail:
+            "兩組比較已自動套用 t 檢定。若每個圖組代表一次同批次配對重複實驗（如 Rep 1–3 同膜對照），選「配對模式」可消除跨膜誤差；若為完全獨立樣本則維持「獨立樣本 Welch's t-test」。",
+        };
+      } else if (!equalN && isPaired) {
+        recommendation = {
+          meta: dataMeta,
+          matched: false,
+          title: "建議切換：獨立樣本 Welch's t-test",
+          detail: "兩組樣本數不相等，無法進行配對 t 檢定；請將實驗設計模式切換為「獨立樣本 (Unpaired)」。",
+        };
+      } else {
+        recommendation = {
+          meta: dataMeta,
+          matched: true,
+          title: isPaired
+            ? "目前設定符合建議：配對 t 檢定（Paired t-test）"
+            : "目前設定符合建議：獨立樣本 Welch's t-test",
+          detail: equalN
+            ? "兩組比較不需使用 ANOVA；Welch's t-test 不假設兩組變異數相等，為目前最穩健的選擇（若兩組為配對樣本，亦可選配對模式）。"
+            : "兩組樣本數不相等，Welch's t-test 可直接處理不等樣本數與異質變異。",
+        };
+      }
+    } else {
+      // k >= 3
+      const isAnovaMethod = effectiveTestMethod === "anova_dunnett" || effectiveTestMethod === "anova_tukey";
+      if (minVar === 0 && maxVar > 0) {
+        const isMatched = Boolean(equalN && isPaired && useGG && isAnovaMethod);
+        recommendation = {
+          meta: dataMeta,
+          matched: isMatched,
+          title: isMatched
+            ? "目前設定符合建議：配對模式 RM-ANOVA + Geisser-Greenhouse 校正"
+            : equalN
+              ? "強烈建議：配對模式 RM-ANOVA + Geisser-Greenhouse 校正"
+              : "偵測到有組別變異數為 0，請檢查歸一化與分組設定",
+          detail: equalN
+            ? "每張膜僅 1 道對照組並逐批次歸一化後，對照組會全為 1.0（SD=0），不適合 Unpaired ANOVA 或 Welch ANOVA；使用「配對 / 重複測量 (RM-ANOVA)」並勾選 GG 校正（Prism 標準）最為恰當。"
+            : "部分組別數值完全相同（SD=0），傳統與 Welch ANOVA 皆受影響，建議確認泳道分組或增加重複次數。",
+        };
+      } else if (varRatio > 4) {
+        const isMatched = Boolean(
+          isAnovaMethod && ((!isPaired && (useWelchAnova || useLog2)) || (isPaired && equalN && useGG))
+        );
+        const activeLabel = isPaired
+          ? "配對 RM-ANOVA + GG 校正"
+          : useWelchAnova
+            ? "Welch / Brown-Forsythe + Dunnett's T3"
+            : "One-way ANOVA + Log2 轉換";
+        recommendation = {
+          meta: dataMeta,
+          matched: isMatched,
+          title: isMatched
+            ? `目前設定符合建議：${activeLabel}`
+            : equalN && hasMultiBatch
+              ? "建議：獨立樣本 Welch / Brown-Forsythe + Dunnett's T3（或配對 RM-ANOVA GG）"
+              : "建議：獨立樣本 Welch / Brown-Forsythe ANOVA + Dunnett's T3（或勾選 Log2 轉換）",
+          detail:
+            "目前組間變異數差異顯著（> 4 倍），違反傳統 One-way ANOVA 等變異假設。若欲維持線性尺度，建議勾選「不假設等變異數 (Welch / Brown-Forsythe + Dunnett's T3)」；若為比例誤差亦可勾選「Log2 轉換統計」；若屬配對重複實驗則適用「配對 RM-ANOVA (GG)」。",
+        };
+      } else if (equalN && hasMultiBatch) {
+        const isMatched = Boolean(
+          isAnovaMethod && ((isPaired && useGG) || (!isPaired && applyPerBatch))
+        );
+        const activeLabel = isPaired
+          ? "配對 RM-ANOVA + GG 校正"
+          : useWelchAnova
+            ? "Welch / Brown-Forsythe + Dunnett's T3"
+            : "獨立樣本 One-way ANOVA + 逐批次歸一化";
+        recommendation = {
+          meta: dataMeta,
+          matched: isMatched,
+          title: isMatched
+            ? `目前設定符合建議：${activeLabel}`
+            : "建議：配對 RM-ANOVA (GG) 或 獨立樣本 One-way ANOVA + 逐批次歸一化",
+          detail:
+            "組間變異數尚稱同質（≤ 4 倍）。若各圖組為同批次配對重複（Rep 1–3），選「配對 RM-ANOVA + GG 校正」檢定力佳且符合 Prism 預設；若為獨立樣本，用「One-way ANOVA + Dunnett's（比對照組）或 Tukey-Kramer（兩兩互比）」搭配逐批次歸一化即可。",
+        };
+      } else {
+        const isMatched = Boolean(isAnovaMethod && (!isPaired || (equalN && useGG)));
+        const activeLabel = isPaired
+          ? "配對 RM-ANOVA + GG 校正"
+          : useWelchAnova
+            ? "Welch / Brown-Forsythe + Dunnett's T3"
+            : effectiveTestMethod === "anova_tukey"
+              ? "獨立樣本 One-way ANOVA + Tukey-Kramer"
+              : "獨立樣本 One-way ANOVA + Dunnett's";
+        recommendation = {
+          meta: dataMeta,
+          matched: isMatched,
+          title: isMatched
+            ? `目前設定符合建議：${activeLabel}`
+            : "建議：獨立樣本 One-way ANOVA + Dunnett's（比對照組）或 Tukey-Kramer（兩兩互比）",
+          detail:
+            "各組變異數分佈均勻（≤ 4 倍），符合標準單因子變異數分析假設；若僅需與 Control 比較請選 Dunnett's，若需所有組別兩兩互相比較請選 Tukey-Kramer。",
+        };
+      }
+    }
+
+    return {
+      summaries,
+      anova,
+      brownForsythe,
+      pairwise,
+      warnings,
+      recommendation,
+      testMethod: effectiveTestMethod,
+      isPaired,
+      useGG: useGgPostHoc,
+      useWelchAnova: useT3PostHoc,
+      useLog2,
+    };
   }
 
   /**
@@ -825,8 +1267,12 @@
 
   global.BlotStats = {
     oneWayAnova,
+    welchAnova,
+    brownForsytheAnova,
     rmOneWayAnova,
+    computeGeisserGreenhouseEpsilon,
     dunnettTwoSidedPValue,
+    dunnettT3PValue,
     tukeyPValue,
     summarizeGroups,
     renderBarChartSvg,
