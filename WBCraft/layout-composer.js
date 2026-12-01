@@ -101,8 +101,8 @@
     let rawIdealH = 0;
     for (const it of items || []) {
       const { minX, maxX, minY, maxY } = getRoiBounds(it.rois);
-      const roiWpx = Math.max(1, Math.max(0.05, maxX - minX) * it.width);
-      const roiHpx = Math.max(1, Math.max(0.05, maxY - minY) * it.height);
+      const roiWpx = Math.max(1, Math.max(1e-4, maxX - minX) * it.width);
+      const roiHpx = Math.max(1, Math.max(1e-4, maxY - minY) * it.height);
       const reqHpx = roiHpx * (1 + 2 * padYFrac);
       const hForItem = (sw * reqHpx) / (roiWpx * baseSpanX);
       if (hForItem > rawIdealH) rawIdealH = hForItem;
@@ -126,8 +126,8 @@
     let idealSpan = 1.08;
     for (const it of items || []) {
       const { minX, maxX, minY, maxY } = getRoiBounds(it.rois);
-      const roiWpx = Math.max(1, Math.max(0.05, maxX - minX) * it.width);
-      const roiHpx = Math.max(1, Math.max(0.05, maxY - minY) * it.height);
+      const roiWpx = Math.max(1, Math.max(1e-4, maxX - minX) * it.width);
+      const roiHpx = Math.max(1, Math.max(1e-4, maxY - minY) * it.height);
       const reqHpx = roiHpx * (1 + 2 * padYFrac);
       const needSpan = (reqHpx * ar) / roiWpx;
       if (needSpan > idealSpan) idealSpan = needSpan;
@@ -136,8 +136,8 @@
     let maxVerticalOvercrop = 1;
     for (const it of items || []) {
       const { minX, maxX, minY, maxY } = getRoiBounds(it.rois);
-      const roiWpx = Math.max(1, Math.max(0.05, maxX - minX) * it.width);
-      const roiHpx = Math.max(1, Math.max(0.05, maxY - minY) * it.height);
+      const roiWpx = Math.max(1, Math.max(1e-4, maxX - minX) * it.width);
+      const roiHpx = Math.max(1, Math.max(1e-4, maxY - minY) * it.height);
       const reqHpx = Math.max(1, roiHpx * (1 + 2 * padYFrac));
       const actualWinH = (roiWpx * spanX) / ar;
       const ratio = actualWinH / reqHpx;
@@ -165,8 +165,8 @@
     const h = adjustedCanvas.height;
     const { minX, maxX, minY, maxY } = getRoiBounds(rois);
 
-    const roiW = Math.max(0.05, maxX - minX);
-    const roiH = Math.max(0.05, maxY - minY);
+    const roiW = Math.max(1e-4, maxX - minX);
+    const roiH = Math.max(1e-4, maxY - minY);
     const parsedPadY = padYPct === "" || padYPct == null ? 5 : Number(padYPct);
     const padYFrac = Math.max(0, Number.isFinite(parsedPadY) ? parsedPadY : 5) / 100;
     const ar = Number.isFinite(aspect) && aspect > 0 ? aspect : 440 / 54;

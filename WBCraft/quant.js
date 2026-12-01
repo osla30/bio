@@ -496,7 +496,13 @@
     const raw16Info = options.raw16Info || null;
     const modeStr = options.bitDepthMode || "8bit";
     const wantsHighBit = modeStr === "16bit" || modeStr === "14bit" || modeStr === "12bit";
-    const hasNative16 = Boolean(raw16Info && raw16Info.data && raw16Info.width && raw16Info.height);
+    const hasNative16 = Boolean(
+      raw16Info &&
+        raw16Info.data &&
+        raw16Info.width &&
+        raw16Info.height &&
+        raw16Info.data.length === raw16Info.width * raw16Info.height
+    );
     const useNative16 = wantsHighBit && hasNative16;
 
     const ceiling16 = hasNative16 ? getBitDepthCeiling(wantsHighBit ? modeStr : "16bit") : null;
@@ -868,31 +874,50 @@
   }
 
   /**
-   * 估算原圖膜背景相對亮度（0 = 純黑底，1 = 純白底），供極性防呆提示使用
+   * 估算原圖膜背景相對亮度（0 = 純黑底，1 = 純白底）與 12/14-bit 未移位原圖偵測，
+   * 避免將 12/14-bit 白底黑帶相機 TIFF 在 16-bit 滿量程下誤判為黑底白帶。
    */
-  function estimateBackgroundBrightness(rawGeoCanvas, raw16Info = null, bitDepthMode = "8bit") {
+  function detectImagePolarityMeta(rawGeoCanvas, raw16Info = null, bitDepthMode = "8bit") {
     const wantsHighBit = bitDepthMode === "16bit" || bitDepthMode === "14bit" || bitDepthMode === "12bit";
-    const hasNative16 = Boolean(raw16Info && raw16Info.data && raw16Info.width && raw16Info.height);
+    const hasNative16 = Boolean(
+      raw16Info &&
+        raw16Info.data &&
+        raw16Info.width &&
+        raw16Info.height &&
+        raw16Info.data.length === raw16Info.width * raw16Info.height
+    );
     const useNative16 = wantsHighBit && hasNative16;
     const ceiling = hasNative16 ? getBitDepthCeiling(wantsHighBit ? bitDepthMode : "16bit") : null;
     const maxLevel = useNative16 ? ceiling.maxLevel : 255;
     const w = hasNative16 ? raw16Info.width : rawGeoCanvas.width;
     const h = hasNative16 ? raw16Info.height : rawGeoCanvas.height;
-    if (!w || !h) return 0.5;
+    if (!w || !h) {
+      return { bgBrightness: 0.5, relativeBgBrightness: 0.5, raw16Max: 0, suspectedBitMode: "" };
+    }
 
     let rgba = null;
     if (!hasNative16) {
       rgba = rawGeoCanvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
     }
+
+    let raw16Max = 0;
+    if (hasNative16) {
+      const data = raw16Info.data;
+      for (let i = 0; i < data.length; i++) {
+        if (data[i] > raw16Max) raw16Max = data[i];
+      }
+    }
+
     const samples = [];
+    const relSamples = [];
     const stepX = Math.max(1, Math.floor(w / 40));
     const stepY = Math.max(1, Math.floor(h / 24));
+    const isWiz = Boolean(hasNative16 && raw16Info.whiteIsZero);
     for (let y = 0; y < h; y += stepY) {
       for (let x = 0; x < w; x += stepX) {
         let g;
         if (hasNative16) {
           const v16 = raw16Info.data[y * w + x];
-          const isWiz = Boolean(raw16Info.whiteIsZero);
           if (useNative16) {
             const c = Math.min(v16, ceiling.maxLevel);
             g = isWiz ? ceiling.maxLevel - c : c;
@@ -900,14 +925,40 @@
             const sc = (v16 / 65535) * 255;
             g = isWiz ? 255 - sc : sc;
           }
+          if (raw16Max > 0) {
+            const rel = isWiz ? (raw16Max - Math.min(v16, raw16Max)) / raw16Max : v16 / raw16Max;
+            relSamples.push(rel);
+          } else {
+            relSamples.push(isWiz ? 1 : 0);
+          }
         } else {
           const idx = (y * w + x) * 4;
           g = 0.299 * rgba[idx] + 0.587 * rgba[idx + 1] + 0.114 * rgba[idx + 2];
+          relSamples.push(g / 255);
         }
         samples.push(g / maxLevel);
       }
     }
-    return clamp(median(samples), 0, 1);
+
+    const bgBrightness = clamp(median(samples), 0, 1);
+    const relativeBgBrightness = clamp(median(relSamples), 0, 1);
+
+    // 偵測 12/14-bit 未移位相機白底黑帶原圖：
+    // 在自身動態範圍 (raw16Max) 下呈現亮背景 (> 0.65)，但在目前較高滿量程 (16-bit 或 8-bit 固定縮放) 下看起來偏暗 (< 0.35)
+    let suspectedBitMode = "";
+    if (hasNative16 && !isWiz && raw16Max > 0 && relativeBgBrightness > 0.65 && bgBrightness < 0.35) {
+      if (raw16Max <= 4095 && bitDepthMode !== "12bit") {
+        suspectedBitMode = "12bit";
+      } else if (raw16Max > 4095 && raw16Max <= 16383 && bitDepthMode !== "14bit" && bitDepthMode !== "12bit") {
+        suspectedBitMode = "14bit";
+      }
+    }
+
+    return { bgBrightness, relativeBgBrightness, raw16Max, suspectedBitMode };
+  }
+
+  function estimateBackgroundBrightness(rawGeoCanvas, raw16Info = null, bitDepthMode = "8bit") {
+    return detectImagePolarityMeta(rawGeoCanvas, raw16Info, bitDepthMode).bgBrightness;
   }
 
   global.BlotQuant = {
@@ -922,5 +973,6 @@
     getBitDepthCeiling,
     renderLaneProfileSvg,
     estimateBackgroundBrightness,
+    detectImagePolarityMeta,
   };
 })(window);

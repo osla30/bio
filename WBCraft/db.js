@@ -36,16 +36,20 @@
   }
 
   function dataUrlToBlob(dataUrl) {
-    const commaIdx = dataUrl.indexOf(",");
-    if (commaIdx < 0) return null;
-    const header = dataUrl.slice(0, commaIdx);
-    const b64 = dataUrl.slice(commaIdx + 1);
-    const mimeMatch = /data:([^;]+);base64/i.exec(header);
-    const mime = mimeMatch ? mimeMatch[1] : "image/png";
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new Blob([bytes], { type: mime });
+    try {
+      const commaIdx = dataUrl.indexOf(",");
+      if (commaIdx < 0) return null;
+      const header = dataUrl.slice(0, commaIdx);
+      const b64 = dataUrl.slice(commaIdx + 1);
+      const mimeMatch = /data:([^;]+);base64/i.exec(header);
+      const mime = mimeMatch ? mimeMatch[1] : "image/png";
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: mime });
+    } catch {
+      return null;
+    }
   }
 
   function blobToDataUrl(blob) {
@@ -200,12 +204,16 @@
     const activeKeys = new Set();
     const newAssets = new Map();
     const dataUrlToKey = new Map();
+    const raw16ToKey = new Map();
 
     // 先蒐集已存在且已經持久化的鍵值，供同圖去重
     for (const g of data.groups || []) {
       for (const b of g.blots || []) {
         if (b.dataUrl && b.imgAssetKey && persistedAssetKeys.has(b.imgAssetKey)) {
           dataUrlToKey.set(b.dataUrl, b.imgAssetKey);
+        }
+        if (b.raw16 && b.raw16.length && b.raw16AssetKey && persistedAssetKeys.has(b.raw16AssetKey)) {
+          raw16ToKey.set(b.raw16, b.raw16AssetKey);
         }
       }
     }
@@ -247,9 +255,15 @@
         if (b.raw16 && b.raw16.length) {
           let rawKey = b.raw16AssetKey;
           if (!rawKey || !persistedAssetKeys.has(rawKey)) {
-            rawKey = rawKey || makeAssetKey("raw16");
-            const u16 = b.raw16 instanceof Uint16Array ? b.raw16 : Uint16Array.from(Object.values(b.raw16));
-            newAssets.set(rawKey, u16);
+            const reusedRaw = raw16ToKey.get(b.raw16);
+            if (reusedRaw) {
+              rawKey = reusedRaw;
+            } else {
+              rawKey = rawKey || makeAssetKey("raw16");
+              raw16ToKey.set(b.raw16, rawKey);
+              const u16 = b.raw16 instanceof Uint16Array ? b.raw16 : Uint16Array.from(Object.values(b.raw16));
+              newAssets.set(rawKey, u16);
+            }
             b.raw16AssetKey = rawKey;
           }
           copy.raw16AssetKey = rawKey;
@@ -280,6 +294,25 @@
     };
   }
 
+  async function syncPersistedAssetKeys(db) {
+    if (!db.objectStoreNames.contains(ASSETS_STORE)) {
+      persistedAssetKeys = new Set();
+      return;
+    }
+    const keys = await new Promise((resolve, reject) => {
+      const tx = db.transaction(ASSETS_STORE, "readonly");
+      const req = tx.objectStore(ASSETS_STORE).getAllKeys();
+      let res = [];
+      req.onsuccess = () => {
+        res = Array.isArray(req.result) ? req.result : [];
+      };
+      tx.oncomplete = () => resolve(res);
+      tx.onerror = () => reject(tx.error || new Error("讀取資產鍵清單失敗"));
+      tx.onabort = () => reject(tx.error || new Error("讀取資產鍵清單中止"));
+    });
+    persistedAssetKeys = new Set(keys);
+  }
+
   async function saveWorkspace(data, force = false) {
     return enqueueWrite(async () => {
       if (lastLoadError && !force) {
@@ -288,6 +321,8 @@
       }
       try {
         const db = await openDB();
+        // 每次寫入前向 IndexedDB 同步最新資產鍵，避免多分頁同時開啟時快取脫鉤導致遺失或誤刪
+        await syncPersistedAssetKeys(db);
         const { lightState, newAssets, orphanKeys } = dehydrateStateForStorage(data);
 
         await new Promise((resolve, reject) => {

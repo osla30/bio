@@ -25,7 +25,9 @@
   let quantRafId = 0;
   let layoutRafId = 0;
   let laneMetaRafId = 0;
+  let dragRenderRafId = 0;
   let quantParamToken = 0;
+  let statsGroupsInitialized = false;
   const verifiedDataUrls = new Set();
 
   // Canvas drag & zoom state
@@ -70,6 +72,45 @@
     }
     verifiedDataUrls.add(s);
     return s;
+  }
+
+  function formatMwLabel(mw) {
+    const s = String(mw ?? "").trim();
+    if (!s) return "";
+    return /kda/i.test(s) ? s : `${s} kDa`;
+  }
+
+  function sanitizeFilename(name, fallback = "WBCraft") {
+    const cleaned = String(name ?? "")
+      .replace(/[\\/:*?"<>|\r\n]+/g, "_")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^[.\s]+|[.\s]+$/g, "");
+    return cleaned || fallback;
+  }
+
+  function hasValidRaw16(blot) {
+    return Boolean(
+      blot &&
+        blot.raw16 &&
+        blot.raw16.length &&
+        blot.width > 0 &&
+        blot.height > 0 &&
+        blot.raw16.length === blot.width * blot.height
+    );
+  }
+
+  function pruneVerifiedDataUrls(candidateUrls) {
+    if (!candidateUrls || !candidateUrls.length) return;
+    const stillUsed = new Set();
+    for (const g of state?.groups || []) {
+      for (const b of g.blots || []) {
+        if (b.dataUrl) stillUsed.add(b.dataUrl);
+      }
+    }
+    for (const url of candidateUrls) {
+      if (url && !stillUsed.has(url)) verifiedDataUrls.delete(url);
+    }
   }
 
   function showToast(msg) {
@@ -193,7 +234,13 @@
    */
   async function getRawGeoForQuant(blot) {
     const polarity = blot.polarity || "dark";
-    const bitDepthMode = blot.bitDepthMode || "16bit";
+    const is16BitValid = Boolean(blot.bitDepth === 16 && hasValidRaw16(blot));
+    const allowedModes = ["16bit", "14bit", "12bit", "8bit"];
+    const bitDepthMode = is16BitValid
+      ? allowedModes.includes(blot.bitDepthMode)
+        ? blot.bitDepthMode
+        : "16bit"
+      : "8bit";
     const whiteIsZero = Boolean(blot.whiteIsZero);
     const geoKey = JSON.stringify({
       rotate: Number(blot.adj?.rotate || 0),
@@ -208,7 +255,7 @@
     const img = await ensureImageLoaded(blot);
     const canvas = window.BlotQuant.renderRawGeometryCanvas(img, blot.adj || {}, polarity);
     let raw16Info = null;
-    if (blot.raw16 && blot.raw16.length && blot.width && blot.height) {
+    if (is16BitValid) {
       const ceiling = window.BlotQuant.getBitDepthCeiling(bitDepthMode);
       raw16Info = window.BlotQuant.transformRaw16(
         blot.raw16,
@@ -220,10 +267,23 @@
         whiteIsZero
       );
     }
-    const bgBrightness = window.BlotQuant.estimateBackgroundBrightness
-      ? window.BlotQuant.estimateBackgroundBrightness(canvas, raw16Info, bitDepthMode)
-      : 0.5;
-    const entry = { key: geoKey, canvas, raw16Info, bgBrightness };
+    const polarityMeta = window.BlotQuant.detectImagePolarityMeta
+      ? window.BlotQuant.detectImagePolarityMeta(canvas, raw16Info, bitDepthMode)
+      : {
+          bgBrightness: window.BlotQuant.estimateBackgroundBrightness
+            ? window.BlotQuant.estimateBackgroundBrightness(canvas, raw16Info, bitDepthMode)
+            : 0.5,
+          relativeBgBrightness: 0.5,
+          raw16Max: 0,
+          suspectedBitMode: "",
+        };
+    const entry = {
+      key: geoKey,
+      canvas,
+      raw16Info,
+      bgBrightness: polarityMeta.bgBrightness,
+      polarityMeta,
+    };
     rawGeoCache.set(blot.id, entry);
     return entry;
   }
@@ -237,18 +297,36 @@
       return;
     }
     try {
-      const { bgBrightness } = await getRawGeoForQuant(blot);
+      const { bgBrightness, polarityMeta } = await getRawGeoForQuant(blot);
       if (state.activeBlotId !== blot.id) return;
       const polarity = blot.polarity || "dark";
       const isInverted = Boolean(blot.adj?.invert);
+      const suspectedBitMode = polarityMeta?.suspectedBitMode || "";
+      const relBg = Number.isFinite(polarityMeta?.relativeBgBrightness)
+        ? polarityMeta.relativeBgBrightness
+        : bgBrightness;
+
+      // 優先處理 12/14-bit 未移位白底黑帶相機原圖，避免將其誤判為黑底白帶而引導反轉極性
+      if (suspectedBitMode) {
+        const bitLabel = suspectedBitMode === "12bit" ? "12-bit (0–4095)" : "14-bit (0–16383)";
+        const curMode = blot.bitDepthMode || "16bit";
+        if (polarity === "light") {
+          banner.innerHTML = `<span>⚠️ 偵測到此 16-bit TIFF 像素值位於 ${bitLabel} 範圍且為「白底黑帶」，目前同時誤設為「淺色條帶」與「${escapeHtml(curMode)}」；建議改為「深色條帶」並切換為「${bitLabel} 相機原圖」。</span><span style="display:inline-flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn-secondary xs" data-switch-bitdepth="${suspectedBitMode}">切換為 ${bitLabel}</button><button type="button" class="btn-secondary xs" data-switch-polarity="dark">切換為深色條帶</button></span>`;
+        } else {
+          banner.innerHTML = `<span>⚠️ 偵測到此 16-bit TIFF 像素最大值僅 ${Math.round(polarityMeta.raw16Max)}（背景呈白底黑帶），疑為未移位的 ${bitLabel} 相機原圖；目前定量位元為「${escapeHtml(curMode)}」，建議切換為「${bitLabel}」以正確對齊滿量程與過曝門檻。</span><button type="button" class="btn-secondary xs" data-switch-bitdepth="${suspectedBitMode}">一鍵切換為 ${bitLabel}</button>`;
+        }
+        banner.hidden = false;
+        return;
+      }
+
       let msg = "";
       let suggestPolarity = "";
-      if (polarity === "dark" && bgBrightness < 0.35) {
+      if (polarity === "dark" && bgBrightness < 0.35 && relBg < 0.5) {
         msg = isInverted
           ? "偵測到原圖為「黑底白帶」，但目前條帶極性仍為「深色條帶（白底黑帶）」。請注意「反相」僅影響預覽視覺，不會改變定量極性，目前可能正在定量黑色背景！"
           : "偵測到原圖背景偏暗（疑為黑底白帶冷光圖），但條帶極性設定為「深色條帶（白底黑帶）」，建議改為「淺色條帶（黑底白帶）」以免定量顛倒。";
         suggestPolarity = "light";
-      } else if (polarity === "light" && bgBrightness > 0.65) {
+      } else if (polarity === "light" && (bgBrightness > 0.65 || relBg > 0.65)) {
         msg = isInverted
           ? "偵測到原圖為「白底黑帶」，但目前條帶極性仍為「淺色條帶（黑底白帶）」。「反相」僅供預覽顯示，建議切回「深色條帶（白底黑帶）」以正確定量。"
           : "偵測到原圖背景偏亮（疑為白底黑帶），但條帶極性設定為「淺色條帶（黑底白帶）」，建議改為「深色條帶（白底黑帶）」。";
@@ -340,7 +418,11 @@
     const { canvas, raw16Info } = await getRawGeoForQuant(blot);
     const is16BitSource = Boolean(blot.bitDepth === 16 && raw16Info);
     const allowedModes = ["16bit", "14bit", "12bit", "8bit"];
-    const bitDepthMode = is16BitSource && allowedModes.includes(blot.bitDepthMode) ? blot.bitDepthMode : "8bit";
+    const bitDepthMode = is16BitSource
+      ? allowedModes.includes(blot.bitDepthMode)
+        ? blot.bitDepthMode
+        : "16bit"
+      : "8bit";
     blot.quant = window.BlotQuant.quantifyBlot(canvas, blot.rois, {
       polarity: blot.polarity || "dark",
       bgMode: blot.bgMode || "profile_baseline",
@@ -353,6 +435,21 @@
   async function recomputeGroupQuant(grp) {
     for (const blot of grp.blots) {
       await recomputeBlotQuant(blot, grp.laneCount);
+    }
+  }
+
+  async function ensureGroupQuantReady(grp) {
+    if (!grp) return;
+    for (const blot of grp.blots || []) {
+      ensureBlotRoisMatchLaneCount(blot, grp.laneCount);
+      if (!blot.rois || !blot.rois.length) continue;
+      const missingOrStale =
+        !Array.isArray(blot.quant) ||
+        blot.quant.length !== blot.rois.length ||
+        blot.quant.some((q) => !q || !Number.isFinite(q.netIntDen));
+      if (missingOrStale) {
+        await recomputeBlotQuant(blot, grp.laneCount);
+      }
     }
   }
 
@@ -377,7 +474,7 @@
   }
 
   // ── View Switching ──
-  function switchView(viewName) {
+  async function switchView(viewName) {
     activeView = viewName;
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.view === viewName);
@@ -390,8 +487,12 @@
 
     renderGroupSidebar();
     if (viewName === "layout") renderLayoutView();
-    else if (viewName === "stats") renderStatsView();
-    else renderAnalysisView();
+    else if (viewName === "stats") {
+      for (const g of state.groups || []) {
+        await ensureGroupQuantReady(g);
+      }
+      if (activeView === "stats") renderStatsView();
+    } else renderAnalysisView();
   }
 
   // ── Analysis View ──
@@ -421,7 +522,7 @@
             <div class="blot-item-name">${escapeHtml(b.name)}</div>
             <div class="blot-item-tags">
               <span class="tag-pill ${isRef ? "tag-ref" : "tag-target"}">${isRef ? "內參" : "目標蛋白"}</span>
-              ${b.mw ? `<span class="tag-mw">${escapeHtml(b.mw)} kDa</span>` : ""}
+              ${formatMwLabel(b.mw) ? `<span class="tag-mw">${escapeHtml(formatMwLabel(b.mw))}</span>` : ""}
               ${unconfirmedTag}
             </div>
           </div>
@@ -445,13 +546,17 @@
     document.getElementById("blotRoleSelect").value = blot ? blot.role : "target";
     document.getElementById("blotMwInput").value = blot ? blot.mw || "" : "";
     document.getElementById("bandPolaritySelect").value = blot ? blot.polarity || "dark" : "dark";
-    const is16BitSource = Boolean(blot && blot.bitDepth === 16 && blot.raw16 && blot.raw16.length);
+    const is16BitSource = Boolean(blot && blot.bitDepth === 16 && hasValidRaw16(blot));
     const bitDepthWrap = document.getElementById("bitDepthModeWrap");
     const bitDepthSel = document.getElementById("bitDepthModeSelect");
     if (bitDepthWrap) bitDepthWrap.style.display = is16BitSource ? "inline-flex" : "none";
     const allowedBitModes = ["16bit", "14bit", "12bit", "8bit"];
     if (bitDepthSel) {
-      bitDepthSel.value = is16BitSource && allowedBitModes.includes(blot.bitDepthMode) ? blot.bitDepthMode : "8bit";
+      bitDepthSel.value = is16BitSource
+        ? allowedBitModes.includes(blot.bitDepthMode)
+          ? blot.bitDepthMode
+          : "16bit"
+        : "8bit";
     }
     const bgMode = blot ? (blot.bgMode === "border" ? "local_border" : blot.bgMode || "profile_baseline") : "profile_baseline";
     document.getElementById("bgModeSelect").value = bgMode;
@@ -559,10 +664,14 @@
     const baseScale = adjCanvas.width > maxW ? maxW / adjCanvas.width : 1;
     const cw = Math.round(adjCanvas.width * baseScale);
     const ch = Math.round(adjCanvas.height * baseScale);
-    canvas.width = cw;
-    canvas.height = ch;
-    canvas.style.width = `${Math.round(cw * canvasZoom)}px`;
-    canvas.style.height = `${Math.round(ch * canvasZoom)}px`;
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+    const nextStyleW = `${Math.round(cw * canvasZoom)}px`;
+    const nextStyleH = `${Math.round(ch * canvasZoom)}px`;
+    if (canvas.style.width !== nextStyleW) canvas.style.width = nextStyleW;
+    if (canvas.style.height !== nextStyleH) canvas.style.height = nextStyleH;
 
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, cw, ch);
@@ -788,7 +897,15 @@
           protein: (blot.name || "").trim() || "未命名蛋白",
           role: blot.role,
           roiConfirmed: blot.roiConfirmed !== false,
-          bitDepth: blot.quant?.[r.laneIdx]?.bitDepth || (blot.bitDepthMode === "16bit" ? 16 : 8),
+          bitDepth:
+            blot.quant?.[r.laneIdx]?.bitDepth ||
+            (blot.bitDepthMode === "16bit"
+              ? 16
+              : blot.bitDepthMode === "14bit"
+                ? 14
+                : blot.bitDepthMode === "12bit"
+                  ? 12
+                  : 8),
           native16Bit: Boolean(blot.quant?.[r.laneIdx]?.native16Bit),
           laneIdx: r.laneIdx,
           laneName: (grp.lanes[r.laneIdx]?.name || `L${r.laneIdx + 1}`).trim(),
@@ -919,6 +1036,7 @@
     if (needsRecompute) {
       await recomputeBlotQuant(blot, grp.laneCount);
       if (token !== profileRenderToken || state.activeBlotId !== blot.id) return;
+      renderQuantTable();
     }
 
     const qList = blot.quant || [];
@@ -1001,6 +1119,8 @@
     syncBlotControls();
     renderLaneMetaEditor();
     renderQuantSelectors();
+    const grp = getActiveGroup();
+    if (grp) await ensureGroupQuantReady(grp);
     await renderCanvas();
     await updatePolarityWarning(getActiveBlot());
     renderQuantTable();
@@ -1026,6 +1146,7 @@
           mw: "",
           visibleInLayout: true,
           roiConfirmed: false,
+          roiConfirmedRotate: 0,
           dataUrl: decoded.dataUrl,
           width: decoded.width,
           height: decoded.height,
@@ -1245,26 +1366,41 @@
       }
 
       syncRoisFromStripBox(blot, grp.laneCount);
-      renderCanvas();
+      if (!dragRenderRafId) {
+        dragRenderRafId = requestAnimationFrame(() => {
+          dragRenderRafId = 0;
+          renderCanvas();
+        });
+      }
     });
 
     canvas.addEventListener("pointerup", async () => {
       if (!dragState) return;
+      if (dragRenderRafId) {
+        cancelAnimationFrame(dragRenderRafId);
+        dragRenderRafId = 0;
+      }
       const mode = dragState.mode;
       const prevBox = dragState.prevBox;
       dragState = null;
       const grp = getActiveGroup();
       const blot = getActiveBlot();
       if (grp && blot) {
-        // 若使用者只是輕點空白處沒有拉出框，還原原本已調好的框選，避免誤清
+        // 若使用者只是輕點空白處沒有拉出框，還原原本已調好的框選，直接重繪而不重算或存檔
         let revertedClick = false;
         if (mode === "draw" && blot.stripBox && (blot.stripBox.w < 0.03 || blot.stripBox.h < 0.025)) {
           blot.stripBox = prevBox !== undefined ? prevBox : null;
           revertedClick = true;
         }
-        if (!revertedClick && blot.stripBox) {
+        if (revertedClick) {
+          syncRoisFromStripBox(blot, grp.laneCount);
+          await renderCanvas();
+          return;
+        }
+        if (blot.stripBox) {
           const wasUnconfirmed = blot.roiConfirmed === false;
           blot.roiConfirmed = true;
+          blot.roiConfirmedRotate = Number(blot.adj?.rotate || 0);
           if (wasUnconfirmed) renderBlotList();
         }
         syncRoisFromStripBox(blot, grp.laneCount);
@@ -1278,6 +1414,10 @@
 
     canvas.addEventListener("pointercancel", () => {
       if (!dragState) return;
+      if (dragRenderRafId) {
+        cancelAnimationFrame(dragRenderRafId);
+        dragRenderRafId = 0;
+      }
       const grp = getActiveGroup();
       const blot = getActiveBlot();
       if (grp && blot) {
@@ -1523,7 +1663,8 @@
         .map((el) => el.value)
         .filter((id) => currentGroupIds.has(id))
     );
-    const useAllDefault = prevChecked.size === 0;
+    const useAllDefault = !statsGroupsInitialized;
+    statsGroupsInitialized = true;
 
     checksHost.innerHTML = state.groups
       .map((g) => {
@@ -1921,13 +2062,28 @@
       pairwise,
       testMethod,
     });
+    const testMethodLabel =
+      statsResult.testMethod === "welch"
+        ? statsResult.isPaired
+          ? "Paired t-test（雙尾配對 t 檢定）"
+          : "Welch's t-test（雙尾獨立樣本 t 檢定）"
+        : statsResult.testMethod === "anova_tukey"
+          ? statsResult.useWelchAnova
+            ? "Welch / Brown-Forsythe ANOVA + Dunnett's T3（兩兩比較）"
+            : `${anovaPrefix} + Tukey-Kramer（兩兩比較）`
+          : statsResult.useWelchAnova
+            ? "Welch / Brown-Forsythe ANOVA + Dunnett's T3（vs 對照組）"
+            : `${anovaPrefix} + Dunnett's（vs 對照組）`;
+
     lastStatsExportData = {
       protein: targetProtein,
       summaries,
+      pairwise,
       records,
       meta: {
         metric,
         testMethod: statsResult.testMethod,
+        testMethodLabel,
         isPaired: statsResult.isPaired,
         useGG: statsResult.useGG,
         useWelchAnova: statsResult.useWelchAnova,
@@ -2059,17 +2215,36 @@
       if (grp.lanes.length > grp.laneCount) {
         grp.lanes = grp.lanes.slice(0, grp.laneCount);
       }
-      grp.blots = (Array.isArray(g?.blots) ? g.blots : []).filter((b) => b && b.dataUrl).map((b) => ({
-        role: "target",
-        visibleInLayout: true,
-        polarity: "dark",
-        bgMode: "profile_baseline",
-        rollingRadius: 50,
-        quant: [],
-        ...b,
-        id: b.id || uid("blot"),
-        adj: { brightness: 0, contrast: 0, rotate: 0, rotate90: 0, flipH: false, invert: false, ...(b.adj || {}) },
-      }));
+      grp.blots = (Array.isArray(g?.blots) ? g.blots : []).filter((b) => b && b.dataUrl).map((b) => {
+        const merged = {
+          role: "target",
+          visibleInLayout: true,
+          polarity: "dark",
+          bgMode: "profile_baseline",
+          rollingRadius: 50,
+          quant: [],
+          ...b,
+          id: b.id || uid("blot"),
+          adj: { brightness: 0, contrast: 0, rotate: 0, rotate90: 0, flipH: false, invert: false, ...(b.adj || {}) },
+        };
+        const raw16Ok = hasValidRaw16(merged);
+        if (!raw16Ok) {
+          merged.raw16 = null;
+          delete merged.raw16AssetKey;
+          if (merged.bitDepth === 16) merged.bitDepth = 8;
+        }
+        const allowedBitModes = ["16bit", "14bit", "12bit", "8bit"];
+        merged.bitDepthMode =
+          merged.bitDepth === 16 && raw16Ok
+            ? allowedBitModes.includes(merged.bitDepthMode)
+              ? merged.bitDepthMode
+              : "16bit"
+            : "8bit";
+        if (!Number.isFinite(merged.roiConfirmedRotate)) {
+          merged.roiConfirmedRotate = Number(merged.adj.rotate || 0);
+        }
+        return merged;
+      });
       return grp;
     });
     const activeOk = groups.some((g) => g.id === raw.activeGroupId);
@@ -2293,12 +2468,14 @@
       }
       const grp = getActiveGroup();
       if (!confirm(`確定要刪除「${grp.name}」及其所有圖片嗎？`)) return;
+      const removedUrls = (grp.blots || []).map((b) => b.dataUrl).filter(Boolean);
       (grp.blots || []).forEach((b) => {
         imageCache.delete(b.id);
         adjustedCache.delete(b.id);
         rawGeoCache.delete(b.id);
       });
       state.groups = state.groups.filter((g) => g.id !== grp.id);
+      pruneVerifiedDataUrls(removedUrls);
       state.activeGroupId = state.groups[0].id;
       state.activeBlotId = "";
       scheduleSave();
@@ -2350,6 +2527,7 @@
         lastStatsSvg = null;
         lastStatsExportData = null;
         autoSwitchedFromMethod = null;
+        statsGroupsInitialized = false;
         dragState = null;
         hoverDividerIdx = -1;
         selectedProfileLaneIdx = 0;
@@ -2384,6 +2562,7 @@
       lastStatsSvg = null;
       lastStatsExportData = null;
       autoSwitchedFromMethod = null;
+      statsGroupsInitialized = false;
       dragState = null;
       hoverDividerIdx = -1;
       selectedProfileLaneIdx = 0;
@@ -2450,10 +2629,12 @@
       if (delBtn) {
         e.stopPropagation();
         const bid = delBtn.dataset.deleteBlot;
+        const removedBlot = grp.blots.find((b) => b.id === bid);
         grp.blots = grp.blots.filter((b) => b.id !== bid);
         imageCache.delete(bid);
         adjustedCache.delete(bid);
         rawGeoCache.delete(bid);
+        if (removedBlot?.dataUrl) pruneVerifiedDataUrls([removedBlot.dataUrl]);
         if (state.activeBlotId === bid) state.activeBlotId = grp.blots[0]?.id || "";
         scheduleSave();
         await renderAnalysisView();
@@ -2525,13 +2706,14 @@
       const activeTags = document.querySelector("#blotList .blot-item.is-active .blot-item-tags");
       if (activeTags) {
         let mwEl = activeTags.querySelector(".tag-mw");
-        if (blot.mw) {
+        const mwLabel = formatMwLabel(blot.mw);
+        if (mwLabel) {
           if (!mwEl) {
             mwEl = document.createElement("span");
             mwEl.className = "tag-mw";
             activeTags.appendChild(mwEl);
           }
-          mwEl.textContent = `${blot.mw} kDa`;
+          mwEl.textContent = mwLabel;
         } else if (mwEl) {
           mwEl.remove();
         }
@@ -2592,9 +2774,8 @@
       const blot = getActiveBlot();
       if (!grp || !blot) return;
       const token = ++quantParamToken;
-      const prevRot = Number(blot.adj?.rotate || 0);
       blot.polarity = document.getElementById("bandPolaritySelect").value;
-      const is16BitSource = Boolean(blot.bitDepth === 16 && blot.raw16 && blot.raw16.length);
+      const is16BitSource = Boolean(blot.bitDepth === 16 && hasValidRaw16(blot));
       blot.bitDepthMode = is16BitSource ? document.getElementById("bitDepthModeSelect").value : "8bit";
       blot.bgMode = document.getElementById("bgModeSelect").value;
       blot.rollingRadius = Math.max(10, Math.min(250, Number(document.getElementById("rollingRadiusInput").value) || 50));
@@ -2605,7 +2786,8 @@
       const rawRot = Number(document.getElementById("rotateRange").value);
       const clampedRot = Number.isFinite(rawRot) ? Math.max(-90, Math.min(90, Math.round(rawRot * 10) / 10)) : 0;
       blot.adj.rotate = clampedRot;
-      if (Math.abs(clampedRot - prevRot) >= 1 && blot.roiConfirmed !== false) {
+      const confirmedRot = Number.isFinite(blot.roiConfirmedRotate) ? blot.roiConfirmedRotate : 0;
+      if (Math.abs(clampedRot - confirmedRot) >= 1 && blot.roiConfirmed !== false) {
         blot.roiConfirmed = false;
         renderBlotList();
       }
@@ -2620,6 +2802,18 @@
     }
 
     document.getElementById("polarityWarnBanner")?.addEventListener("click", async (e) => {
+      const bitBtn = e.target.closest("[data-switch-bitdepth]");
+      if (bitBtn) {
+        const nextBit = bitBtn.dataset.switchBitdepth;
+        const bitSel = document.getElementById("bitDepthModeSelect");
+        if (bitSel && ["16bit", "14bit", "12bit", "8bit"].includes(nextBit)) {
+          bitSel.value = nextBit;
+          await onImageParamChange();
+          const bitTxt = nextBit === "12bit" ? "12-bit (0–4095)" : nextBit === "14bit" ? "14-bit (0–16383)" : nextBit;
+          showToast(`已切換定量位元為「${bitTxt}」並重新定量`);
+        }
+        return;
+      }
       const btn = e.target.closest("[data-switch-polarity]");
       if (!btn) return;
       const nextPol = btn.dataset.switchPolarity;
@@ -2731,6 +2925,7 @@
       if (!blot.stripBox) blot.stripBox = createDefaultStripBox(grp.laneCount);
       else blot.stripBox.dividers = createEqualDividers(grp.laneCount);
       blot.roiConfirmed = true;
+      blot.roiConfirmedRotate = Number(blot.adj?.rotate || 0);
       syncRoisFromStripBox(blot, grp.laneCount);
       await recomputeBlotQuant(blot, grp.laneCount);
       renderBlotList();
@@ -2762,6 +2957,7 @@
       if (!grp || !blot || !blot.stripBox) return showToast("請先在目前圖片拉出測量框");
       const boxTemplate = JSON.stringify(blot.stripBox);
       blot.roiConfirmed = true;
+      blot.roiConfirmedRotate = Number(blot.adj?.rotate || 0);
       grp.blots.forEach((b) => {
         if (b.id !== blot.id) {
           b.stripBox = JSON.parse(boxTemplate);
@@ -2858,7 +3054,7 @@
         r.normalized != null ? r.normalized.toFixed(4) : "",
       ]);
       downloadCsv(
-        `${grp.name}_灰階定量結果.csv`,
+        `${sanitizeFilename(grp.name, "WBCraft")}_灰階定量結果.csv`,
         ["蛋白名稱", "位元深度", "角色", "泳道", "實驗分組", "原始積分(Raw Vol.)", "扣除背景體積(Adj. Vol.)", "飽和檢測", "目標/內參比值", "歸一化相對表達量"],
         rows
       );
@@ -2874,9 +3070,14 @@
       "layoutFontSize",
     ];
     function readLayoutFormToGroup(grp) {
+      const autoFitHeight = Boolean(document.getElementById("layoutAutoFitHeight")?.checked);
+      // 啟用自動適配高度時保留使用者原本的手動高度設定，避免修改其他欄位把原手動高度覆寫掉
+      const stripHeightVal = autoFitHeight
+        ? grp.layout?.stripHeight ?? 54
+        : document.getElementById("layoutStripHeight").value;
       grp.layout = clampLayoutConfig({
-        stripHeight: document.getElementById("layoutStripHeight").value,
-        autoFitHeight: Boolean(document.getElementById("layoutAutoFitHeight")?.checked),
+        stripHeight: stripHeightVal,
+        autoFitHeight,
         stripWidth: document.getElementById("layoutStripWidth").value,
         rowGap: document.getElementById("layoutRowGap").value,
         padY: document.getElementById("layoutPadY").value,
@@ -2908,7 +3109,13 @@
         if (!grp) return;
         // 數值欄清空重打時先不強制寫回預設值，避免游標跳動與無法刪除
         if (layoutNumericIds.includes(id) && el.value === "") return;
-        readLayoutFormToGroup(grp);
+        if (id === "layoutAutoFitHeight" && !el.checked) {
+          // 取消自動適配高度時還原使用者原本的手動高度
+          grp.layout = clampLayoutConfig({ ...grp.layout, autoFitHeight: false });
+          syncLayoutControls(grp, true);
+        } else {
+          readLayoutFormToGroup(grp);
+        }
         scheduleSave();
         scheduleLayoutRender();
       });
@@ -2970,7 +3177,7 @@
       const grp = getActiveGroup();
       if (!lastLayoutSvg) return showToast("尚無可匯出的排版圖");
       const blob = new Blob([lastLayoutSvg.svg], { type: "image/svg+xml;charset=utf-8" });
-      triggerDownload(blob, `${grp.name}_WB排版.svg`);
+      triggerDownload(blob, `${sanitizeFilename(grp.name, "WBCraft")}_WB排版.svg`);
       showToast("已匯出可編輯 SVG 向量檔");
     });
 
@@ -2979,7 +3186,7 @@
       if (!lastLayoutSvg) return showToast("尚無可匯出的排版圖");
       try {
         const pngBlob = await window.BlotLayout.svgToPngBlob(lastLayoutSvg.svg, lastLayoutSvg.width, lastLayoutSvg.height, 4);
-        triggerDownload(pngBlob, `${grp.name}_WB排版_300DPI.png`);
+        triggerDownload(pngBlob, `${sanitizeFilename(grp.name, "WBCraft")}_WB排版_300DPI.png`);
         showToast("已匯出高解析度 PNG");
       } catch (err) {
         showToast(`匯出失敗：${err.message}`);
@@ -3010,7 +3217,7 @@
 
     document.getElementById("exportStatsSvgBtn").addEventListener("click", () => {
       if (!lastStatsSvg) return showToast("尚無可匯出的統計圖");
-      const protein = document.getElementById("statsProteinSelect").value || "WB";
+      const protein = sanitizeFilename(document.getElementById("statsProteinSelect").value, "WB");
       const blob = new Blob([lastStatsSvg.svg], { type: "image/svg+xml;charset=utf-8" });
       triggerDownload(blob, `${protein}_統計圖.svg`);
       showToast("已匯出統計圖 SVG");
@@ -3018,7 +3225,7 @@
 
     document.getElementById("exportStatsPngBtn").addEventListener("click", async () => {
       if (!lastStatsSvg) return showToast("尚無可匯出的統計圖");
-      const protein = document.getElementById("statsProteinSelect").value || "WB";
+      const protein = sanitizeFilename(document.getElementById("statsProteinSelect").value, "WB");
       try {
         const blob = await window.BlotLayout.svgToPngBlob(lastStatsSvg.svg, lastStatsSvg.width, lastStatsSvg.height, 4, 300);
         triggerDownload(blob, `${protein}_統計圖_300DPI.png`);
@@ -3029,18 +3236,36 @@
     });
 
     document.getElementById("exportStatsCsvBtn").addEventListener("click", () => {
-      const trs = [...document.querySelectorAll("#statsSummaryBody tr")];
-      if (!trs.length) return showToast("尚無統計摘要可匯出");
-      const protein = document.getElementById("statsProteinSelect").value || "WB";
+      if (!lastStatsExportData || !Array.isArray(lastStatsExportData.summaries) || !lastStatsExportData.summaries.length) {
+        return showToast("尚無統計摘要可匯出");
+      }
+      const protein = sanitizeFilename(document.getElementById("statsProteinSelect").value, "WB");
       const pHeader = document.getElementById("statsPValColHead")?.textContent || "p值(vs對照組)";
-      const rows = trs.map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent.trim()));
-      const meta = lastStatsExportData?.meta;
+      const fmtNum = (v) => (v == null || !Number.isFinite(v) ? "" : Number(v.toPrecision(10)));
+      const fmtP = (p) =>
+        p == null || !Number.isFinite(p)
+          ? "—"
+          : p === 0
+            ? 0
+            : p < 1e-6
+              ? p.toExponential(4)
+              : Number(p.toPrecision(6));
+      const rows = lastStatsExportData.summaries.map((s) => [
+        s.group,
+        s.n,
+        fmtNum(s.mean),
+        fmtNum(s.sd),
+        fmtNum(s.sem),
+        fmtP(s.pValue),
+        s.sig,
+      ]);
+      const meta = lastStatsExportData.meta;
       if (meta) {
         rows.push([]);
         rows.push(["統計設定摘要（供 Prism / R 複驗）"]);
         rows.push(["指標", meta.metric === "ratio" ? "目標 / 內參比值" : "扣除背景原始灰階值"]);
         rows.push(["實驗設計", meta.isPaired ? `配對 / 重複測量${meta.useGG ? " (Geisser-Greenhouse)" : ""}` : `獨立樣本${meta.useWelchAnova ? " (Welch / Brown-Forsythe + Dunnett T3)" : ""}`]);
-        rows.push(["檢定方法", meta.testMethod]);
+        rows.push(["檢定方法", meta.testMethodLabel || meta.testMethod]);
         rows.push(["統計轉換尺度", meta.useLog2 ? "Log2 轉換（圖表維持線性）" : "線性原始尺度"]);
         rows.push(["圖表歸一化", meta.normalize ? (meta.applyPerBatch ? "跨圖組逐批次歸一化 (Control=1.0)" : "依總對照組均值歸一化 (Control=1.0)") : "未歸一化"]);
         rows.push(["對照組", meta.controlGroup || ""]);
@@ -3052,7 +3277,7 @@
       if (anovaBanner && !anovaBanner.hidden && anovaBanner.textContent) {
         rows.push([]);
         rows.push(["整體檢定", anovaBanner.textContent]);
-      } else if (lastStatsExportData && Array.isArray(lastStatsExportData.summaries)) {
+      } else if (Array.isArray(lastStatsExportData.summaries)) {
         const tSummaries = lastStatsExportData.summaries.filter((s) => !s.isCtrl && s.tStat != null);
         if (tSummaries.length) {
           rows.push([]);
@@ -3060,25 +3285,32 @@
           tSummaries.forEach((s) => {
             rows.push([
               `${s.group} vs ${meta?.controlGroup || "Control"}`,
-              Number.isFinite(s.tStat) ? s.tStat.toFixed(4) : "∞",
-              s.df != null ? Number(s.df).toFixed(2) : "",
-              s.pValue != null ? (s.pValue < 0.0001 ? "< 0.0001" : s.pValue.toFixed(4)) : "—",
+              Number.isFinite(s.tStat) ? Number(s.tStat.toPrecision(8)) : "∞",
+              s.df != null ? Number(Number(s.df).toPrecision(8)) : "",
+              fmtP(s.pValue),
               s.sig,
             ]);
           });
         }
       }
-      const pairTrs = [...document.querySelectorAll("#statsPairwiseBody tr")];
-      if (pairTrs.length) {
+      if (Array.isArray(lastStatsExportData.pairwise) && lastStatsExportData.pairwise.length) {
         const pairTitleTxt = document.getElementById("statsPairwiseTitle")?.textContent || "兩兩比較";
         const pairDiffTxt = document.getElementById("statsPairwiseDiffHead")?.textContent || "均值差 (A − B)";
         const pairStatTxt = document.getElementById("statsPairwiseStatHead")?.textContent || "q值";
         const pairPTxt = document.getElementById("statsPairwisePHead")?.textContent || "校正p值";
         rows.push([]);
         rows.push([pairTitleTxt, pairDiffTxt, pairStatTxt, pairPTxt, "顯著性"]);
-        pairTrs.forEach((tr) => rows.push([...tr.querySelectorAll("td")].map((td) => td.textContent.trim())));
+        lastStatsExportData.pairwise.forEach((p) => {
+          rows.push([
+            `${p.groupA} vs ${p.groupB}`,
+            fmtNum(p.meanDiff),
+            p.qValue == null ? "—" : Number.isFinite(p.qValue) ? Number(p.qValue.toPrecision(8)) : "∞",
+            fmtP(p.pValue),
+            p.sig,
+          ]);
+        });
       }
-      if (lastStatsExportData && Array.isArray(lastStatsExportData.records) && lastStatsExportData.records.length) {
+      if (Array.isArray(lastStatsExportData.records) && lastStatsExportData.records.length) {
         rows.push([]);
         rows.push(["原始樣本明細（供 Prism / R 複驗）"]);
         rows.push(["批次 / 圖組", "泳道", "實驗分組", "原始統計指標值"]);

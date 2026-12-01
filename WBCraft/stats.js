@@ -745,14 +745,14 @@
     const batchGroupRecords = new Map(); // bid -> Map(group -> Array<{ linearVal, rawVal, statVal }>)
     const warnings = [];
     let invalidLog2 = false;
+    let log2Pseudocount = 1e-6;
     let missingBatchCtrl = false;
+    const missingGlobalCtrl = Boolean(normalize && !applyPerBatch && globalCtrlMean <= 0 && records.length > 0);
 
-    for (const rec of records) {
+    // 預先計算各筆記錄的線性值與原始檢定值，以便在 Log2 遇非正值時採隨資料尺度調整的 pseudocount（最小正值的 0.5 倍），
+    // 避免固定 1e-6 在原始灰階（數萬～數百萬）或比值尺度下造成數十個 log2 單位的極端離群值與偽不顯著。
+    const preparedRecs = records.map((rec) => {
       const g = rec.group || "未分組";
-      if (!groupLinearMap.has(g)) {
-        groupLinearMap.set(g, []);
-        groupStatMap.set(g, []);
-      }
       const bid = rec.batchId || "single";
       let div = 1;
       if (normalize) {
@@ -767,18 +767,36 @@
           div = globalCtrlMean > 0 ? globalCtrlMean : 1;
         }
       }
-
       const linearVal = rec.value / div;
       // Paired 模式（Paired t / RM-ANOVA）本身會扣除配對個體/批次效應，不可先除批次 Control 否則 Control 變異歸零；
       // Unpaired 多批次逐組校正則使用批次校正後的值以消除跨膜誤差。
       const baseStatVal = !isPaired && applyPerBatch ? linearVal : rec.value;
+      return { g, bid, rawVal: rec.value, linearVal, baseStatVal };
+    });
+
+    if (useLog2) {
+      let minPos = Infinity;
+      for (const pr of preparedRecs) {
+        if (Number.isFinite(pr.baseStatVal) && pr.baseStatVal > 0 && pr.baseStatVal < minPos) {
+          minPos = pr.baseStatVal;
+        }
+      }
+      log2Pseudocount = Number.isFinite(minPos) && minPos > 0 ? minPos * 0.5 : 1e-6;
+    }
+
+    for (const pr of preparedRecs) {
+      const { g, bid, rawVal, linearVal, baseStatVal } = pr;
+      if (!groupLinearMap.has(g)) {
+        groupLinearMap.set(g, []);
+        groupStatMap.set(g, []);
+      }
 
       let statVal = baseStatVal;
       if (useLog2) {
         if (baseStatVal > 0) statVal = Math.log2(baseStatVal);
         else {
           if (!(isPaired && hasMultiBatch)) invalidLog2 = true;
-          statVal = Math.log2(1e-6);
+          statVal = Math.log2(log2Pseudocount);
         }
       }
 
@@ -787,11 +805,14 @@
       if (!batchGroupRecords.has(bid)) batchGroupRecords.set(bid, new Map());
       const bgMap = batchGroupRecords.get(bid);
       if (!bgMap.has(g)) bgMap.set(g, []);
-      bgMap.get(g).push({ linearVal, rawVal: rec.value, statVal });
+      bgMap.get(g).push({ linearVal, rawVal, statVal });
     }
 
     if (missingBatchCtrl) {
       warnings.push("部分圖組缺少所選對照組（Control）或對照組灰階為 0，已改用總對照組均值替代歸一化。");
+    }
+    if (missingGlobalCtrl) {
+      warnings.push("所選對照組（Control）缺乏有效正值（均值 ≤ 0），無法歸一化至 1.0，圖表已維持原始尺度。");
     }
 
     const groupNames = [...groupLinearMap.keys()];
@@ -820,28 +841,43 @@
 
       if (missingBatchGroups.length) {
         pairedError = `配對模式要求每個圖組（批次）皆包含所有實驗分組，目前資料不完整（${missingBatchGroups.slice(0, 3).join("、")}${missingBatchGroups.length > 3 ? " 等" : ""}），無法進行跨批次配對檢定。`;
-      } else if (countSet.size > 1) {
-        pairedError = "配對模式偵測到不同批次或分組的泳道數不一致，無法以批次可靠配對（已阻止跨批次錯配）。請檢查各圖組泳道分組，或改用「獨立樣本 (Unpaired)」模式。";
       } else {
-        // 嚴格依 batchIds 順序建構各組配對值；若單一批次內同組有多個技術重複，取批次均值以避免偽重複
+        // 嚴格依 batchIds 順序建構各組配對值；若單一批次內同組有多個技術重複（含各批複孔數不等），先取批次內組均值再配對以避免偽重複
         const pairedStatMap = new Map();
         const pairedLinMap = new Map();
-        groupNames.forEach((g) => {
-          pairedStatMap.set(g, []);
-          pairedLinMap.set(g, []);
-        });
+        const batchMeansGrid = [];
+        let minPosBatchMean = Infinity;
         for (const bid of batchIds) {
           const bgMap = batchGroupRecords.get(bid);
+          const row = new Map();
           for (const g of groupNames) {
             const items = bgMap.get(g);
             const rawMean = meanOf(items.map((it) => it.rawVal));
             const linMean = meanOf(items.map((it) => it.linearVal));
+            row.set(g, { rawMean, linMean });
+            if (Number.isFinite(rawMean) && rawMean > 0 && rawMean < minPosBatchMean) {
+              minPosBatchMean = rawMean;
+            }
+          }
+          batchMeansGrid.push(row);
+        }
+        const pairedLog2Pseudo =
+          Number.isFinite(minPosBatchMean) && minPosBatchMean > 0 ? minPosBatchMean * 0.5 : 1e-6;
+        if (useLog2) log2Pseudocount = pairedLog2Pseudo;
+
+        groupNames.forEach((g) => {
+          pairedStatMap.set(g, []);
+          pairedLinMap.set(g, []);
+        });
+        for (const row of batchMeansGrid) {
+          for (const g of groupNames) {
+            const { rawMean, linMean } = row.get(g);
             let sVal = rawMean;
             if (useLog2) {
               if (rawMean > 0) sVal = Math.log2(rawMean);
               else {
                 invalidLog2 = true;
-                sVal = Math.log2(1e-6);
+                sVal = Math.log2(pairedLog2Pseudo);
               }
             }
             pairedStatMap.get(g).push(sVal);
@@ -852,8 +888,9 @@
         if (hasTechReplicates) {
           pairedCollapsedTechReps = true;
           groupNames.forEach((g) => groupLinearMap.set(g, pairedLinMap.get(g)));
+          const unevenNote = countSet.size > 1 ? "（各批次/分組技術重複泳道數不盡相同，已分別取各批次組均值後配對）" : "";
           warnings.push(
-            `配對模式下偵測到單一批次內同組含多個技術重複泳道，已自動先計算各批次內組均值再進行配對檢定（配對樣本數 n = ${batchIds.length} 個獨立批次），以避免偽重複。`
+            `配對模式下偵測到單一批次內同組含多個技術重複泳道，已自動先計算各批次內組均值再進行配對檢定（配對樣本數 n = ${batchIds.length} 個獨立批次）${unevenNote}，以避免偽重複。`
           );
         }
       }
@@ -863,7 +900,10 @@
     }
 
     if (invalidLog2) {
-      warnings.push("偵測到數值 ≤ 0，Log2 轉換已以極小正值替代，建議檢查背景扣除與 ROI 框選。");
+      const pseudoTxt = log2Pseudocount >= 0.01 ? log2Pseudocount.toPrecision(3) : log2Pseudocount.toExponential(2);
+      warnings.push(
+        `偵測到數值 ≤ 0，Log2 轉換已以資料最小正值的一半（${pseudoTxt}）作為平滑下限替代，建議同時檢查背景扣除與 ROI 框選。`
+      );
     }
 
     // 偵測多批次膜間強度落差（供配對模式 Log2 引導）
@@ -915,26 +955,42 @@
       );
     }
 
-    // 異質變異數檢查（Unpaired、3 組以上）
-    const groupVars = statGroups.map((g) => varianceOf(g.values));
+    // 異質變異數檢查（僅納入 n >= 2 的組別，避免把單一樣本組 n=1 誤判為變異數為 0）
+    const multiSampleGroups = statGroups.filter((g) => g.values.length >= 2);
+    const singleSampleGroupNames = statGroups.filter((g) => g.values.length < 2).map((g) => g.group);
+    const groupVars = multiSampleGroups.map((g) => varianceOf(g.values));
     const maxVar = groupVars.length ? Math.max(...groupVars) : 0;
     const minVar = groupVars.length ? Math.min(...groupVars) : 0;
-    const varRatio = minVar > 1e-18 ? maxVar / minVar : maxVar > 0 ? Infinity : 1;
+    const hasZeroVarGroup = groupVars.length >= 2 && maxVar > 0 && minVar <= 1e-18;
+    const varRatio = minVar > 1e-18 ? maxVar / minVar : hasZeroVarGroup ? Infinity : 1;
 
-    if (!isPaired && groupNames.length === 2 && applyPerBatch && maxVar > 0 && minVar === 0) {
+    if (!isPaired && groupNames.length === 2 && applyPerBatch && hasZeroVarGroup) {
       warnings.push(
         "偵測到逐批次歸一化後對照組變異數為 0（各批次皆固定為 1.0），獨立樣本 Welch's t-test 在數學上退化為線性倍數的單樣本 t 檢定；因 Western Blot 跨膜誤差多屬乘性倍率，建議改用「配對模式 (Paired) + Log2 轉換統計」（即 Ratio Paired t-test）。"
       );
     }
 
     if (!isPaired && groupNames.length >= 3) {
-      if (maxVar > 0 && minVar === 0) {
+      if (singleSampleGroupNames.length) {
         warnings.push(
-          applyPerBatch
-            ? "偵測到有組別（例如每批次僅 1 道對照組經逐批次歸一化後）變異數為 0，已停用傳統 One-way ANOVA 以免產生失真 p 值；請改用「配對 / 重複測量 (RM-ANOVA) + GG + Log2」。"
-            : "偵測到有組別變異數為 0（異質變異數），已停用傳統 One-way ANOVA 以免造成假陽性，請檢查數據或改用配對模式。"
+          `以下實驗分組僅有 1 個樣本（n = 1，無法估算該組內變異）：${singleSampleGroupNames.join("、")}。建議補充獨立重複實驗至每組 n ≥ 3。`
         );
-      } else if (!useLog2 && !useWelchAnova && maxVar > 0 && minVar > 0 && varRatio > 4) {
+      }
+      if (hasZeroVarGroup) {
+        if (useWelchAnova) {
+          warnings.push(
+            applyPerBatch
+              ? "偵測到有組別（例如每批次僅 1 道對照組經逐批次歸一化後）變異數為 0（SD = 0），已停用 Welch / Brown-Forsythe 與 Dunnett's T3 以免忽略對照組變異造成失真；請改用「配對 / 重複測量 (RM-ANOVA) + GG + Log2」。"
+              : "偵測到有組別變異數為 0（SD = 0），無法可靠執行 Welch / Brown-Forsythe 與 Dunnett's T3，請檢查數據或改用配對模式。"
+          );
+        } else {
+          warnings.push(
+            applyPerBatch
+              ? "偵測到有組別（例如每批次僅 1 道對照組經逐批次歸一化後）變異數為 0，已停用傳統 One-way ANOVA 以免產生失真 p 值；請改用「配對 / 重複測量 (RM-ANOVA) + GG + Log2」。"
+              : "偵測到有組別變異數為 0（異質變異數），已停用傳統 One-way ANOVA 以免造成假陽性，請檢查數據或改用配對模式。"
+          );
+        }
+      } else if (!useLog2 && !useWelchAnova && maxVar > 0 && minVar > 1e-18 && varRatio > 4) {
         warnings.push(
           `組間變異數差異過大（最大為最小的 ${varRatio.toFixed(1)} 倍），建議勾選「不假設等變異數 (Welch / Brown-Forsythe + Dunnett's T3)」或「Log2 轉換統計」。`
         );
@@ -951,12 +1007,13 @@
     if (effectiveTestMethod === "anova_dunnett" || effectiveTestMethod === "anova_tukey") {
       if (isPaired) {
         anova = pairedError ? null : rmOneWayAnova(statGroups, useGG);
+      } else if (groupNames.length >= 3 && hasZeroVarGroup) {
+        anova = null;
+        brownForsythe = null;
       } else if (useWelchAnova && groupNames.length >= 3) {
         anova = welchAnova(statGroups);
         brownForsythe = brownForsytheAnova(statGroups);
         if (brownForsythe?.error) brownForsythe = null;
-      } else if (groupNames.length >= 3 && maxVar > 0 && minVar === 0) {
-        anova = null;
       } else {
         // Unpaired 跨批次逐批次歸一化固定了每個有效批次的對照組均值，扣除 (有效批次數 - 1) 個自由度
         let validCtrlBatches = 0;
@@ -1130,7 +1187,7 @@
     const kCount = groupNames.length;
     const dataMeta = `共 ${kCount} 組、樣本數 n=${equalN ? minN : `${minN}–${maxN}`}${hasMultiBatch ? `、跨 ${batchIds.length} 個圖組` : "、單一圖組"}${
       kCount >= 2 && minN >= 2
-        ? minVar === 0 && maxVar > 0
+        ? hasZeroVarGroup
           ? "、含變異數為 0 組別"
           : `、組間變異數比 ${Number.isFinite(varRatio) ? `${varRatio.toFixed(1)}x` : "∞"}`
         : ""
@@ -1144,17 +1201,24 @@
         title: "配對資料結構不一致，請修正分組或改用獨立樣本模式",
         detail: pairedError,
       };
-    } else if (kCount < 2 || minN < 2) {
+    } else if (kCount < 2 || (!anova && minN < 2)) {
       recommendation = {
         meta: dataMeta,
         matched: false,
         title: "樣本數不足，尚無法執行顯著性檢定",
         detail: "建議每個實驗分組至少有 n ≥ 3 個獨立重複樣本（可新增多個獨立重複圖組後全選合併統計）。",
       };
+    } else if (minN < 2) {
+      recommendation = {
+        meta: dataMeta,
+        matched: false,
+        title: "部分分組僅有單一樣本 (n = 1)，統計檢定力偏低",
+        detail: "雖可由其他組估算共同組內變異（One-way ANOVA），但 n = 1 的組別無法評估自身變異數；建議補充獨立重複實驗至每組 n ≥ 3。",
+      };
     } else if (kCount === 2) {
       if (equalN && hasMultiBatch) {
         const pairedOk = !isPaired || useLog2 || batchIntensityRatio < 1.5;
-        const unpairedZeroVar = !isPaired && applyPerBatch && minVar === 0 && maxVar > 0;
+        const unpairedZeroVar = !isPaired && applyPerBatch && hasZeroVarGroup;
         recommendation = {
           meta: dataMeta,
           matched: isPaired ? pairedOk : !unpairedZeroVar,
@@ -1192,7 +1256,7 @@
       // k >= 3
       const isAnovaMethod = effectiveTestMethod === "anova_dunnett" || effectiveTestMethod === "anova_tukey";
       const pairedLogOk = !isPaired || !hasMultiBatch || useLog2;
-      if (minVar === 0 && maxVar > 0) {
+      if (hasZeroVarGroup) {
         const isMatched = Boolean(equalN && isPaired && useGG && isAnovaMethod && pairedLogOk);
         const needLogNote = hasMultiBatch ? " + Log2 轉換" : "";
         recommendation = {
@@ -1390,13 +1454,15 @@
 
     const bracketBandH = sigPairs.length ? Math.min(sigPairs.length, 6) * 24 + 14 : 0;
     const padT = 54 + bracketBandH;
-    const plotW = Math.max(300, summaries.length * (barW + gap) + gap);
+    const contentW = summaries.length * (barW + gap) + gap;
+    const plotW = Math.max(300, contentW);
+    const xStartOffset = (plotW - contentW) / 2;
     const plotH = 260;
     const totalW = padL + plotW + padR;
     const totalH = padT + plotH + padB;
 
     const yToPx = (v) => padT + plotH - (v / yMax) * plotH;
-    const cxOf = (idx) => padL + gap + idx * (barW + gap) + barW / 2;
+    const cxOf = (idx) => padL + xStartOffset + gap + idx * (barW + gap) + barW / 2;
 
     const parts = [];
     parts.push(
