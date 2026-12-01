@@ -1,18 +1,65 @@
 /**
- * WBCraft IndexedDB Persistence Layer
- * 純前端瀏覽器本機儲存，可存放大量高解析 Western Blot 圖片與專案資料，
- * 不受 localStorage 5MB 上限限制。
+ * WBCraft IndexedDB Persistence Layer (v2 - Decoupled Assets Store)
+ *
+ * 雙 ObjectStore 架構：
+ * 1. `state`：僅儲存輕量專案結構、ROI、泳道標籤與定量摘要（數 KB），
+ *    每次調整參數寫入耗時極低，不再反覆序列化數十 MB 的原圖 Base64。
+ * 2. `assets`：獨立儲存圖片二進位 Blob 與 16-bit Uint16Array 原始像素，
+ *    採內容鍵值參考與自動垃圾回收（GC），跨圖組複製零重複寫入。
+ * 3. 完全向下相容舊版 v1（單一 state store 內嵌 dataUrl），載入時無縫升級。
  */
 (function (global) {
   "use strict";
 
   const DB_NAME = "WBCraftStudioDB";
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const STORE_NAME = "state";
+  const ASSETS_STORE = "assets";
   const STATE_KEY = "workspace_v1";
 
-  function openDB() {
+  let dbPromise = null;
+  let lastLoadError = null;
+  let lastMissingAssetCount = 0;
+  let persistedAssetKeys = new Set();
+  let assetKeySeq = 0;
+  let opQueue = Promise.resolve();
+
+  function enqueueWrite(task) {
+    const next = opQueue.then(task, task);
+    opQueue = next.catch(() => {});
+    return next;
+  }
+
+  function makeAssetKey(prefix) {
+    assetKeySeq += 1;
+    return `${prefix}_${Date.now().toString(36)}_${assetKeySeq.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    const commaIdx = dataUrl.indexOf(",");
+    if (commaIdx < 0) return null;
+    const header = dataUrl.slice(0, commaIdx);
+    const b64 = dataUrl.slice(commaIdx + 1);
+    const mimeMatch = /data:([^;]+);base64/i.exec(header);
+    const mime = mimeMatch ? mimeMatch[1] : "image/png";
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+
+  function blobToDataUrl(blob) {
     return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error || new Error("讀取圖片 Blob 失敗"));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function openDB() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
       if (!global.indexedDB) {
         reject(new Error("瀏覽器不支援 IndexedDB"));
         return;
@@ -23,72 +70,293 @@
         if (!db.objectStoreNames.contains(STORE_NAME)) {
           db.createObjectStore(STORE_NAME);
         }
+        if (!db.objectStoreNames.contains(ASSETS_STORE)) {
+          db.createObjectStore(ASSETS_STORE);
+        }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        db.onclose = () => {
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        reject(req.error);
+      };
+      req.onblocked = () => {
+        console.warn("IndexedDB 開啟被其他分頁鎖定，等待解鎖中...");
+      };
     });
+    return dbPromise;
   }
 
   async function loadWorkspace() {
+    lastLoadError = null;
+    lastMissingAssetCount = 0;
     try {
       const db = await openDB();
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readonly");
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.get(STATE_KEY);
-        req.onsuccess = () => resolve(req.result || null);
-        req.onerror = () => reject(req.error);
+      const hasAssetsStore = db.objectStoreNames.contains(ASSETS_STORE);
+      const stores = hasAssetsStore ? [STORE_NAME, ASSETS_STORE] : [STORE_NAME];
+
+      const { saved, existingKeys } = await new Promise((resolve, reject) => {
+        const tx = db.transaction(stores, "readonly");
+        const stateStore = tx.objectStore(STORE_NAME);
+        const stateReq = stateStore.get(STATE_KEY);
+        const keysReq = hasAssetsStore ? tx.objectStore(ASSETS_STORE).getAllKeys() : null;
+        let stateRes = null;
+        let keysRes = [];
+        stateReq.onsuccess = () => {
+          stateRes = stateReq.result || null;
+        };
+        if (keysReq) {
+          keysReq.onsuccess = () => {
+            keysRes = Array.isArray(keysReq.result) ? keysReq.result : [];
+          };
+        }
+        tx.oncomplete = () => resolve({ saved: stateRes, existingKeys: keysRes });
+        tx.onerror = () => reject(tx.error || new Error("IndexedDB 讀取失敗"));
+        tx.onabort = () => reject(tx.error || new Error("IndexedDB 讀取中止"));
       });
-    } catch (err) {
-      console.warn("IndexedDB 讀取失敗，改用 localStorage：", err);
-      try {
-        const raw = global.localStorage.getItem(STATE_KEY);
-        return raw ? JSON.parse(raw) : null;
-      } catch {
-        return null;
+
+      persistedAssetKeys = new Set(existingKeys);
+      if (!saved || !Array.isArray(saved.groups)) return saved;
+
+      // 蒐集所有需要還原的獨立資產鍵值（去重後一次批次讀取）
+      const neededKeys = new Set();
+      for (const g of saved.groups) {
+        for (const b of g.blots || []) {
+          if (!b.dataUrl && b.imgAssetKey) neededKeys.add(b.imgAssetKey);
+          if (!b.raw16 && b.raw16AssetKey) neededKeys.add(b.raw16AssetKey);
+        }
       }
+
+      if (neededKeys.size > 0 && hasAssetsStore) {
+        const loadedAssets = await new Promise((resolve, reject) => {
+          const tx = db.transaction(ASSETS_STORE, "readonly");
+          const store = tx.objectStore(ASSETS_STORE);
+          const map = new Map();
+          for (const key of neededKeys) {
+            const req = store.get(key);
+            req.onsuccess = () => {
+              if (req.result !== undefined) map.set(key, req.result);
+            };
+          }
+          tx.oncomplete = () => resolve(map);
+          tx.onerror = () => reject(tx.error || new Error("讀取圖片資產失敗"));
+          tx.onabort = () => reject(tx.error || new Error("讀取圖片資產中止"));
+        });
+
+        // 將相同的 Blob 僅轉換為 DataURL 一次（支援跨圖組共用圖片）
+        const dataUrlCache = new Map();
+        for (const [key, val] of loadedAssets.entries()) {
+          if (val instanceof Blob) {
+            dataUrlCache.set(key, await blobToDataUrl(val));
+          } else if (typeof val === "string") {
+            dataUrlCache.set(key, val);
+          }
+        }
+
+        for (const g of saved.groups) {
+          for (const b of g.blots || []) {
+            if (!b.dataUrl && b.imgAssetKey) {
+              if (dataUrlCache.has(b.imgAssetKey)) {
+                b.dataUrl = dataUrlCache.get(b.imgAssetKey);
+              } else {
+                lastMissingAssetCount += 1;
+              }
+            }
+            if (!b.raw16 && b.raw16AssetKey && loadedAssets.has(b.raw16AssetKey)) {
+              const rawVal = loadedAssets.get(b.raw16AssetKey);
+              if (rawVal instanceof Uint16Array) {
+                b.raw16 = rawVal;
+              } else if (rawVal instanceof ArrayBuffer) {
+                b.raw16 = new Uint16Array(rawVal);
+              } else if (rawVal && rawVal.buffer instanceof ArrayBuffer) {
+                b.raw16 = new Uint16Array(rawVal.buffer, rawVal.byteOffset || 0, Math.floor((rawVal.byteLength || 0) / 2));
+              }
+            }
+          }
+        }
+      }
+
+      return saved;
+    } catch (err) {
+      lastLoadError = err || new Error("IndexedDB 讀取失敗");
+      console.warn("IndexedDB 讀取失敗（已鎖定自動覆寫以保護舊資料）：", err);
+      return null;
     }
   }
 
-  async function saveWorkspace(data) {
-    try {
-      const db = await openDB();
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readwrite");
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.put(data, STATE_KEY);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
-      return true;
-    } catch (err) {
-      console.warn("IndexedDB 寫入失敗：", err);
-      return false;
+  /**
+   * 剝離大圖與暫存剖面曲線，僅增量寫入新增的圖片 Blob / raw16，並自動回收已刪除的孤兒資產
+   */
+  function dehydrateStateForStorage(data) {
+    const activeKeys = new Set();
+    const newAssets = new Map();
+    const dataUrlToKey = new Map();
+
+    // 先蒐集已存在且已經持久化的鍵值，供同圖去重
+    for (const g of data.groups || []) {
+      for (const b of g.blots || []) {
+        if (b.dataUrl && b.imgAssetKey && persistedAssetKeys.has(b.imgAssetKey)) {
+          dataUrlToKey.set(b.dataUrl, b.imgAssetKey);
+        }
+      }
     }
+
+    const lightGroups = (data.groups || []).map((g) => ({
+      ...g,
+      blots: (g.blots || []).map((b) => {
+        const copy = { ...b };
+        // 輪廓曲線陣列可由原圖即時重算，不寫入資料庫以維持輕量
+        if (Array.isArray(copy.quant)) {
+          copy.quant = copy.quant.map((q) => {
+            if (!q || !q.profile) return q;
+            const { profile, ...rest } = q;
+            return rest;
+          });
+        }
+
+        if (b.dataUrl) {
+          let imgKey = b.imgAssetKey;
+          if (!imgKey || !persistedAssetKeys.has(imgKey)) {
+            const reused = dataUrlToKey.get(b.dataUrl);
+            if (reused) {
+              imgKey = reused;
+            } else {
+              imgKey = imgKey || makeAssetKey("img");
+              dataUrlToKey.set(b.dataUrl, imgKey);
+              const blob = dataUrlToBlob(b.dataUrl);
+              newAssets.set(imgKey, blob || b.dataUrl);
+            }
+            b.imgAssetKey = imgKey;
+          }
+          copy.imgAssetKey = imgKey;
+          activeKeys.add(imgKey);
+          delete copy.dataUrl;
+        } else {
+          delete copy.imgAssetKey;
+        }
+
+        if (b.raw16 && b.raw16.length) {
+          let rawKey = b.raw16AssetKey;
+          if (!rawKey || !persistedAssetKeys.has(rawKey)) {
+            rawKey = rawKey || makeAssetKey("raw16");
+            const u16 = b.raw16 instanceof Uint16Array ? b.raw16 : Uint16Array.from(Object.values(b.raw16));
+            newAssets.set(rawKey, u16);
+            b.raw16AssetKey = rawKey;
+          }
+          copy.raw16AssetKey = rawKey;
+          activeKeys.add(rawKey);
+          delete copy.raw16;
+        } else {
+          delete copy.raw16;
+          delete copy.raw16AssetKey;
+        }
+
+        return copy;
+      }),
+    }));
+
+    const orphanKeys = [];
+    for (const k of persistedAssetKeys) {
+      if (!activeKeys.has(k)) orphanKeys.push(k);
+    }
+
+    return {
+      lightState: {
+        ...data,
+        storageSchema: 2,
+        groups: lightGroups,
+      },
+      newAssets,
+      orphanKeys,
+    };
+  }
+
+  async function saveWorkspace(data, force = false) {
+    return enqueueWrite(async () => {
+      if (lastLoadError && !force) {
+        console.warn("先前資料庫讀取失敗，已中止自動寫入以免覆蓋原有資料。");
+        return false;
+      }
+      try {
+        const db = await openDB();
+        const { lightState, newAssets, orphanKeys } = dehydrateStateForStorage(data);
+
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction([STORE_NAME, ASSETS_STORE], "readwrite");
+          const stateStore = tx.objectStore(STORE_NAME);
+          const assetsStore = tx.objectStore(ASSETS_STORE);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error("IndexedDB 寫入失敗"));
+          tx.onabort = () => reject(tx.error || new Error("IndexedDB 寫入中止"));
+
+          for (const [key, val] of newAssets.entries()) {
+            assetsStore.put(val, key);
+          }
+          for (const oldKey of orphanKeys) {
+            assetsStore.delete(oldKey);
+          }
+          stateStore.put(lightState, STATE_KEY);
+        });
+
+        for (const key of newAssets.keys()) persistedAssetKeys.add(key);
+        for (const oldKey of orphanKeys) persistedAssetKeys.delete(oldKey);
+        lastLoadError = null;
+        return true;
+      } catch (err) {
+        console.warn("IndexedDB 寫入失敗：", err);
+        return false;
+      }
+    });
   }
 
   async function clearWorkspace() {
-    try {
-      const db = await openDB();
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readwrite");
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.delete(STATE_KEY);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
-    } catch (err) {
-      console.warn("IndexedDB 清除失敗：", err);
-    }
-    try {
-      global.localStorage.removeItem(STATE_KEY);
-    } catch {}
-    return true;
+    return enqueueWrite(async () => {
+      lastLoadError = null;
+      lastMissingAssetCount = 0;
+      try {
+        const db = await openDB();
+        const stores = db.objectStoreNames.contains(ASSETS_STORE)
+          ? [STORE_NAME, ASSETS_STORE]
+          : [STORE_NAME];
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(stores, "readwrite");
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error("IndexedDB 清除失敗"));
+          tx.onabort = () => reject(tx.error || new Error("IndexedDB 清除中止"));
+          tx.objectStore(STORE_NAME).delete(STATE_KEY);
+          if (db.objectStoreNames.contains(ASSETS_STORE)) {
+            tx.objectStore(ASSETS_STORE).clear();
+          }
+        });
+        persistedAssetKeys.clear();
+      } catch (err) {
+        console.warn("IndexedDB 清除失敗：", err);
+      }
+      try {
+        global.localStorage.removeItem(STATE_KEY);
+      } catch {}
+      return true;
+    });
   }
 
   global.BlotDB = {
     loadWorkspace,
     saveWorkspace,
     clearWorkspace,
+    hasLoadError: () => Boolean(lastLoadError),
+    getMissingAssetCount: () => lastMissingAssetCount,
+    clearLoadError: () => {
+      lastLoadError = null;
+    },
+    getPersistedAssetCount: () => persistedAssetKeys.size,
   };
 })(window);

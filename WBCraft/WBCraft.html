@@ -131,23 +131,25 @@
                   <option value="light">淺色條帶（黑底白帶）</option>
                 </select>
               </label>
-              <label class="ctrl-item" id="bitDepthModeWrap" style="display:none;" title="偵測到 16-bit TIFF 原圖：可選擇以 8-bit（ImageJ 標準）或 16-bit 無損原圖進行定量">
+              <label class="ctrl-item" id="bitDepthModeWrap" style="display:none;" title="偵測到 16-bit TIFF 原圖：預設採標準 16-bit (0–65535) 無損定量；若為 12/14-bit 未移位相機原圖可手動切換對應滿量程">
                 <span>定量位元</span>
                 <select id="bitDepthModeSelect" class="input-compact">
-                  <option value="8bit" selected>8-bit 灰階（ImageJ 標準）</option>
-                  <option value="16bit">16-bit 原圖（0–65535）</option>
+                  <option value="16bit" selected>16-bit 原圖（0–65535，預設）</option>
+                  <option value="14bit">14-bit 相機原圖（0–16383）</option>
+                  <option value="12bit">12-bit 相機原圖（0–4095）</option>
+                  <option value="8bit">8-bit 灰階（固定線性縮放）</option>
                 </select>
               </label>
               <label class="ctrl-item">
                 <span>背景扣除</span>
                 <select id="bgModeSelect" class="input-compact">
                   <option value="profile_baseline" selected>ImageJ 峰谷基線扣除 (Gel Analyzer)</option>
-                  <option value="rolling_ball">ImageJ / Bio-Rad 滾球扣除 (Rolling Disk)</option>
+                  <option value="rolling_ball">1D 泳道剖面滾球扣除 (Bio-Rad Rolling Disk)</option>
                   <option value="local_border">Bio-Rad 局部邊界中位數扣除</option>
                   <option value="none">不扣除背景 (Raw IntDen)</option>
                 </select>
               </label>
-              <label class="ctrl-item" id="rollingRadiusWrap" style="display:none;" title="滾球半徑越大越能保留寬條帶，預設 50px（同 ImageJ）">
+              <label class="ctrl-item" id="rollingRadiusWrap" style="display:none;" title="滾球半徑越大越能保留寬條帶，預設 50px（1D 泳道剖面滾球）">
                 <span>滾球半徑</span>
                 <input type="number" id="rollingRadiusInput" min="10" max="250" step="5" value="50" class="num-sm">
                 <span>px</span>
@@ -174,6 +176,8 @@
               <button type="button" id="flipHBtn" class="btn-ghost xs" title="水平翻轉">⇄</button>
             </div>
 
+            <div id="polarityWarnBanner" class="polarity-warn-banner" hidden></div>
+
             <div id="canvasStage" class="canvas-stage">
               <div id="canvasEmptyState" class="empty-state">
                 <p>尚未選擇條帶圖片</p>
@@ -183,6 +187,35 @@
             </div>
             <div class="canvas-footer-hint">
               <span><b style="color:#047857;">✓ 操作方式：</b>在圖片空白處拖曳即可拉出長形測量框並自動等分泳道；拖曳上方 <b>↔</b> 按鈕可微調各泳道間距；拖曳外框邊角可縮放或移動整組框選（亮度/對比僅供預覽，定量永遠鎖定原圖像素）。</span>
+            </div>
+          </div>
+
+          <!-- 中段全寬：泳道輪廓曲線與基線扣除視覺化預覽 -->
+          <div class="card profile-card" id="laneProfileCard">
+            <div class="card-head">
+              <div>
+                <h3>泳道輪廓曲線與基線扣除預覽</h3>
+                <p class="card-sub">肉眼核對各泳道垂直灰階波峰（黑線）、背景扣除基線（橘虛線）、淨積分面積（青綠填色）與過曝削頂（紅虛線）</p>
+              </div>
+              <div class="card-actions profile-controls">
+                <div class="segmented-ctrl" role="tablist" aria-label="輪廓顯示模式">
+                  <button type="button" id="profileModeGridBtn" class="seg-btn is-active" data-profile-mode="grid">全部泳道總覽</button>
+                  <button type="button" id="profileModeDetailBtn" class="seg-btn" data-profile-mode="detail">單道放大檢視</button>
+                </div>
+                <label class="ctrl-item" id="profileLaneSelectWrap" hidden>
+                  <span>檢視泳道</span>
+                  <select id="profileLaneSelect" class="input-compact"></select>
+                </label>
+                <label class="ctrl-check" id="profileSharedYWrap" title="全部泳道使用相同 Y 軸上限，方便橫向直覺比較條帶強弱">
+                  <input type="checkbox" id="profileSharedYCheck" checked>
+                  <span>統一 Y 軸</span>
+                </label>
+                <button type="button" id="toggleProfileCardBtn" class="btn-ghost xs" aria-expanded="true">收合</button>
+              </div>
+            </div>
+            <div id="laneProfileBody" class="profile-body">
+              <div id="laneProfileMetrics" class="profile-metrics" hidden></div>
+              <div id="laneProfileStage" class="profile-stage"></div>
             </div>
           </div>
 
@@ -229,9 +262,13 @@
               <h3>排版樣式設定</h3>
             </div>
             <div class="form-stack">
-              <label class="field-row">
+              <label class="field-row" id="layoutStripHeightRow">
                 <span>條帶顯示高度 (px)</span>
-                <input type="number" id="layoutStripHeight" min="24" max="200" value="54" class="input-compact">
+                <input type="number" id="layoutStripHeight" min="16" max="200" value="54" class="input-compact">
+              </label>
+              <label class="ctrl-check" title="鎖定條帶寬度與上下留白，自動依您框選的 ROI 實際長寬比計算高度，不拉扁也不帶入框外雜帶">
+                <input type="checkbox" id="layoutAutoFitHeight" checked>
+                <span>依 ROI 比例自動適配高度（不帶入框外雜帶）</span>
               </label>
               <label class="field-row">
                 <span>條帶顯示寬度 (px)</span>
@@ -239,11 +276,11 @@
               </label>
               <label class="field-row">
                 <span>列間距 (px)</span>
-                <input type="number" id="layoutRowGap" min="2" max="48" value="10" class="input-compact">
+                <input type="number" id="layoutRowGap" min="0" max="60" value="10" class="input-compact">
               </label>
               <label class="field-row">
                 <span>條帶裁切上下留白 (%)</span>
-                <input type="number" id="layoutPadY" min="0" max="100" value="25" class="input-compact">
+                <input type="number" id="layoutPadY" min="0" max="100" value="5" class="input-compact">
               </label>
               <label class="field-row">
                 <span>字型大小 (px)</span>
@@ -362,7 +399,7 @@
                 <input type="checkbox" id="statsNormalizeCheck" checked>
                 <span>依對照組均值歸一化（對照組 = 1.0）</span>
               </label>
-              <label class="ctrl-check">
+              <label class="ctrl-check" id="statsPerBatchNormWrap">
                 <input type="checkbox" id="statsPerBatchNormCheck" checked>
                 <span>跨圖組逐批次歸一化（消除跨膜誤差）</span>
               </label>
@@ -448,7 +485,7 @@
                   <thead>
                     <tr>
                       <th>比較組別</th>
-                      <th class="num-cell">均值差 (Mean Diff)</th>
+                      <th id="statsPairwiseDiffHead" class="num-cell">均值差 (A − B)</th>
                       <th id="statsPairwiseStatHead" class="num-cell">q 值</th>
                       <th id="statsPairwisePHead" class="num-cell">Tukey 校正 p 值</th>
                       <th>顯著性</th>
@@ -487,7 +524,7 @@
         <!-- Tab 1: 快速上手 -->
         <div class="help-panel is-active" data-help-panel="quickstart">
           <div class="help-callout">
-            <strong>🔒 本機離線運作，隱私無憂：</strong>所有圖片、ROI 框選與定量設定皆自動儲存在您瀏覽器內建的 <b>IndexedDB</b>，不會上傳至任何雲端伺服器，也不受 localStorage 5MB 容量限制。
+            <strong>🔒 本機離線運作，隱私無憂：</strong>所有專案設定與圖片皆儲存在瀏覽器本機 <b>IndexedDB</b>（採雙空間架構：圖片二進位 Blob 與 16-bit 原圖獨立存放於 <code>assets</code> 空間，修改參數僅寫入輕量設定），不會上傳至任何雲端伺服器，也不受 localStorage 5MB 容量限制。
           </div>
           <h4>標準工作流程（4 步驟完成論文圖表）</h4>
           <ol class="help-steps">
@@ -504,7 +541,7 @@
           <ul class="help-list">
             <li>支援不限張數上傳 <b>PNG / JPG / WebP / 未壓縮 8-bit 與 16-bit TIFF</b>。</li>
             <li>檔名若含 <code>actin</code>、<code>gapdh</code>、<code>tubulin</code>、<code>vinculin</code>、<code>lamin</code>、<code>hsp90</code>、<code>histone</code>，系統會自動標記為<b>內參蛋白</b>並設為內參基準。</li>
-            <li>若上傳 <b>16-bit 灰階 TIFF</b>，工具列會自動顯示「定量位元」選單，可切換 <b>8-bit（ImageJ 標準）</b>或 <b>16-bit 原圖（0–65535 無損線性定量）</b>。</li>
+            <li>若上傳 <b>未壓縮 16-bit 灰階或 RGB TIFF</b>，系統會自動預設啟用<b>原生 16-bit（0–65535）無損線性定量</b>，並提供手動切換 14-bit / 12-bit 相機滿量程以確保跨圖尺度一致；註：瀏覽器解碼 PNG 時會自動降至 8-bit，僅未壓縮 TIFF 可保留原生 16-bit 精度。</li>
           </ul>
 
           <h4>2. ROI 框選與泳道微調</h4>
@@ -529,8 +566,8 @@
                 <td>連接 ROI 上下邊緣中位數形成線性基線，最貼近 ImageJ Gel Analyzer 流程。</td>
               </tr>
               <tr>
-                <td><b>ImageJ / Bio-Rad 滾球扣除</b></td>
-                <td>沿泳道垂直剖面計算滾球下包絡線，適合背景漸層不均的膜；可自訂滾球半徑（10–250 px，預設 50 px）。</td>
+                <td><b>1D 泳道剖面滾球扣除</b></td>
+                <td>沿泳道垂直方向計算 1D 滾球下包絡線（類似 Bio-Rad Image Lab Rolling Disk，並已跨 8/16-bit 量程歸一化），適合背景漸層不均的膜；可自訂滾球半徑（10–250 px，預設 50 px）。</td>
               </tr>
               <tr>
                 <td><b>Bio-Rad 局部邊界中位數扣除</b></td>
@@ -544,7 +581,7 @@
           </table>
 
           <div class="help-callout">
-            <strong>💡 期刊級定量保護 &amp; 過曝警示：</strong>「預覽亮度、對比、反相」<b>僅影響畫面顯示與排版</b>，灰階定量永遠鎖定未調色原圖像素（僅套用旋轉/翻轉）。若單一 ROI 內飽和像素 ≥ 3 個且佔比 ≥ 0.5%，表格會顯示 <b>⚠️ 過曝</b> 提示非線性定量風險。
+            <strong>💡 期刊級定量保護、輪廓核對與過曝警示：</strong>「預覽亮度、對比、反相」<b>僅影響畫面顯示與排版</b>，灰階定量永遠鎖定未調色原圖像素（僅套用旋轉/翻轉）。下方的<b>泳道輪廓曲線與基線扣除預覽</b>可即時查看各泳道灰階波峰、實際扣除基線與淨積分面積（點選任一泳道縮圖即可放大檢視），方便確認 ROI 是否切到條帶或滾球半徑是否恰當。若單一 ROI 內飽和像素 ≥ 3 個且佔比 ≥ 0.5%，表格會顯示 <b>⚠️ 過曝</b> 提示非線性定量風險。
           </div>
         </div>
 

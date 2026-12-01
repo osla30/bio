@@ -83,22 +83,83 @@
     return 1 - (bt * betacf(b, a, 1 - x)) / b;
   }
 
-  // Abramowitz & Stegun 7.1.26 erf approximation (max error < 1.5e-7)
-  function erf(x) {
-    const sign = x < 0 ? -1 : 1;
-    const ax = Math.abs(x);
-    const t = 1 / (1 + 0.3275911 * ax);
-    const y =
-      1 -
-      (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t +
-        0.254829592) *
-        t *
-        Math.exp(-ax * ax));
-    return sign * y;
+  // High-precision erfc(x) using Cody's rational Chebyshev approximation (max relative error ~1e-15)
+  function erfc(x) {
+    const z = Math.abs(x);
+    let ans;
+    if (z <= 0.46875) {
+      const y = z * z;
+      const num =
+        (((1.85777706184603153e-1 * y + 3.16112374387056560e0) * y + 1.13864154151050156e2) * y +
+          3.77485237685302021e2) *
+          y +
+        3.20937758913846947e3;
+      const den =
+        (((1.0 * y + 2.36012909523441209e1) * y + 2.44024637934444173e2) * y +
+          1.28261652607737228e3) *
+          y +
+        2.84423683343917062e3;
+      ans = 1.0 - (z * num) / den;
+    } else if (z <= 4.0) {
+      const num =
+        (((((((2.15311535474403846e-8 * z + 5.64188496988670089e-1) * z + 8.88314979438837594e0) *
+          z +
+          6.61191906371416295e1) *
+          z +
+          2.98635138197400131e2) *
+          z +
+          8.81952221241769090e2) *
+          z +
+          1.71204761263407058e3) *
+          z +
+          2.05107837782607147e3) *
+          z +
+        1.23033935479799725e3;
+      const den =
+        (((((((1.0 * z + 1.57449261107098347e1) * z + 1.17693950891312499e2) * z +
+          5.37181101862009858e2) *
+          z +
+          1.62138957456669019e3) *
+          z +
+          3.29079923573345963e3) *
+          z +
+          4.36261909014324716e3) *
+          z +
+          3.43936767414372164e3) *
+          z +
+        1.23033935480374942e3;
+      ans = Math.exp(-z * z) * (num / den);
+    } else if (z < 26.5) {
+      const y = 1.0 / (z * z);
+      const num =
+        ((((1.63153871373020978e-2 * y + 3.05326634961232344e-1) * y + 3.60344899949804439e-1) *
+          y +
+          1.25781726111229246e-1) *
+          y +
+          1.60837851487422766e-2) *
+          y +
+        6.58749161529837803e-4;
+      const den =
+        ((((1.0 * y + 2.56852019228982242e0) * y + 1.87295284992346047e0) * y +
+          5.27905102951428412e-1) *
+          y +
+          6.05183413124413191e-2) *
+          y +
+        2.33520497626869185e-3;
+      ans = (Math.exp(-z * z) / z) * (0.564189583547756287 - (y * num) / den);
+    } else {
+      ans = 0.0;
+    }
+    return x < 0 ? 2.0 - ans : ans;
   }
 
   function normalCdf(x) {
-    return 0.5 * (1 + erf(x / Math.SQRT2));
+    return 0.5 * erfc(-x / Math.SQRT2);
+  }
+
+  function normalTailProb(x) {
+    // 2 * (1 - normalCdf(x)) for x >= 0, avoiding cancellation near 1
+    return erfc(x / Math.SQRT2);
   }
 
   function normalPdf(x) {
@@ -124,7 +185,7 @@
     return "ns";
   }
 
-  function welchTTest(arr1, arr2) {
+  function welchTTestDetail(arr1, arr2) {
     const n1 = arr1.length;
     const n2 = arr2.length;
     if (n1 < 2 || n2 < 2) return null;
@@ -133,15 +194,23 @@
     const v1 = varianceOf(arr1);
     const v2 = varianceOf(arr2);
     const se2 = v1 / n1 + v2 / n2;
-    if (se2 <= 1e-18) return m1 === m2 ? 1 : 0;
+    if (se2 <= 1e-18) {
+      const same = Math.abs(m1 - m2) <= 1e-12;
+      return { pValue: same ? 1 : 0, tStat: same ? 0 : Infinity, df: n1 + n2 - 2 };
+    }
     const t = Math.abs(m1 - m2) / Math.sqrt(se2);
     const num = se2 * se2;
     const den = (v1 / n1) ** 2 / (n1 - 1) + (v2 / n2) ** 2 / (n2 - 1);
     const df = den > 0 ? num / den : n1 + n2 - 2;
-    return regularizedBeta(df / (df + t * t), df / 2, 0.5);
+    return { pValue: regularizedBeta(df / (df + t * t), df / 2, 0.5), tStat: t, df };
   }
 
-  function pairedTTest(arr1, arr2) {
+  function welchTTest(arr1, arr2) {
+    const res = welchTTestDetail(arr1, arr2);
+    return res ? res.pValue : null;
+  }
+
+  function pairedTTestDetail(arr1, arr2) {
     if (arr1.length !== arr2.length) return null;
     const n = arr1.length;
     if (n < 2) return null;
@@ -149,10 +218,25 @@
     for (let i = 0; i < n; i++) diffs.push(arr1[i] - arr2[i]);
     const m = meanOf(diffs);
     const v = varianceOf(diffs);
-    if (v <= 1e-18) return Math.abs(m) <= 1e-12 ? 1 : 0;
-    const t = Math.abs(m) / Math.sqrt(v / n);
     const df = n - 1;
-    return regularizedBeta(df / (df + t * t), df / 2, 0.5);
+    if (v <= 1e-18) {
+      const same = Math.abs(m) <= 1e-12;
+      return { pValue: same ? 1 : 0, tStat: same ? 0 : Infinity, df };
+    }
+    const t = Math.abs(m) / Math.sqrt(v / n);
+    return { pValue: regularizedBeta(df / (df + t * t), df / 2, 0.5), tStat: t, df };
+  }
+
+  function pairedTTest(arr1, arr2) {
+    const res = pairedTTestDetail(arr1, arr2);
+    return res ? res.pValue : null;
+  }
+
+  function fTailPValue(F, df1, df2) {
+    if (!Number.isFinite(F)) return 0;
+    if (F <= 0) return 1;
+    const effDf2 = Number.isFinite(df2) ? df2 : 1e9;
+    return regularizedBeta(effDf2 / (effDf2 + df1 * F), effDf2 / 2, df1 / 2);
   }
 
   /**
@@ -246,13 +330,7 @@
     const lambda = (3 * lambdaSum) / (k * k - 1);
     const df2 = lambda > 1e-18 ? 1 / lambda : Infinity;
     const F = (numSum / df1) / (1 + ((2 * (k - 2)) / 3) * lambda);
-    const pValue = !Number.isFinite(F)
-      ? 0
-      : F <= 0
-        ? 1
-        : Number.isFinite(df2)
-          ? regularizedBeta(df2 / (df2 + df1 * F), df2 / 2, df1 / 2)
-          : 0;
+    const pValue = fTailPValue(F, df1, df2);
 
     return {
       type: "Welch ANOVA",
@@ -308,13 +386,7 @@
     const df1 = k - 1;
     const df2 = invDf2 > 1e-18 ? 1 / invDf2 : Infinity;
     const F = ssBetween / denom;
-    const pValue = !Number.isFinite(F)
-      ? 0
-      : F <= 0
-        ? 1
-        : Number.isFinite(df2)
-          ? regularizedBeta(df2 / (df2 + df1 * F), df2 / 2, df1 / 2)
-          : 0;
+    const pValue = fTailPValue(F, df1, df2);
 
     return {
       type: "Brown-Forsythe ANOVA",
@@ -329,6 +401,28 @@
   }
 
   /**
+   * 以對數變數變換 u = ln(s) 對 S = sqrt(chi^2_df / df) 進行雙端指數衰減高精度數值積分，
+   * 同時兼顧小自由度（df = 1, 2, 3，近 s=0 權重密集）與大自由度（df >= 100，自動聚焦 s=1 尖峰）。
+   */
+  function integrateOverChiScale(df, evalFn, ns = 128) {
+    const halfDf = df / 2;
+    const logConst = Math.log(2) + halfDf * Math.log(halfDf) - logGamma(halfDf);
+    const invSqrtDf = 1 / Math.sqrt(df);
+    const uMin = Math.max(-14, -10 * invSqrtDf - 36 / df);
+    const uMax = 0.5 * Math.log(1 + 16 * invSqrtDf + 72 / df);
+    const du = (uMax - uMin) / ns;
+    let acc = 0;
+    for (let i = 0; i < ns; i++) {
+      const u = uMin + (i + 0.5) * du;
+      const s = Math.exp(u);
+      const logWeight = logConst + df * u - halfDf * s * s;
+      if (logWeight < -60) continue;
+      acc += Math.exp(logWeight) * du * evalFn(s);
+    }
+    return Math.max(0, Math.min(1, acc));
+  }
+
+  /**
    * 精確雙尾 Dunnett's T3 多重比較校正 p 值（Studentized Maximum Modulus 分布數值積分）
    * m: 多重比較總組數（vs 對照組為 k-1；兩兩比較為 k(k-1)/2）
    */
@@ -339,24 +433,15 @@
     if (m === 1) {
       return regularizedBeta(df / (df + tAbs * tAbs), df / 2, 0.5);
     }
-
-    const halfDf = df / 2;
-    const logConst = Math.log(2) + halfDf * Math.log(halfDf) - logGamma(halfDf);
-    const sSpread = Math.max(0.7, 7.0 / Math.sqrt(2 * df));
-    const sMin = Math.max(1e-4, 1 - sSpread);
-    const sMax = 1 + sSpread;
-    const ns = 80;
-    const ds = (sMax - sMin) / ns;
-
-    let probInside = 0;
-    for (let i = 0; i < ns; i++) {
-      const s = sMin + (i + 0.5) * ds;
-      const logPdf = logConst + (df - 1) * Math.log(s) - halfDf * s * s;
-      if (logPdf < -35) continue;
-      const pOne = Math.max(0, 2 * normalCdf(tAbs * s) - 1);
-      probInside += Math.exp(logPdf) * ds * Math.pow(pOne, m);
-    }
-    return Math.max(0, Math.min(1, 1 - probInside));
+    return integrateOverChiScale(
+      df,
+      (s) => {
+        // q = 1 - pOne = erfc(tAbs * s / sqrt(2)); 1 - (1 - q)^m = -expm1(m * log1p(-q))
+        const q = normalTailProb(tAbs * s);
+        return q >= 1 ? 1 : -Math.expm1(m * Math.log1p(-q));
+      },
+      160
+    );
   }
 
   function welchPairStats(arr1, arr2) {
@@ -527,9 +612,9 @@
       return regularizedBeta(df / (df + dAbs * dAbs), df / 2, 0.5);
     }
 
-    const nz = 56;
-    const zMin = -6.5;
-    const zMax = 6.5;
+    const nz = 96;
+    const zMin = -7.5;
+    const zMax = 7.5;
     const dz = (zMax - zMin) / nz;
     const zNodes = [];
     const zWeights = [];
@@ -539,47 +624,38 @@
       zWeights.push(normalPdf(z) * dz);
     }
 
-    const innerIntegral = (s) => {
+    const innerOutside = (s) => {
       let sum = 0;
       for (let i = 0; i < nz; i++) {
         const z = zNodes[i];
-        let prod = 1;
+        let logProd = 0;
+        let zeroed = false;
         for (let j = 0; j < rhos.length; j++) {
           const rho = rhos[j];
           const denom = Math.sqrt(Math.max(1e-12, 1 - rho * rho));
-          const diff = normalCdf((dAbs * s - rho * z) / denom) - normalCdf((-dAbs * s - rho * z) / denom);
-          if (diff <= 0) {
-            prod = 0;
+          const uHi = (dAbs * s - rho * z) / denom;
+          const uLo = (-dAbs * s - rho * z) / denom;
+          // 1 - (Phi(uHi) - Phi(uLo)) = Phi(-uHi) + Phi(uLo) = 0.5*(erfc(uHi/sqrt2) + erfc(-uLo/sqrt2))
+          const tail = 0.5 * (erfc(uHi / Math.SQRT2) + erfc(-uLo / Math.SQRT2));
+          if (tail >= 1) {
+            zeroed = true;
             break;
           }
-          prod *= diff;
+          logProd += Math.log1p(-tail);
         }
-        sum += zWeights[i] * prod;
+        const outP = zeroed ? 1 : -Math.expm1(logProd);
+        sum += zWeights[i] * outP;
       }
       return sum;
     };
 
-    const halfDf = df / 2;
-    const logConst = Math.log(2) + halfDf * Math.log(halfDf) - logGamma(halfDf);
-    const sSpread = Math.max(0.6, 6.5 / Math.sqrt(2 * df));
-    const sMin = Math.max(1e-4, 1 - sSpread);
-    const sMax = 1 + sSpread;
-    const ns = 52;
-    const ds = (sMax - sMin) / ns;
-
-    let probInside = 0;
-    for (let i = 0; i < ns; i++) {
-      const s = sMin + (i + 0.5) * ds;
-      const logPdf = logConst + (df - 1) * Math.log(s) - halfDf * s * s;
-      if (logPdf < -35) continue;
-      probInside += Math.exp(logPdf) * ds * innerIntegral(s);
-    }
-    return Math.max(0, Math.min(1, 1 - probInside));
+    return integrateOverChiScale(df, innerOutside, 128);
   }
 
   /**
    * 精確 Studentized Range (Tukey-Kramer / Tukey HSD) 雙尾校正 p 值
-   * P(Q_{k, df} <= q) = ∫ f_chi(s; df) * [ k ∫ φ(z) (Φ(z) - Φ(z - q*s))^(k-1) dz ] ds
+   * 直接對右尾機率 P(Q_{k, df} > q) = ∫ f_chi(s; df) * [ k ∫ φ(z) (Φ(z)^{k-1} - (Φ(z)-Φ(z-q*s))^{k-1}) dz ] ds
+   * 進行數值積分，徹底消除 1 - probInside 的小 p 值精度損失。
    */
   function tukeyPValue(qAbs, k, df) {
     if (!Number.isFinite(qAbs)) return 0;
@@ -591,48 +667,39 @@
       return regularizedBeta(df / (df + t * t), df / 2, 0.5);
     }
 
-    const nz = 64;
-    const zMin = -6.0;
-    const zMax = 6.5;
+    const nz = 120;
+    const zMin = -7.5;
+    const zMax = 7.5;
     const dz = (zMax - zMin) / nz;
-    const zNodes = [];
-    const zPdf = [];
-    const zCdf = [];
+    const zNodes = new Float64Array(nz);
+    const zPdf = new Float64Array(nz);
+    const zCdf = new Float64Array(nz);
+    const zCdfPow = new Float64Array(nz);
     for (let i = 0; i < nz; i++) {
       const z = zMin + (i + 0.5) * dz;
-      zNodes.push(z);
-      zPdf.push(normalPdf(z) * dz);
-      zCdf.push(normalCdf(z));
+      zNodes[i] = z;
+      zPdf[i] = normalPdf(z) * dz;
+      const c = normalCdf(z);
+      zCdf[i] = c;
+      zCdfPow[i] = Math.pow(c, k - 1);
     }
 
-    const rangeCdf = (w) => {
-      if (w <= 0) return 0;
+    const rangeOutside = (w) => {
+      if (w <= 0) return 1;
       let sum = 0;
       for (let i = 0; i < nz; i++) {
-        const diff = zCdf[i] - normalCdf(zNodes[i] - w);
-        if (diff > 0) {
-          sum += zPdf[i] * Math.pow(diff, k - 1);
-        }
+        const a = zCdf[i];
+        if (a <= 0) continue;
+        const b = normalCdf(zNodes[i] - w);
+        if (b <= 0) continue;
+        const ratio = b / a;
+        const delta = ratio >= 1 ? zCdfPow[i] : zCdfPow[i] * -Math.expm1((k - 1) * Math.log1p(-ratio));
+        sum += zPdf[i] * delta;
       }
-      return Math.min(1, k * sum);
+      return Math.max(0, Math.min(1, k * sum));
     };
 
-    const halfDf = df / 2;
-    const logConst = Math.log(2) + halfDf * Math.log(halfDf) - logGamma(halfDf);
-    const sSpread = Math.max(0.65, 6.5 / Math.sqrt(2 * df));
-    const sMin = Math.max(1e-4, 1 - sSpread);
-    const sMax = 1 + sSpread;
-    const ns = 56;
-    const ds = (sMax - sMin) / ns;
-
-    let probInside = 0;
-    for (let i = 0; i < ns; i++) {
-      const s = sMin + (i + 0.5) * ds;
-      const logPdf = logConst + (df - 1) * Math.log(s) - halfDf * s * s;
-      if (logPdf < -35) continue;
-      probInside += Math.exp(logPdf) * ds * rangeCdf(qAbs * s);
-    }
-    return Math.max(0, Math.min(1, 1 - probInside));
+    return integrateOverChiScale(df, (s) => rangeOutside(qAbs * s), 128);
   }
 
   /**
@@ -653,26 +720,29 @@
     const hasMultiBatch = batchIds.length > 1;
     const applyPerBatch = normalize && perBatchNorm && hasMultiBatch;
 
-    // 計算各批次對照組均值（供 Per-batch Normalization）
+    // 計算各批次對照組均值（包含所有有限值再檢核均值 > 0，確保對照組歸一化後均值嚴格為 1.0）
     const batchCtrlMean = new Map();
     if (applyPerBatch) {
       for (const bid of batchIds) {
         const vals = records
           .filter((r) => (r.batchId || "single") === bid && r.group === controlGroupName)
           .map((r) => r.value)
-          .filter((v) => Number.isFinite(v) && v > 0);
-        batchCtrlMean.set(bid, vals.length ? meanOf(vals) : 0);
+          .filter((v) => Number.isFinite(v));
+        const bm = vals.length ? meanOf(vals) : 0;
+        batchCtrlMean.set(bid, bm > 0 ? bm : 0);
       }
     }
 
     const globalCtrlVals = records
       .filter((r) => r.group === controlGroupName)
       .map((r) => r.value)
-      .filter((v) => Number.isFinite(v) && v > 0);
-    const globalCtrlMean = globalCtrlVals.length ? meanOf(globalCtrlVals) : 0;
+      .filter((v) => Number.isFinite(v));
+    const rawGlobalCtrlMean = globalCtrlVals.length ? meanOf(globalCtrlVals) : 0;
+    const globalCtrlMean = rawGlobalCtrlMean > 0 ? rawGlobalCtrlMean : 0;
 
     const groupLinearMap = new Map();
     const groupStatMap = new Map();
+    const batchGroupRecords = new Map(); // bid -> Map(group -> Array<{ linearVal, rawVal, statVal }>)
     const warnings = [];
     let invalidLog2 = false;
     let missingBatchCtrl = false;
@@ -707,29 +777,143 @@
       if (useLog2) {
         if (baseStatVal > 0) statVal = Math.log2(baseStatVal);
         else {
-          invalidLog2 = true;
+          if (!(isPaired && hasMultiBatch)) invalidLog2 = true;
           statVal = Math.log2(1e-6);
         }
       }
 
       groupLinearMap.get(g).push(linearVal);
       groupStatMap.get(g).push(statVal);
+      if (!batchGroupRecords.has(bid)) batchGroupRecords.set(bid, new Map());
+      const bgMap = batchGroupRecords.get(bid);
+      if (!bgMap.has(g)) bgMap.set(g, []);
+      bgMap.get(g).push({ linearVal, rawVal: rec.value, statVal });
     }
 
     if (missingBatchCtrl) {
       warnings.push("部分圖組缺少所選對照組（Control）或對照組灰階為 0，已改用總對照組均值替代歸一化。");
     }
+
+    const groupNames = [...groupLinearMap.keys()];
+    let pairedError = null;
+    let pairedCollapsedTechReps = false;
+    let statGroups = groupNames.map((g) => ({ group: g, values: groupStatMap.get(g) }));
+
+    // 配對模式嚴格依 batchId 配對，防止跨批次錯配與單膜技術重複偽重複
+    if (isPaired && hasMultiBatch && groupNames.length >= 2) {
+      const missingBatchGroups = [];
+      const countSet = new Set();
+      let hasTechReplicates = false;
+
+      for (const bid of batchIds) {
+        const bgMap = batchGroupRecords.get(bid) || new Map();
+        for (const g of groupNames) {
+          const list = bgMap.get(g) || [];
+          if (list.length === 0) {
+            missingBatchGroups.push(`批次 ${bid} 缺少「${g}」`);
+          } else {
+            countSet.add(list.length);
+            if (list.length > 1) hasTechReplicates = true;
+          }
+        }
+      }
+
+      if (missingBatchGroups.length) {
+        pairedError = `配對模式要求每個圖組（批次）皆包含所有實驗分組，目前資料不完整（${missingBatchGroups.slice(0, 3).join("、")}${missingBatchGroups.length > 3 ? " 等" : ""}），無法進行跨批次配對檢定。`;
+      } else if (countSet.size > 1) {
+        pairedError = "配對模式偵測到不同批次或分組的泳道數不一致，無法以批次可靠配對（已阻止跨批次錯配）。請檢查各圖組泳道分組，或改用「獨立樣本 (Unpaired)」模式。";
+      } else {
+        // 嚴格依 batchIds 順序建構各組配對值；若單一批次內同組有多個技術重複，取批次均值以避免偽重複
+        const pairedStatMap = new Map();
+        const pairedLinMap = new Map();
+        groupNames.forEach((g) => {
+          pairedStatMap.set(g, []);
+          pairedLinMap.set(g, []);
+        });
+        for (const bid of batchIds) {
+          const bgMap = batchGroupRecords.get(bid);
+          for (const g of groupNames) {
+            const items = bgMap.get(g);
+            const rawMean = meanOf(items.map((it) => it.rawVal));
+            const linMean = meanOf(items.map((it) => it.linearVal));
+            let sVal = rawMean;
+            if (useLog2) {
+              if (rawMean > 0) sVal = Math.log2(rawMean);
+              else {
+                invalidLog2 = true;
+                sVal = Math.log2(1e-6);
+              }
+            }
+            pairedStatMap.get(g).push(sVal);
+            pairedLinMap.get(g).push(linMean);
+          }
+        }
+        statGroups = groupNames.map((g) => ({ group: g, values: pairedStatMap.get(g) }));
+        if (hasTechReplicates) {
+          pairedCollapsedTechReps = true;
+          groupNames.forEach((g) => groupLinearMap.set(g, pairedLinMap.get(g)));
+          warnings.push(
+            `配對模式下偵測到單一批次內同組含多個技術重複泳道，已自動先計算各批次內組均值再進行配對檢定（配對樣本數 n = ${batchIds.length} 個獨立批次），以避免偽重複。`
+          );
+        }
+      }
+      if (pairedError) {
+        warnings.push(pairedError);
+      }
+    }
+
     if (invalidLog2) {
       warnings.push("偵測到數值 ≤ 0，Log2 轉換已以極小正值替代，建議檢查背景扣除與 ROI 框選。");
     }
 
-    const groupNames = [...groupLinearMap.keys()];
-    const statGroups = groupNames.map((g) => ({ group: g, values: groupStatMap.get(g) }));
+    // 偵測多批次膜間強度落差（供配對模式 Log2 引導）
+    let batchIntensityRatio = 1;
+    if (hasMultiBatch) {
+      const bMeans = batchIds
+        .map((bid) => {
+          const bgMap = batchGroupRecords.get(bid);
+          if (!bgMap) return 0;
+          const allRaw = [];
+          for (const items of bgMap.values()) {
+            for (const it of items) {
+              if (Number.isFinite(it.rawVal) && it.rawVal > 0) allRaw.push(it.rawVal);
+            }
+          }
+          return allRaw.length ? meanOf(allRaw) : 0;
+        })
+        .filter((v) => v > 0);
+      if (bMeans.length >= 2) {
+        batchIntensityRatio = Math.max(...bMeans) / Math.min(...bMeans);
+      }
+    }
+
+    if (isPaired && hasMultiBatch && !useLog2 && !pairedError) {
+      const ratioTxt =
+        batchIntensityRatio >= 1.5
+          ? `（偵測到不同批次的原始強度相差約 ${batchIntensityRatio.toFixed(1)} 倍）`
+          : "";
+      const chartScaleTxt = applyPerBatch
+        ? "，而圖表顯示逐批次歸一化倍數"
+        : normalize
+          ? "，而圖表顯示總對照組歸一化倍數"
+          : "";
+      warnings.push(
+        `配對模式統計使用原始尺度${chartScaleTxt}${ratioTxt}。Western Blot 跨膜誤差多屬「乘性倍數」，直接對原始值執行配對檢定會大幅降低檢定力，強烈建議勾選「Log2 轉換統計」使配對檢定與倍率尺度一致。`
+      );
+    }
+
     // 兩組防呆：當組數剛好為 2 時，強制改用 t-test（Welch / Paired），不執行 ANOVA
     const effectiveTestMethod =
       groupNames.length === 2 && (testMethod === "anova_dunnett" || testMethod === "anova_tukey")
         ? "welch"
         : testMethod;
+
+    // 3 組以上使用未校正 t-test 警告
+    if (groupNames.length >= 3 && effectiveTestMethod === "welch") {
+      warnings.push(
+        `目前共有 ${groupNames.length} 個實驗分組，卻選擇未進行多重比較校正的 t-test，會顯著提高假陽性率（Type I error）；3 組以上比較建議改選「ANOVA + Dunnett's」或「ANOVA + Tukey-Kramer」。`
+      );
+    }
 
     // 異質變異數檢查（Unpaired、3 組以上）
     const groupVars = statGroups.map((g) => varianceOf(g.values));
@@ -737,12 +921,18 @@
     const minVar = groupVars.length ? Math.min(...groupVars) : 0;
     const varRatio = minVar > 1e-18 ? maxVar / minVar : maxVar > 0 ? Infinity : 1;
 
+    if (!isPaired && groupNames.length === 2 && applyPerBatch && maxVar > 0 && minVar === 0) {
+      warnings.push(
+        "偵測到逐批次歸一化後對照組變異數為 0（各批次皆固定為 1.0），獨立樣本 Welch's t-test 在數學上退化為線性倍數的單樣本 t 檢定；因 Western Blot 跨膜誤差多屬乘性倍率，建議改用「配對模式 (Paired) + Log2 轉換統計」（即 Ratio Paired t-test）。"
+      );
+    }
+
     if (!isPaired && groupNames.length >= 3) {
       if (maxVar > 0 && minVar === 0) {
         warnings.push(
           applyPerBatch
-            ? "偵測到有組別（例如每批次僅 1 道對照組經逐批次歸一化後）變異數為 0，Log2 轉換與 Welch ANOVA 皆無法消除此問題；建議改用「配對 / 重複測量 (RM-ANOVA)」模式。"
-            : "偵測到有組別變異數為 0（異質變異數），傳統 ANOVA 可能造成假陽性，請檢查數據或考慮改用配對模式。"
+            ? "偵測到有組別（例如每批次僅 1 道對照組經逐批次歸一化後）變異數為 0，已停用傳統 One-way ANOVA 以免產生失真 p 值；請改用「配對 / 重複測量 (RM-ANOVA) + GG + Log2」。"
+            : "偵測到有組別變異數為 0（異質變異數），已停用傳統 One-way ANOVA 以免造成假陽性，請檢查數據或改用配對模式。"
         );
       } else if (!useLog2 && !useWelchAnova && maxVar > 0 && minVar > 0 && varRatio > 4) {
         warnings.push(
@@ -756,18 +946,30 @@
     }
 
     // 計算 ANOVA / RM-ANOVA / Welch & Brown-Forsythe ANOVA
-    const extraDfDeduct = !isPaired && applyPerBatch ? batchIds.length - 1 : 0;
     let anova = null;
     let brownForsythe = null;
     if (effectiveTestMethod === "anova_dunnett" || effectiveTestMethod === "anova_tukey") {
       if (isPaired) {
-        anova = rmOneWayAnova(statGroups, useGG);
+        anova = pairedError ? null : rmOneWayAnova(statGroups, useGG);
       } else if (useWelchAnova && groupNames.length >= 3) {
         anova = welchAnova(statGroups);
         brownForsythe = brownForsytheAnova(statGroups);
         if (brownForsythe?.error) brownForsythe = null;
+      } else if (groupNames.length >= 3 && maxVar > 0 && minVar === 0) {
+        anova = null;
       } else {
-        anova = oneWayAnova(statGroups, extraDfDeduct);
+        // Unpaired 跨批次逐批次歸一化固定了每個有效批次的對照組均值，扣除 (有效批次數 - 1) 個自由度
+        let validCtrlBatches = 0;
+        if (!isPaired && applyPerBatch) {
+          for (const bid of batchIds) {
+            if ((batchCtrlMean.get(bid) || 0) > 0) validCtrlBatches++;
+          }
+        }
+        const batchDfDeduct = !isPaired && applyPerBatch ? Math.max(0, validCtrlBatches - 1) : 0;
+        anova = oneWayAnova(statGroups, batchDfDeduct);
+        if (!anova && batchDfDeduct > 0) {
+          warnings.push("扣除跨批次歸一化所消耗的批次自由度後，組內剩餘自由度不足，無法執行 One-way ANOVA；請增加每組重複數或改用配對 RM-ANOVA 模式。");
+        }
       }
       if (anova?.error) {
         warnings.push(anova.error);
@@ -776,7 +978,8 @@
     }
 
     const useGgPostHoc = Boolean(isPaired && anova?.ggApplied);
-    const useT3PostHoc = Boolean(!isPaired && useWelchAnova && groupNames.length >= 3 && anova);
+    const hasUnequalOmnibus = Boolean(anova || brownForsythe);
+    const useT3PostHoc = Boolean(!isPaired && useWelchAnova && groupNames.length >= 3 && hasUnequalOmnibus);
 
     if (isPaired && groupNames.length >= 3 && !useGG) {
       warnings.push("目前未啟用 Geisser-Greenhouse 球狀性校正（假設球狀性成立）；若各組重複測量間變異差異較大，建議勾選 GG 校正（GraphPad Prism 預設標準）。");
@@ -792,7 +995,7 @@
 
     // 兩兩比較結果（Tukey-Kramer / GG 逐對配對 Tukey / Dunnett's T3）
     const pairwise = [];
-    if (effectiveTestMethod === "anova_tukey" && anova && anova.df2 > 0) {
+    if (effectiveTestMethod === "anova_tukey" && ((anova && anova.df2 > 0) || useT3PostHoc)) {
       const k = statGroups.length;
       const numPairs = (k * (k - 1)) / 2;
       for (let i = 0; i < k; i++) {
@@ -832,7 +1035,8 @@
             j,
             groupA: g1.group,
             groupB: g2.group,
-            meanDiff: dispM2 - dispM1,
+            meanDiff: dispM1 - dispM2,
+            statMeanDiff: m1 - m2,
             qValue: qVal,
             pValue: pVal,
             sig: sigStars(pVal),
@@ -844,14 +1048,17 @@
     // 組合每組摘要
     const summaries = groupNames.map((group, idx) => {
       const linVals = groupLinearMap.get(group);
-      const stVals = groupStatMap.get(group);
+      const stVals = statGroups[idx].values;
       const n = linVals.length;
+      const stN = stVals.length;
       const mean = meanOf(linVals);
       const sd = Math.sqrt(varianceOf(linVals));
       const sem = n > 0 ? sd / Math.sqrt(n) : 0;
       const isCtrl = group === controlGroupName;
 
       let pValue = null;
+      let tStat = null;
+      let tDf = null;
       if (!isCtrl) {
         if (effectiveTestMethod === "anova_tukey") {
           const pair = pairwise.find(
@@ -859,15 +1066,16 @@
           );
           pValue = pair ? pair.pValue : null;
         } else if (effectiveTestMethod === "anova_dunnett") {
-          if (anova && anova.df2 > 0 && n > 0 && n0 > 0) {
+          if (((anova && anova.df2 > 0) || useT3PostHoc) && stN > 0 && n0 > 0) {
             const stMean = meanOf(stVals);
             if (useT3PostHoc) {
               const wp = welchPairStats(stVals, ctrlStatVals);
+              // vs 對照組模式僅做 k - 1 次比較，比照 GraphPad Prism 以 m = k - 1 進行 Dunnett's T3 (SMM) 校正
               pValue = wp ? dunnettT3PValue(wp.tAbs, wp.df, Math.max(1, groupNames.length - 1)) : null;
             } else if (useGgPostHoc) {
               // GraphPad Prism GG 標準：逐對配對差值標準誤 SE_diff，自由度 df = n - 1
               const seDiff = pairedDiffSe(stVals, ctrlStatVals);
-              const dfPair = n - 1;
+              const dfPair = stN - 1;
               const dAbs =
                 seDiff != null && seDiff > 1e-18
                   ? Math.abs(stMean - ctrlStatMean) / seDiff
@@ -877,19 +1085,24 @@
               pValue = dfPair > 0 ? dunnettTwoSidedPValue(dAbs, dfPair, rhos) : null;
             } else {
               const sp = Math.sqrt(anova.msWithin);
-              const se = sp * Math.sqrt(1 / n + 1 / n0);
+              const se = sp * Math.sqrt(1 / stN + 1 / n0);
               const dAbs = se > 1e-18 ? Math.abs(stMean - ctrlStatMean) / se : stMean === ctrlStatMean ? 0 : Infinity;
               pValue = dunnettTwoSidedPValue(dAbs, anova.df2, rhos);
             }
           }
         } else {
-          if (isPaired && stVals.length !== ctrlStatVals.length) {
+          if (isPaired && pairedError) {
+            pValue = null;
+          } else if (isPaired && stVals.length !== ctrlStatVals.length) {
             warnings.push(
               `配對 t 檢定要求比較組別樣本數必須相等（${group} n=${stVals.length}，${controlGroupName} n=${ctrlStatVals.length}），已略過該組配對計算。`
             );
             pValue = null;
           } else {
-            pValue = isPaired ? pairedTTest(stVals, ctrlStatVals) : welchTTest(stVals, ctrlStatVals);
+            const res = isPaired ? pairedTTestDetail(stVals, ctrlStatVals) : welchTTestDetail(stVals, ctrlStatVals);
+            pValue = res ? res.pValue : null;
+            tStat = res ? res.tStat : null;
+            tDf = res ? res.df : null;
           }
         }
       }
@@ -903,6 +1116,8 @@
         sem,
         isCtrl,
         pValue,
+        tStat,
+        df: tDf,
         sig: isCtrl ? "對照組" : sigStars(pValue),
       };
     });
@@ -922,7 +1137,14 @@
     }`;
 
     let recommendation = { title: "", detail: "", meta: dataMeta, matched: false };
-    if (kCount < 2 || minN < 2) {
+    if (pairedError) {
+      recommendation = {
+        meta: dataMeta,
+        matched: false,
+        title: "配對資料結構不一致，請修正分組或改用獨立樣本模式",
+        detail: pairedError,
+      };
+    } else if (kCount < 2 || minN < 2) {
       recommendation = {
         meta: dataMeta,
         matched: false,
@@ -931,14 +1153,21 @@
       };
     } else if (kCount === 2) {
       if (equalN && hasMultiBatch) {
+        const pairedOk = !isPaired || useLog2 || batchIntensityRatio < 1.5;
+        const unpairedZeroVar = !isPaired && applyPerBatch && minVar === 0 && maxVar > 0;
         recommendation = {
           meta: dataMeta,
-          matched: true,
+          matched: isPaired ? pairedOk : !unpairedZeroVar,
           title: isPaired
-            ? "目前設定符合建議：配對 t 檢定（Paired t-test）"
-            : "目前設定符合建議：獨立樣本 Welch's t-test（若屬同膜配對重複亦可改選配對模式）",
-          detail:
-            "兩組比較已自動套用 t 檢定。若每個圖組代表一次同批次配對重複實驗（如 Rep 1–3 同膜對照），選「配對模式」可消除跨膜誤差；若為完全獨立樣本則維持「獨立樣本 Welch's t-test」。",
+            ? pairedOk
+              ? `目前設定符合建議：配對 t 檢定${useLog2 ? " + Log2 轉換" : ""}`
+              : "建議於配對模式同時勾選「Log2 轉換統計」"
+            : unpairedZeroVar
+              ? "建議改用「配對模式 (Paired) + Log2 轉換統計」（Ratio Paired t-test）"
+              : "目前設定符合建議：獨立樣本 Welch's t-test（若屬同膜配對重複亦可改選配對模式 + Log2）",
+          detail: unpairedZeroVar
+            ? "每批次僅 1 道對照組並逐批次歸一化後，對照組皆固定為 1.0（SD = 0），獨立樣本 Welch's t-test 僅能對線性倍數做單樣本檢定；改選「配對模式」並勾選「Log2 轉換統計」等同於生醫期刊標準的 Ratio Paired t-test，可同時消除跨膜乘性誤差並維持對稱變異。"
+            : "兩組比較已自動套用 t 檢定。若每個圖組代表一次同批次配對重複實驗（如 Rep 1–3 同膜對照），選「配對模式」並勾選「Log2 轉換統計」可正確消除跨膜乘性誤差；若為完全獨立樣本則維持「獨立樣本 Welch's t-test」。",
         };
       } else if (!equalN && isPaired) {
         recommendation = {
@@ -962,26 +1191,28 @@
     } else {
       // k >= 3
       const isAnovaMethod = effectiveTestMethod === "anova_dunnett" || effectiveTestMethod === "anova_tukey";
+      const pairedLogOk = !isPaired || !hasMultiBatch || useLog2;
       if (minVar === 0 && maxVar > 0) {
-        const isMatched = Boolean(equalN && isPaired && useGG && isAnovaMethod);
+        const isMatched = Boolean(equalN && isPaired && useGG && isAnovaMethod && pairedLogOk);
+        const needLogNote = hasMultiBatch ? " + Log2 轉換" : "";
         recommendation = {
           meta: dataMeta,
           matched: isMatched,
           title: isMatched
-            ? "目前設定符合建議：配對模式 RM-ANOVA + Geisser-Greenhouse 校正"
+            ? `目前設定符合建議：配對模式 RM-ANOVA + Geisser-Greenhouse 校正${needLogNote}`
             : equalN
-              ? "強烈建議：配對模式 RM-ANOVA + Geisser-Greenhouse 校正"
+              ? `強烈建議：配對模式 RM-ANOVA + Geisser-Greenhouse 校正${needLogNote}`
               : "偵測到有組別變異數為 0，請檢查歸一化與分組設定",
           detail: equalN
-            ? "每張膜僅 1 道對照組並逐批次歸一化後，對照組會全為 1.0（SD=0），不適合 Unpaired ANOVA 或 Welch ANOVA；使用「配對 / 重複測量 (RM-ANOVA)」並勾選 GG 校正（Prism 標準）最為恰當。"
+            ? `每張膜僅 1 道對照組並逐批次歸一化後，對照組會全為 1.0（SD=0），不適合 Unpaired ANOVA 或 Welch ANOVA；使用「配對 / 重複測量 (RM-ANOVA)」並勾選 GG 校正${hasMultiBatch ? "與「Log2 轉換統計」（消除跨膜乘性亮度差異）" : ""}最為恰當。`
             : "部分組別數值完全相同（SD=0），傳統與 Welch ANOVA 皆受影響，建議確認泳道分組或增加重複次數。",
         };
       } else if (varRatio > 4) {
         const isMatched = Boolean(
-          isAnovaMethod && ((!isPaired && (useWelchAnova || useLog2)) || (isPaired && equalN && useGG))
+          isAnovaMethod && ((!isPaired && (useWelchAnova || useLog2)) || (isPaired && equalN && useGG && pairedLogOk))
         );
         const activeLabel = isPaired
-          ? "配對 RM-ANOVA + GG 校正"
+          ? `配對 RM-ANOVA + GG 校正${useLog2 ? " + Log2" : ""}`
           : useWelchAnova
             ? "Welch / Brown-Forsythe + Dunnett's T3"
             : "One-way ANOVA + Log2 轉換";
@@ -991,17 +1222,17 @@
           title: isMatched
             ? `目前設定符合建議：${activeLabel}`
             : equalN && hasMultiBatch
-              ? "建議：獨立樣本 Welch / Brown-Forsythe + Dunnett's T3（或配對 RM-ANOVA GG）"
+              ? "建議：配對 RM-ANOVA (GG) + Log2 轉換（或獨立樣本 Welch / Brown-Forsythe + Dunnett's T3）"
               : "建議：獨立樣本 Welch / Brown-Forsythe ANOVA + Dunnett's T3（或勾選 Log2 轉換）",
           detail:
-            "目前組間變異數差異顯著（> 4 倍），違反傳統 One-way ANOVA 等變異假設。若欲維持線性尺度，建議勾選「不假設等變異數 (Welch / Brown-Forsythe + Dunnett's T3)」；若為比例誤差亦可勾選「Log2 轉換統計」；若屬配對重複實驗則適用「配對 RM-ANOVA (GG)」。",
+            "目前組間變異數差異顯著（> 4 倍），違反傳統 One-way ANOVA 等變異假設。若屬多批次配對重複實驗，建議「配對 RM-ANOVA (GG) + Log2 轉換」；若為獨立樣本，請勾選「不假設等變異數 (Welch / Brown-Forsythe + Dunnett's T3)」或「Log2 轉換統計」。",
         };
       } else if (equalN && hasMultiBatch) {
         const isMatched = Boolean(
-          isAnovaMethod && ((isPaired && useGG) || (!isPaired && applyPerBatch))
+          isAnovaMethod && ((isPaired && useGG && pairedLogOk) || (!isPaired && applyPerBatch))
         );
         const activeLabel = isPaired
-          ? "配對 RM-ANOVA + GG 校正"
+          ? `配對 RM-ANOVA + GG 校正${useLog2 ? " + Log2" : ""}`
           : useWelchAnova
             ? "Welch / Brown-Forsythe + Dunnett's T3"
             : "獨立樣本 One-way ANOVA + 逐批次歸一化";
@@ -1010,14 +1241,14 @@
           matched: isMatched,
           title: isMatched
             ? `目前設定符合建議：${activeLabel}`
-            : "建議：配對 RM-ANOVA (GG) 或 獨立樣本 One-way ANOVA + 逐批次歸一化",
+            : "建議：配對 RM-ANOVA (GG) + Log2 轉換 或 獨立樣本 One-way ANOVA + 逐批次歸一化",
           detail:
-            "組間變異數尚稱同質（≤ 4 倍）。若各圖組為同批次配對重複（Rep 1–3），選「配對 RM-ANOVA + GG 校正」檢定力佳且符合 Prism 預設；若為獨立樣本，用「One-way ANOVA + Dunnett's（比對照組）或 Tukey-Kramer（兩兩互比）」搭配逐批次歸一化即可。",
+            "若各圖組為同批次配對重複（Rep 1–3），選「配對 RM-ANOVA + GG 校正」並勾選「Log2 轉換統計」可消除跨膜乘性誤差並維持高檢定力；若為獨立樣本，用「One-way ANOVA + Dunnett's（比對照組）或 Tukey-Kramer（兩兩互比）」搭配逐批次歸一化即可。",
         };
       } else {
-        const isMatched = Boolean(isAnovaMethod && (!isPaired || (equalN && useGG)));
+        const isMatched = Boolean(isAnovaMethod && (!isPaired || (equalN && useGG && pairedLogOk)));
         const activeLabel = isPaired
-          ? "配對 RM-ANOVA + GG 校正"
+          ? `配對 RM-ANOVA + GG 校正${useLog2 ? " + Log2" : ""}`
           : useWelchAnova
             ? "Welch / Brown-Forsythe + Dunnett's T3"
             : effectiveTestMethod === "anova_tukey"
@@ -1047,6 +1278,8 @@
       useGG: useGgPostHoc,
       useWelchAnova: useT3PostHoc,
       useLog2,
+      applyPerBatch,
+      pairedCollapsedTechReps,
     };
   }
 
@@ -1064,6 +1297,10 @@
       const norm = step / Math.pow(10, mag);
       const decimals = Math.min(6, Math.max(1, -mag + (Math.abs(norm - 2.5) < 1e-6 ? 1 : 0)));
       return val.toFixed(decimals);
+    }
+    const stepHasFraction = Math.abs(step - Math.round(step)) > 1e-6;
+    if (stepHasFraction) {
+      return val.toFixed(1);
     }
     return yMax <= 10 && step <= 2 ? val.toFixed(1) : String(Math.round(val));
   }
@@ -1114,26 +1351,10 @@
     const palette = ["#0f766e", "#2563eb", "#d97706", "#7c3aed", "#dc2626", "#059669", "#475569"];
     const barW = 54;
     const maxLabelW = summaries.reduce((m, s) => Math.max(m, estimateLabelWidth(s.group, 12)), 0);
-    const slotW = Math.min(220, Math.max(90, Math.ceil(maxLabelW) + 20));
+    const rotateXLabels = maxLabelW > 130;
+    const effectiveLabelW = rotateXLabels ? Math.min(130, maxLabelW * 0.78) : maxLabelW;
+    const slotW = Math.min(200, Math.max(90, Math.ceil(effectiveLabelW) + 20));
     const gap = Math.max(36, slotW - barW);
-    const padL = 76;
-    const padR = Math.max(32, Math.ceil(maxLabelW / 2) - Math.floor(barW / 2) + 12);
-    const padB = 64;
-
-    // 篩選顯著的兩兩比較括號（依跨距由短到長排序以利分層堆疊）
-    const sigPairs =
-      showSig && isTukey
-        ? pairwise
-            .filter((p) => p.sig && p.sig !== "ns" && p.sig !== "—")
-            .sort((a, b) => a.j - a.i - (b.j - b.i) || a.i - b.i)
-        : [];
-
-    const bracketBandH = sigPairs.length ? Math.min(sigPairs.length, 6) * 24 + 14 : 0;
-    const padT = 54 + bracketBandH;
-    const plotW = Math.max(300, summaries.length * (barW + gap) + gap);
-    const plotH = 260;
-    const totalW = padL + plotW + padR;
-    const totalH = padT + plotH + padB;
 
     let maxDataVal = 0;
     for (const s of summaries) {
@@ -1146,6 +1367,34 @@
     // 預留少量頂部緩衝給非 Tukey 星號
     const targetTop = isTukey ? maxDataVal * 1.12 : maxDataVal * 1.18;
     const { yMax, ticks } = computeCleanYAxis(targetTop);
+    const maxTickW = ticks.reduce((m, tk) => Math.max(m, estimateLabelWidth(tk.label, 11)), 0);
+    const firstLabelW = summaries.length ? estimateLabelWidth(summaries[0].group, 11.5) : 0;
+    const rotatedLeftOverhang = rotateXLabels
+      ? Math.max(0, Math.ceil(firstLabelW * Math.cos((28 * Math.PI) / 180) - (gap + barW / 2)) + 16)
+      : 0;
+    const padL = Math.max(76, Math.ceil(maxTickW) + 46, rotatedLeftOverhang + 24);
+    const padR = rotateXLabels
+      ? 32
+      : Math.max(32, Math.ceil(effectiveLabelW / 2) - Math.floor(barW / 2) + 16);
+
+    // 篩選顯著的兩兩比較括號（依跨距由短到長排序以利分層堆疊）
+    const sigPairs =
+      showSig && isTukey
+        ? pairwise
+            .filter((p) => p.sig && p.sig !== "ns" && p.sig !== "—")
+            .sort((a, b) => a.j - a.i - (b.j - b.i) || a.i - b.i)
+        : [];
+    const omittedSigPairs = Math.max(0, sigPairs.length - 6);
+    const extraFootH = (rotateXLabels ? Math.min(54, Math.ceil(maxLabelW * 0.45)) : 0) + (omittedSigPairs > 0 ? 18 : 0);
+    const padB = 64 + extraFootH;
+
+    const bracketBandH = sigPairs.length ? Math.min(sigPairs.length, 6) * 24 + 14 : 0;
+    const padT = 54 + bracketBandH;
+    const plotW = Math.max(300, summaries.length * (barW + gap) + gap);
+    const plotH = 260;
+    const totalW = padL + plotW + padR;
+    const totalH = padT + plotH + padB;
+
     const yToPx = (v) => padT + plotH - (v / yMax) * plotH;
     const cxOf = (idx) => padL + gap + idx * (barW + gap) + barW / 2;
 
@@ -1234,16 +1483,27 @@
         );
       }
 
-      // X 軸標籤
-      parts.push(
-        `<text x="${cx.toFixed(1)}" y="${padT + plotH + 22}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="12" font-weight="600" fill="#1e293b">${escapeXml(s.group)}</text>`
-      );
-      parts.push(
-        `<text x="${cx.toFixed(1)}" y="${padT + plotH + 38}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" fill="#64748b">n=${s.n}</text>`
-      );
+      // X 軸標籤（長名稱自動斜排避免相鄰組名重疊）
+      if (rotateXLabels) {
+        const lx = cx;
+        const ly = padT + plotH + 18;
+        parts.push(
+          `<text x="${lx.toFixed(1)}" y="${ly}" text-anchor="end" transform="rotate(-28 ${lx.toFixed(1)} ${ly})" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="600" fill="#1e293b">${escapeXml(s.group)}</text>`
+        );
+        parts.push(
+          `<text x="${cx.toFixed(1)}" y="${padT + plotH + 16 + Math.min(54, Math.ceil(maxLabelW * 0.45)) + 16}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" fill="#64748b">n=${s.n}</text>`
+        );
+      } else {
+        parts.push(
+          `<text x="${cx.toFixed(1)}" y="${padT + plotH + 22}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="12" font-weight="600" fill="#1e293b">${escapeXml(s.group)}</text>`
+        );
+        parts.push(
+          `<text x="${cx.toFixed(1)}" y="${padT + plotH + 38}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" fill="#64748b">n=${s.n}</text>`
+        );
+      }
     });
 
-    // Tukey 兩兩比較顯著性括號（最多繪製 6 層避免畫面過密，完整表在下方顯示）
+    // Tukey 兩兩比較顯著性括號（最多繪製 6 層避免畫面過密；超過時於圖底註明）
     if (showSig && isTukey && sigPairs.length) {
       const shownPairs = sigPairs.slice(0, 6);
       shownPairs.forEach((pair, tier) => {
@@ -1259,6 +1519,11 @@
           `<text x="${midX.toFixed(1)}" y="${(yLine - 3).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="#0f172a">${escapeXml(pair.sig)}</text>`
         );
       });
+      if (omittedSigPairs > 0) {
+        parts.push(
+          `<text x="${(padL + plotW / 2).toFixed(1)}" y="${totalH - 8}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="#64748b">註：圖上僅顯示前 6 組顯著配對（另有 ${omittedSigPairs} 組顯著比較請見下方兩兩比較表）</text>`
+        );
+      }
     }
 
     parts.push(`</svg>`);
