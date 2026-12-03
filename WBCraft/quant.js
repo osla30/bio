@@ -1019,9 +1019,10 @@
         ? Math.max(sharedMax, minSatMax)
         : Math.min(prof.maxLevel * 1.06, Math.max(localMax * 1.15, prof.maxLevel * 0.12, minSatMax));
 
+    const hasDetailTitle = !compact && Boolean(options.laneTitle);
     const padL = compact ? 8 : 56;
     const padR = compact ? 8 : 18;
-    const padT = compact ? 8 : 26;
+    const padT = compact ? 8 : hasDetailTitle ? 42 : 26;
     const padB = compact ? 14 : 30;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
@@ -1125,15 +1126,15 @@
         parts.push(`<text x="${((rx0 + rx1) / 2).toFixed(1)}" y="${padT + 12}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="#0f766e" font-weight="600">ROI y=${prof.y0}–${prof.y1}</text>`);
       }
       parts.push(`<text x="${padL + plotW / 2}" y="${H - 9}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#64748b">泳道垂直方向（上緣 → ROI → 下緣，共 ${n} px）</text>`);
-      // 圖例
+      // 標題列與圖例列分層排版，避免長泳道／分組名稱與圖例重疊
       const lx = padL + 6;
-      const ly = 14;
+      const ly = hasDetailTitle ? 30 : 14;
+      if (hasDetailTitle) {
+        parts.push(`<text x="${lx}" y="15" text-anchor="start" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">${escapeSvgText(options.laneTitle)}</text>`);
+      }
       parts.push(`<line x1="${lx}" y1="${ly}" x2="${lx + 14}" y2="${ly}" stroke="#0f172a" stroke-width="2"/><text x="${lx + 18}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#334155">泳道灰階剖面</text>`);
       parts.push(`<line x1="${lx + 104}" y1="${ly}" x2="${lx + 118}" y2="${ly}" stroke="#ea580c" stroke-width="1.8" stroke-dasharray="4 2"/><text x="${lx + 122}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#c2410c">扣除基線</text>`);
       parts.push(`<rect x="${lx + 186}" y="${ly - 5}" width="12" height="10" fill="rgba(13, 148, 136, 0.28)" stroke="#0d9488" stroke-width="0.8"/><text x="${lx + 202}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#0f766e">淨積分面積 (Adj. Vol.)</text>`);
-      if (options.laneTitle) {
-        parts.push(`<text x="${padL + plotW}" y="${ly + 3.5}" text-anchor="end" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="11" font-weight="700" fill="#0f172a">${escapeSvgText(options.laneTitle)}</text>`);
-      }
     } else {
       parts.push(`<text x="${padL + plotW / 2}" y="${H - 3}" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" fill="#64748b">ROI ${prof.roiLen}px</text>`);
     }

@@ -254,7 +254,16 @@
             </div>
 
             <div class="lane-meta-editor">
-              <div class="lane-meta-label">泳道樣本與分組標籤（修改後同步套用至排版與統計）：</div>
+              <div class="lane-meta-top">
+                <div class="lane-meta-label">泳道樣本與分組標籤（修改後同步套用至排版與統計）：</div>
+                <label class="ctrl-check lane-pair-toggle" title="勾選後將於各泳道展開「配對編號 (Pair ID)」欄位，供單張膜或跨膜配對統計使用">
+                  <input type="checkbox" id="enablePairIdCheck">
+                  <span>啟用泳道配對編號（Pair ID）</span>
+                </label>
+              </div>
+              <div class="lane-pair-hint">
+                💡 若同一張膜上的樣本有<strong>處理前／處理後、同隻動物或同批次配對關係</strong>且有配對統計需求，請勾選此項以展開「配對編號」欄位，並為互為一對的泳道填入相同編號（可自行輸入或點右側小箭頭從 <code>P1–P15</code> 快選）；一般獨立樣本無須勾選，欄位預設隱藏。
+              </div>
               <div id="laneMetaGrid" class="lane-meta-grid"></div>
             </div>
 
@@ -439,6 +448,10 @@
               <label class="ctrl-check">
                 <input type="checkbox" id="statsShowDotsCheck">
                 <span>疊加個別樣本散點</span>
+              </label>
+              <label class="ctrl-check ctrl-check-sub" id="statsShowPairLinesWrap" hidden title="於各實驗分組間以折線連接同一配對個體／批次的數據點（僅配對模式顯示）">
+                <input type="checkbox" id="statsShowPairLinesCheck">
+                <span>加畫配對連線</span>
               </label>
               <label class="ctrl-check">
                 <input type="checkbox" id="statsShowSigCheck" checked>
@@ -630,7 +643,26 @@
             <li><b>目標 / 內參比值</b>模式會自動排除內參本身；若想檢驗內參表現是否穩定，可改選<b>扣除背景原始灰階值</b>檢視標註 <code>[內參 / QC]</code> 的內參數據。</li>
           </ul>
 
-          <h4>2. 統計方法選擇</h4>
+          <h4>2. 獨立樣本模式（Unpaired）統計引擎邏輯</h4>
+          <ul class="help-list">
+            <li><b>樣本彙整方式</b>：將所勾選的單一或多個圖組內，所有屬於同一「實驗分組」的泳道視為獨立觀察值（不建立泳道間的一對一對應關係）。</li>
+            <li><b>兩組比較</b>：當實驗分組剛好為 2 組時，自動採用雙尾 <b>Welch's t-test</b>（不假設兩組等變異數，可直接處理不等樣本數與異質變異）。</li>
+            <li><b>3 組以上比較（等變異假設）</b>：預設執行 <b>One-way ANOVA</b>，搭配 <b>Dunnett's</b>（各組 vs 對照組）或 <b>Tukey-Kramer</b>（兩兩互比）精確數值積分校正 p 值。</li>
+            <li><b>3 組以上比較（不假設等變異數）</b>：當各組變異數比超過 4 倍或含零變異組（如完整 Knockout 訊號全為 0）時，可勾選<b>「不假設等變異數」</b>，同步計算 <b>Welch ANOVA</b> 與 <b>Brown-Forsythe ANOVA</b>（若遇零變異組則自動略過無法計算倒數權重的 Welch，改採穩健的 Brown-Forsythe），事後比較採用 <b>Dunnett's T3</b>（Studentized Maximum Modulus 精確積分，同 GraphPad Prism 標準）。</li>
+            <li><b>跨圖組逐批次歸一化與防呆</b>：多張膜合併時，將各膜除以該膜對照組均值以消除跨膜曝光誤差；傳統 One-way ANOVA 會自動扣除 <code>(有效批次數 − 1)</code> 個自由度以免虛增檢定力。若每張膜僅有 1 道對照組導致歸一化後對照組全為 <code>1.0 (SD = 0)</code>，系統會停用失真的獨立樣本 ANOVA，並提示改用「配對模式 + Log2」。</li>
+          </ul>
+
+          <h4>3. 配對 / 重複測量模式（Paired / RM-ANOVA）統計引擎邏輯</h4>
+          <ul class="help-list">
+            <li><b>單一圖組（單張膜）＋啟用「泳道配對編號 (Pair ID)」</b>：於「條帶分析與定量 → 泳道設定」勾選啟用配對編號，並為同一配對個體（如處理前後、同隻動物）填入相同編號（可手打或點右側小箭頭從 <code>P1–P15</code> 快選）。系統將嚴格依 <code>Pair ID</code> 配對，完全不受左右上樣順序影響；若有泳道漏填或某配對缺少任一分組會直接提示錯誤，絕不靜默錯位。</li>
+            <li><b>單一圖組（單張膜）＋未啟用配對編號</b>：預設維持依各實驗分組中泳道由左至右的順序（第 1 道配第 1 道、第 2 道配第 2 道…）配對，並於頁面上方顯示順序確認提醒。</li>
+            <li><b>多圖組（跨張膜）配對</b>：若各圖組皆未啟用配對編號，每一張膜（圖組）視為 1 個獨立配對批次；若有圖組啟用配對編號，則以「<b>圖組 + Pair ID</b>」作為獨立配對單位合併統計（例如兩張膜各有 2 對，合併為 <code>n = 4</code>）。</li>
+            <li><b>技術重複自動折疊</b>：若單一配對單位內同一實驗分組有多道技術重複泳道，系統會自動先計算該配對單位內的組均值再執行配對檢定，避免偽重複（pseudoreplication）。</li>
+            <li><b>檢定方法與尺度</b>：2 組自動採用雙尾 <b>Paired t-test</b>；3 組以上採用 <b>RM-ANOVA</b> 並預設啟用 <b>Geisser-Greenhouse (GG) 球狀性校正</b>（整體 F 檢定以 ε 校正自由度，事後比較採逐對配對差值獨立標準誤，同 GraphPad Prism 標準）。配對檢定本身已扣除個體／批次效應，因此不會先除各批次對照組；跨膜合併時強烈建議勾選 <b>Log2 轉換統計</b>（等同 Ratio Paired t-test / Log2 RM-ANOVA）以正確消除跨膜乘性曝光誤差。</li>
+            <li><b>配對連線顯示</b>：切換為配對模式時，左側「疊加個別樣本散點」下方會出現<b>「加畫配對連線」</b>勾選框，可自由開關跨組配對變化折線。</li>
+          </ul>
+
+          <h4>4. 統計方法對照表</h4>
           <table class="help-table">
             <thead>
               <tr>
@@ -653,16 +685,16 @@
               </tr>
               <tr>
                 <td><b>t-test (Welch / Paired)</b></td>
-                <td>兩組比較。註：當組數剛好為 2 組時，系統會自動防呆切換為 t-test。</td>
+                <td>兩組比較。註：當組數剛好為 2 組時，系統會自動防呆切換為 t-test；3 組以上則自動切回 ANOVA 以避免未校正多重比較膨脹假陽性率。</td>
               </tr>
             </tbody>
           </table>
 
-          <h4>3. 歸一化與進階統計選項</h4>
+          <h4>5. 歸一化與進階統計選項</h4>
           <ul class="help-list">
-            <li><b>跨圖組逐批次歸一化</b>：多張膜合併統計時建議勾選，以消除跨膜曝光與批次誤差（Unpaired 模式下會自動扣除批次自由度）。</li>
-            <li><b>Log2 轉換統計（圖表維持線性）</b>：若各組變異數差異過大，上方會跳出警示建議勾選此項，讓檢定符合同質變異假設，同時圖表維持直覺的線性 Fold Change。</li>
-            <li>支援切換 <b>Mean ± SD / Mean ± SEM</b>、疊加個別樣本散點、顯示顯著性星號（<code>*</code> 至 <code>****</code> / <code>ns</code>），並匯出 <b>SVG / PNG / 統計摘要 CSV</b>。</li>
+            <li><b>跨圖組逐批次歸一化</b>：多張膜合併統計時建議勾選，以消除跨膜曝光與批次誤差（Unpaired 模式下會自動扣除批次自由度；Paired 模式僅用於圖表顯示，檢定則使用原始或 Log2 尺度）。</li>
+            <li><b>Log2 轉換統計（圖表維持線性）</b>：若各組變異數差異過大或跨膜乘性強度落差明顯，建議勾選此項，讓檢定符合同質變異與對稱倍率假設，同時圖表維持直覺的線性 Fold Change。</li>
+            <li>支援切換 <b>Mean ± SD / Mean ± SEM</b>、疊加個別樣本散點、配對連線（配對模式）、顯示顯著性星號（<code>*</code> 至 <code>****</code> / <code>ns</code>），並匯出 <b>SVG / PNG / 統計摘要與原始樣本 CSV</b>。</li>
           </ul>
         </div>
 

@@ -266,6 +266,7 @@
       lanes.push({
         name: `S${i + 1}`,
         group: i < half ? "Control" : "Treat",
+        pairId: "",
       });
     }
     return lanes;
@@ -279,6 +280,7 @@
       boxCount: 1,
       boxLaneCounts: [6],
       lanes: createDefaultLanes(6),
+      enablePairId: false,
       refBlotId: "",
       refManualNone: false,
       controlGroup: "Control",
@@ -399,8 +401,12 @@
 
   async function undoLastRoiEdit() {
     await flushPendingRotateQuant();
-    while (roiUndoStack.length) {
-      const snap = roiUndoStack.pop();
+    const curGroupId = state?.activeGroupId;
+    if (!curGroupId) return false;
+    for (let i = roiUndoStack.length - 1; i >= 0; i--) {
+      const snap = roiUndoStack[i];
+      if (snap.groupId !== curGroupId) continue;
+      roiUndoStack.splice(i, 1);
       const grp = state?.groups?.find((g) => g.id === snap.groupId);
       const blot = grp?.blots?.find((b) => b.id === snap.blotId);
       if (!grp || !blot) continue;
@@ -422,13 +428,12 @@
       state.activeGroupId = grp.id;
       state.activeBlotId = blot.id;
       await recomputeBlotQuant(blot, grp);
-      // 完整刷新分析視圖（包含工具列控制項、泳道標籤、內參選擇器與極性警告），避免跨圖／跨圖組復原造成 DOM 殘留錯位
       await renderAnalysisView();
       scheduleSave();
       showToast(`已復原「${blot.name || "未命名蛋白"}」的上一步 ROI 框選`);
       return true;
     }
-    showToast("目前沒有可復原的 ROI 操作紀錄");
+    showToast("目前圖組沒有可復原的 ROI 操作紀錄");
     return false;
   }
 
@@ -883,6 +888,7 @@
 
   // ── View Switching ──
   async function switchView(viewName) {
+    closePairIdMenu();
     await flushPendingRotateQuant();
     activeView = viewName;
     document.querySelectorAll(".nav-item").forEach((btn) => {
@@ -1375,21 +1381,106 @@
     }
   }
 
+  const PAIR_ID_PRESETS = Array.from({ length: 15 }, (_, i) => `P${i + 1}`);
+  let activePairMenuIdx = null;
+  let activePairMenuBtn = null;
+
+  function ensurePairIdMenuEl() {
+    let menu = document.getElementById("pairIdDropdownMenu");
+    if (!menu) {
+      menu = document.createElement("div");
+      menu.id = "pairIdDropdownMenu";
+      menu.className = "pair-id-menu";
+      menu.setAttribute("role", "listbox");
+      menu.hidden = true;
+      document.body.appendChild(menu);
+      menu.addEventListener("click", (e) => {
+        const opt = e.target.closest("[data-pair-val]");
+        if (!opt || activePairMenuIdx == null) return;
+        const grp = getActiveGroup();
+        if (!grp || !grp.lanes[activePairMenuIdx]) {
+          closePairIdMenu();
+          return;
+        }
+        const val = opt.dataset.pairVal;
+        grp.lanes[activePairMenuIdx].pairId = val;
+        const input = document.querySelector(
+          `#laneMetaGrid input[data-lane-idx="${activePairMenuIdx}"][data-lane-field="pairId"]`
+        );
+        if (input) input.value = val;
+        closePairIdMenu();
+        renderQuantTable();
+        scheduleSave();
+      });
+    }
+    return menu;
+  }
+
+  function closePairIdMenu() {
+    const menu = document.getElementById("pairIdDropdownMenu");
+    if (menu) menu.hidden = true;
+    if (activePairMenuBtn) {
+      activePairMenuBtn.setAttribute("aria-expanded", "false");
+      activePairMenuBtn = null;
+    }
+    activePairMenuIdx = null;
+  }
+
+  function openPairIdMenu(idx, btnEl) {
+    const grp = getActiveGroup();
+    if (!grp || !grp.lanes[idx]) return;
+    if (activePairMenuIdx === idx && activePairMenuBtn === btnEl) {
+      closePairIdMenu();
+      return;
+    }
+    closePairIdMenu();
+    const menu = ensurePairIdMenuEl();
+    const currentVal = String(grp.lanes[idx].pairId || "").trim();
+    const optionsHtml = PAIR_ID_PRESETS.map(
+      (p) =>
+        `<button type="button" class="pair-id-option${currentVal === p ? " is-selected" : ""}" role="option" aria-selected="${currentVal === p ? "true" : "false"}" data-pair-val="${p}">${p}</button>`
+    ).join("");
+    menu.innerHTML =
+      optionsHtml +
+      `<button type="button" class="pair-id-option pair-id-option-clear" role="option" data-pair-val="">清除</button>`;
+
+    menu.hidden = false;
+    activePairMenuIdx = idx;
+    activePairMenuBtn = btnEl;
+    btnEl.setAttribute("aria-expanded", "true");
+
+    const combo = btnEl.closest(".pair-id-combo") || btnEl;
+    const rect = combo.getBoundingClientRect();
+    const menuW = Math.max(132, Math.round(rect.width));
+    menu.style.width = `${menuW}px`;
+    const menuH = menu.offsetHeight || 200;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top = spaceBelow >= menuH + 8 || spaceBelow >= rect.top ? rect.bottom + 4 : Math.max(8, rect.top - menuH - 4);
+    const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - menuW - 8));
+    menu.style.top = `${Math.round(top)}px`;
+    menu.style.left = `${Math.round(left)}px`;
+  }
+
   function renderLaneMetaEditor() {
+    closePairIdMenu();
     const grp = getActiveGroup();
     const grid = document.getElementById("laneMetaGrid");
     if (!grp) return;
     normalizeGroupBoxConfig(grp);
 
+    const pairToggleEl = document.getElementById("enablePairIdCheck");
+    if (pairToggleEl) pairToggleEl.checked = Boolean(grp.enablePairId);
+
     while (grp.lanes.length < grp.laneCount) {
       // 新泳道繼承最後一道的分組，避免憑空產生「Group」假分組
       const lastGroup = grp.lanes.length ? grp.lanes[grp.lanes.length - 1].group : "Control";
-      grp.lanes.push({ name: `S${grp.lanes.length + 1}`, group: lastGroup || "Control" });
+      grp.lanes.push({ name: `S${grp.lanes.length + 1}`, group: lastGroup || "Control", pairId: "" });
     }
     if (grp.lanes.length > grp.laneCount) {
       grp.lanes = grp.lanes.slice(0, grp.laneCount);
     }
 
+    const showPairInput = Boolean(grp.enablePairId);
     const activeBlot = getActiveBlot();
     grid.innerHTML = grp.lanes
       .map((lane, idx) => {
@@ -1399,6 +1490,13 @@
           const accent = getBoxAccent(boxIdx, grp.boxCount, activeBlot?.role || "target");
           boxBadge = `<span class="lane-box-badge" style="background:${accent.stroke}">框${getBoxLabel(boxIdx)}</span>`;
         }
+        const pairInputHtml = showPairInput
+          ? `
+        <div class="pair-id-combo">
+          <input type="text" value="${escapeHtml(lane.pairId || "")}" data-lane-idx="${idx}" data-lane-field="pairId" placeholder="配對編號 (如 P1)" autocomplete="off">
+          <button type="button" class="pair-id-arrow" data-pair-dropdown-idx="${idx}" title="點選展開 P1–P15 配對編號選單" aria-label="展開泳道 ${idx + 1} 配對編號選單" aria-haspopup="listbox" aria-expanded="false">▾</button>
+        </div>`
+          : "";
         return `
       <div class="lane-meta-cell">
         <div class="lane-meta-head">
@@ -1407,6 +1505,7 @@
         </div>
         <input type="text" value="${escapeHtml(lane.name)}" data-lane-idx="${idx}" data-lane-field="name" placeholder="樣本名稱">
         <input type="text" value="${escapeHtml(lane.group)}" data-lane-idx="${idx}" data-lane-field="group" placeholder="實驗分組">
+        ${pairInputHtml}
       </div>`;
       })
       .join("");
@@ -1507,6 +1606,7 @@
           laneIdx: r.laneIdx,
           laneName: (grp.lanes[r.laneIdx]?.name || `L${r.laneIdx + 1}`).trim(),
           group: (grp.lanes[r.laneIdx]?.group || "未分組").trim() || "未分組",
+          pairId: (grp.lanes[r.laneIdx]?.pairId || "").trim(),
           rawIntDen: r.raw,
           bgMean: r.bgMean,
           netIntDen: r.net,
@@ -1531,12 +1631,14 @@
       return;
     }
 
+    const showPairCol = Boolean(grp.enablePairId);
     head.innerHTML = `
       <tr>
         <th>蛋白名稱</th>
         <th>角色</th>
         <th>泳道</th>
         <th>實驗分組</th>
+        ${showPairCol ? "<th>配對編號</th>" : ""}
         <th class="num-cell">原始積分 (Raw Vol.)</th>
         <th class="num-cell">扣除背景體積 (Adj. Vol.)</th>
         <th>訊號狀態</th>
@@ -1577,6 +1679,7 @@
         <td><span class="tag-pill ${r.role === "reference" ? "tag-ref" : "tag-target"}">${r.role === "reference" ? "內參" : "目標"}</span></td>
         <td>${escapeHtml(r.laneName)}</td>
         <td>${escapeHtml(r.group)}</td>
+        ${showPairCol ? `<td>${r.pairId ? escapeHtml(r.pairId) : `<span style="color:#94a3b8;">—</span>`}</td>` : ""}
         <td class="num-cell">${r.rawIntDen != null ? r.rawIntDen.toLocaleString() : "—"}</td>
         <td class="num-cell">${r.netIntDen != null ? r.netIntDen.toLocaleString() : "—"}</td>
         <td>${satBadge}</td>
@@ -2627,6 +2730,10 @@
     const useLog2 = document.getElementById("statsLog2Check").checked;
     const errorType = document.getElementById("statsErrorBarSelect").value;
     const showDots = document.getElementById("statsShowDotsCheck").checked;
+    const pairLinesWrapEl = document.getElementById("statsShowPairLinesWrap");
+    const pairLinesCheckEl = document.getElementById("statsShowPairLinesCheck");
+    if (pairLinesWrapEl) pairLinesWrapEl.hidden = !isPaired;
+    const showPairLines = Boolean(isPaired && pairLinesCheckEl && pairLinesCheckEl.checked);
     const showSig = document.getElementById("statsShowSigCheck").checked;
 
     const subtitleEl = document.getElementById("statsMethodSubtitle");
@@ -2647,6 +2754,7 @@
     const records = [];
     const missingRefGroups = [];
     const missingTargetRoiGroups = [];
+    const missingPartialRoiNotes = [];
     const zeroRefGroups = [];
     const droppedRefLaneNotes = [];
     const duplicateProteinGroups = [];
@@ -2684,6 +2792,7 @@
         unconfirmedRoiNotes.push(`${g.name}（內參 ${(refBlotObj.name || "").trim() || "未命名蛋白"}）`);
       }
       let droppedLanes = 0;
+      let missingRoiLanes = 0;
       matched.forEach((m) => {
         const val = metric === "ratio" ? m.ratio : m.netIntDen;
         if (val != null && Number.isFinite(val)) {
@@ -2695,11 +2804,18 @@
             batchId: g.id,
             batchName: g.name,
             laneName: m.laneName,
+            pairId: g.enablePairId ? m.pairId : "",
+            pairEnabled: Boolean(g.enablePairId),
           });
+        } else if (m.netIntDen == null || !Number.isFinite(m.netIntDen)) {
+          missingRoiLanes += 1;
         } else if (metric === "ratio" && m.netIntDen != null && hasValidRefBlot) {
           droppedLanes += 1;
         }
       });
+      if (missingRoiLanes > 0) {
+        missingPartialRoiNotes.push(`${g.name}（缺 ${missingRoiLanes} 道 ROI）`);
+      }
       if (droppedLanes > 0) {
         droppedRefLaneNotes.push(`${g.name}（${droppedLanes} 道）`);
       }
@@ -2846,6 +2962,7 @@
       return;
     }
 
+    const laneOrderIncomplete = Boolean(droppedRefLaneNotes.length || missingPartialRoiNotes.length);
     const statsResult = window.BlotStats.summarizeGroups(
       records,
       controlGroup,
@@ -2857,6 +2974,7 @@
         useGG,
         useWelchAnova: activeWelchAnova,
         testMethod,
+        laneOrderIncomplete,
       }
     );
     const { summaries, anova, brownForsythe, pairwise, warnings, recommendation } = statsResult;
@@ -2898,6 +3016,11 @@
     if (droppedRefLaneNotes.length) {
       allWarnings.unshift(
         `部分泳道因內參淨灰階為 0（或內參缺 ROI）無法計算比值，已排除於統計外：${droppedRefLaneNotes.join("、")}。請返回檢查內參框選與條帶極性。`
+      );
+    }
+    if (missingPartialRoiNotes.length) {
+      allWarnings.unshift(
+        `以下圖組的目標蛋白「${targetProtein}」僅完成部分框選（多框模式尚有未拉出的測量框），缺框泳道已排除於統計外：${missingPartialRoiNotes.join("、")}。請返回「條帶分析與定量」完成全部測量框。`
       );
     }
     if (missingTargetRoiGroups.length) {
@@ -2962,6 +3085,8 @@
       yLabel: normalize ? "Relative Expression (Fold of Control)" : metric === "ratio" ? "Target / Reference Ratio" : "Net Integrated Density",
       errorType,
       showDots,
+      showPairLines,
+      canDrawPairLines: statsResult.canDrawPairLines,
       showSig,
       pairwise,
       testMethod,
@@ -3002,6 +3127,8 @@
         normalize,
         applyPerBatch: statsResult.applyPerBatch,
         pairedCollapsedTechReps: statsResult.pairedCollapsedTechReps,
+        pairMode: statsResult.pairMode,
+        hasAnyPairId: records.some((r) => Boolean(r.pairEnabled)),
         statScaleMode: statsResult.statScaleMode,
         displayScaleDiffersFromStat: statsResult.displayScaleDiffersFromStat,
         controlGroup,
@@ -3136,10 +3263,13 @@
       grp.laneCount = Math.max(1, Math.min(30, Math.round(Number(grp.laneCount) || 6)));
       normalizeGroupBoxConfig(grp);
       grp.layout = clampLayoutConfig({ ...base.layout, ...(g?.layout || {}) });
-      grp.lanes = Array.isArray(g?.lanes) ? g.lanes.map((l) => ({ name: l?.name ?? "", group: l?.group ?? "" })) : def.lanes;
+      grp.enablePairId = Boolean(g?.enablePairId);
+      grp.lanes = Array.isArray(g?.lanes)
+        ? g.lanes.map((l) => ({ name: l?.name ?? "", group: l?.group ?? "", pairId: l?.pairId ?? "" }))
+        : def.lanes;
       while (grp.lanes.length < grp.laneCount) {
         const lastG = grp.lanes.length ? grp.lanes[grp.lanes.length - 1].group : "Control";
-        grp.lanes.push({ name: `S${grp.lanes.length + 1}`, group: lastG || "Control" });
+        grp.lanes.push({ name: `S${grp.lanes.length + 1}`, group: lastG || "Control", pairId: "" });
       }
       if (grp.lanes.length > grp.laneCount) {
         grp.lanes = grp.lanes.slice(0, grp.laneCount);
@@ -3264,6 +3394,8 @@
   function unpackBackupPayload(parsed) {
     const assets = parsed.assets || {};
     const raw16Assets = parsed.raw16Assets || {};
+    // 快取已解碼的 raw16AssetId -> Uint16Array，確保跨圖組共用同一 16-bit 陣列參照以便 IndexedDB 去重儲存
+    const decodedRaw16Map = new Map();
     const groups = (parsed.groups || []).map((g) => ({
       ...g,
       blots: (g.blots || []).map((b) => {
@@ -3277,7 +3409,12 @@
           copy.dataUrl = sanitizeImageUrl(copy.dataUrl);
         }
         if (copy.raw16AssetId && raw16Assets[copy.raw16AssetId]) {
-          copy.raw16 = base64ToUint16(raw16Assets[copy.raw16AssetId]);
+          let sharedRaw16 = decodedRaw16Map.get(copy.raw16AssetId);
+          if (!sharedRaw16) {
+            sharedRaw16 = base64ToUint16(raw16Assets[copy.raw16AssetId]);
+            if (sharedRaw16) decodedRaw16Map.set(copy.raw16AssetId, sharedRaw16);
+          }
+          copy.raw16 = sharedRaw16;
           delete copy.raw16AssetId;
         } else if (copy.raw16 && !(copy.raw16 instanceof Uint16Array) && typeof copy.raw16 === "object") {
           copy.raw16 = Uint16Array.from(Object.values(copy.raw16));
@@ -3380,9 +3517,9 @@
         const newId = uid("blot");
         b.id = newId;
         idMap.set(oldId, newId);
-        // 若環境不支援 structuredClone，補還原 16-bit Uint16Array
-        if (grp.blots[idx]?.raw16 instanceof Uint16Array && !(b.raw16 instanceof Uint16Array)) {
-          b.raw16 = new Uint16Array(grp.blots[idx].raw16);
+        // blot.raw16 僅唯讀定量使用，直接共享原 Uint16Array 參照以節省記憶體並確保 350ms 內快速複製仍能 IndexedDB 去重
+        if (grp.blots[idx]?.raw16 instanceof Uint16Array) {
+          b.raw16 = grp.blots[idx].raw16;
         }
       });
       if (copy.refBlotId && idMap.has(copy.refBlotId)) {
@@ -3406,6 +3543,11 @@
       }
       const grp = getActiveGroup();
       if (!confirm(`確定要刪除「${grp.name}」及其所有圖片嗎？`)) return;
+      if (pendingRotateQuant?.grp?.id === grp.id) {
+        clearTimeout(rotateQuantTimer);
+        rotateQuantTimer = null;
+        pendingRotateQuant = null;
+      }
       const removedUrls = (grp.blots || []).map((b) => b.dataUrl).filter(Boolean);
       (grp.blots || []).forEach((b) => {
         imageCache.delete(b.id);
@@ -3603,6 +3745,11 @@
         const bid = delBtn.dataset.deleteBlot;
         const removedBlot = grp.blots.find((b) => b.id === bid);
         if (!confirm(`確定要刪除條帶「${removedBlot?.name || "未命名蛋白"}」及其定量與框選設定嗎？`)) return;
+        if (pendingRotateQuant?.blot?.id === bid) {
+          clearTimeout(rotateQuantTimer);
+          rotateQuantTimer = null;
+          pendingRotateQuant = null;
+        }
         grp.blots = grp.blots.filter((b) => b.id !== bid);
         imageCache.delete(bid);
         adjustedCache.delete(bid);
@@ -3701,6 +3848,7 @@
       if (!grp) return;
       normalizeGroupBoxConfig(grp);
       const prevCounts = grp.boxLaneCounts.slice();
+      const prevLaneCount = grp.laneCount;
       const rawN = parseInt(e.target.value, 10);
       const n = Number.isFinite(rawN) ? Math.max(1, Math.min(30, rawN)) : 6;
       grp.laneCount = n;
@@ -3709,12 +3857,15 @@
       e.target.value = n;
       grp.blots.forEach((b) => {
         ensureBlotRoisMatchLaneCount(b, grp);
+        let dividersChanged = n !== prevLaneCount;
         for (let i = 0; i < grp.boxCount; i++) {
           const box = b.stripBoxes[i];
           if (box && prevCounts[i] !== grp.boxLaneCounts[i]) {
             box.dividers = createEqualDividers(grp.boxLaneCounts[i]);
+            dividersChanged = true;
           }
         }
+        if (dividersChanged) b.roiConfirmed = false;
         syncRoisFromStripBoxes(b, grp);
       });
       await recomputeGroupQuant(grp);
@@ -3788,12 +3939,15 @@
       grp.boxLaneCounts = nextCounts;
       grp.blots.forEach((b) => {
         ensureBlotRoisMatchLaneCount(b, grp);
+        let boxChanged = false;
         for (let i = 0; i < grp.boxCount; i++) {
           const box = b.stripBoxes[i];
           if (box && prevCounts[i] !== nextCounts[i]) {
             box.dividers = createEqualDividers(nextCounts[i]);
+            boxChanged = true;
           }
         }
+        if (boxChanged) b.roiConfirmed = false;
         syncRoisFromStripBoxes(b, grp);
       });
       await recomputeGroupQuant(grp);
@@ -3841,9 +3995,20 @@
 
     // 會影響定量的參數（極性、位元深度、背景扣除、滾球半徑、旋轉/翻轉）
     async function onImageParamChange(targetBlot = null, targetGrp = null) {
-      const grp = targetGrp || getActiveGroup();
-      const blot = targetBlot || getActiveBlot();
+      const validTargetGrp =
+        targetGrp && typeof targetGrp === "object" && "id" in targetGrp && Array.isArray(targetGrp.blots)
+          ? targetGrp
+          : null;
+      const validTargetBlot =
+        targetBlot && typeof targetBlot === "object" && "id" in targetBlot && "dataUrl" in targetBlot
+          ? targetBlot
+          : null;
+      const grp = validTargetGrp || getActiveGroup();
+      const blot = validTargetBlot || getActiveBlot();
       if (!grp || !blot) return;
+      // 防禦性檢查：確保目標圖組與條帶仍存在於目前 state 中（避免刪除圖片/圖組後殘留延遲計時器重算並寫回快取）
+      const liveGrp = state?.groups?.find((g) => g.id === grp.id);
+      if (!liveGrp || !liveGrp.blots.some((b) => b.id === blot.id)) return;
       if (pendingRotateQuant?.blot?.id === blot.id) {
         clearTimeout(rotateQuantTimer);
         rotateQuantTimer = null;
@@ -3940,10 +4105,10 @@
     }
 
     ["brightnessRange", "contrastRange", "invertCheck"].forEach((id) =>
-      document.getElementById(id).addEventListener("input", onVisualParamChange)
+      document.getElementById(id).addEventListener("input", () => onVisualParamChange())
     );
-    ["bandPolaritySelect", "bitDepthModeSelect", "bgModeSelect"].forEach(
-      (id) => document.getElementById(id).addEventListener("input", onImageParamChange)
+    ["bandPolaritySelect", "bitDepthModeSelect", "bgModeSelect"].forEach((id) =>
+      document.getElementById(id).addEventListener("input", () => onImageParamChange())
     );
     const rollingRadiusEl = document.getElementById("rollingRadiusInput");
     rollingRadiusEl.addEventListener("input", () => {
@@ -4171,6 +4336,15 @@
       normalizeGroupBoxConfig(grp);
       ensureBlotRoisMatchLaneCount(blot, grp);
       if (!(blot.stripBoxes || []).some(Boolean)) return showToast("請先在目前圖片拉出測量框");
+      const otherCount = grp.blots.filter((b) => b.id !== blot.id).length;
+      if (
+        otherCount > 0 &&
+        !confirm(
+          `確定要將「${blot.name || "目前圖片"}」的測量框與分隔線套用並覆寫本圖組其餘 ${otherCount} 張圖片嗎？（此批次操作無法以 Ctrl+Z 復原）`
+        )
+      ) {
+        return;
+      }
       const boxesTemplate = JSON.stringify(blot.stripBoxes);
       blot.roiConfirmed = isBlotRoiComplete(blot, grp);
       blot.roiConfirmedRotate = Number(blot.adj?.rotate || 0);
@@ -4281,6 +4455,15 @@
     });
 
     // Lane Meta Editor
+    document.getElementById("enablePairIdCheck")?.addEventListener("change", (e) => {
+      const grp = getActiveGroup();
+      if (!grp) return;
+      grp.enablePairId = Boolean(e.target.checked);
+      renderLaneMetaEditor();
+      renderQuantTable();
+      scheduleSave();
+    });
+
     document.getElementById("laneMetaGrid").addEventListener("input", (e) => {
       const input = e.target.closest("[data-lane-idx]");
       const grp = getActiveGroup();
@@ -4288,6 +4471,15 @@
       const idx = Number(input.dataset.laneIdx);
       const field = input.dataset.laneField;
       if (grp.lanes[idx]) grp.lanes[idx][field] = input.value;
+      if (field === "pairId") {
+        if (laneMetaRafId) cancelAnimationFrame(laneMetaRafId);
+        laneMetaRafId = requestAnimationFrame(() => {
+          laneMetaRafId = 0;
+          renderQuantTable();
+        });
+        scheduleSave();
+        return;
+      }
       renderQuantSelectors();
       if (laneMetaRafId) cancelAnimationFrame(laneMetaRafId);
       laneMetaRafId = requestAnimationFrame(() => {
@@ -4298,6 +4490,35 @@
       });
       scheduleSave();
     });
+
+    document.getElementById("laneMetaGrid").addEventListener("click", (e) => {
+      const arrowBtn = e.target.closest("[data-pair-dropdown-idx]");
+      if (!arrowBtn) return;
+      e.stopPropagation();
+      const idx = Number(arrowBtn.dataset.pairDropdownIdx);
+      openPairIdMenu(idx, arrowBtn);
+    });
+
+    document.addEventListener("click", (e) => {
+      if (activePairMenuIdx == null) return;
+      if (e.target.closest("#pairIdDropdownMenu") || e.target.closest("[data-pair-dropdown-idx]")) return;
+      closePairIdMenu();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && activePairMenuIdx != null) closePairIdMenu();
+    });
+    window.addEventListener("resize", () => {
+      if (activePairMenuIdx != null) closePairIdMenu();
+    });
+    window.addEventListener(
+      "scroll",
+      (e) => {
+        if (activePairMenuIdx == null) return;
+        if (e.target && e.target.id === "pairIdDropdownMenu") return;
+        closePairIdMenu();
+      },
+      true
+    );
 
     document.getElementById("refBlotSelect").addEventListener("change", (e) => {
       const grp = getActiveGroup();
@@ -4320,12 +4541,14 @@
       await flushPendingRotateQuant();
       const grp = getActiveGroup();
       if (!grp || !grp.blots.length) return showToast("尚無可匯出的定量資料");
+      const includePairCol = Boolean(grp.enablePairId);
       const rows = computeGroupMetrics(grp).map((r) => [
         r.protein,
         r.native16Bit ? `${r.bitDepth}-bit 原圖` : "8-bit",
         r.role === "reference" ? "內參" : "目標蛋白",
         r.laneName,
         r.group,
+        ...(includePairCol ? [r.pairId || ""] : []),
         r.rawIntDen ?? "",
         r.netIntDen ?? "",
         r.netIntDen == null
@@ -4340,7 +4563,19 @@
       ]);
       downloadCsv(
         `${sanitizeFilename(grp.name, "WBCraft")}_灰階定量結果.csv`,
-        ["蛋白名稱", "位元深度", "角色", "泳道", "實驗分組", "原始積分(Raw Vol.)", "扣除背景體積(Adj. Vol.)", "訊號狀態", "目標/內參比值", "歸一化相對表達量"],
+        [
+          "蛋白名稱",
+          "位元深度",
+          "角色",
+          "泳道",
+          "實驗分組",
+          ...(includePairCol ? ["配對編號"] : []),
+          "原始積分(Raw Vol.)",
+          "扣除背景體積(Adj. Vol.)",
+          "訊號狀態",
+          "目標/內參比值",
+          "歸一化相對表達量",
+        ],
         rows
       );
       showToast("已匯出 CSV 定量表格");
@@ -4472,9 +4707,14 @@
       const grp = getActiveGroup();
       if (!lastLayoutSvg) return showToast("尚無可匯出的排版圖");
       try {
-        const pngBlob = await window.BlotLayout.svgToPngBlob(lastLayoutSvg.svg, lastLayoutSvg.width, lastLayoutSvg.height, 4);
-        triggerDownload(pngBlob, `${sanitizeFilename(grp.name, "WBCraft")}_WB排版_300DPI.png`);
-        showToast("已匯出高解析度 PNG");
+        const pngBlob = await window.BlotLayout.svgToPngBlob(lastLayoutSvg.svg, lastLayoutSvg.width, lastLayoutSvg.height, 4, 300);
+        const actualDpi = pngBlob.effectiveDpi || 300;
+        triggerDownload(pngBlob, `${sanitizeFilename(grp.name, "WBCraft")}_WB排版_${actualDpi}DPI.png`);
+        showToast(
+          actualDpi < 300
+            ? `版面尺寸超大，已自動調降至 ${actualDpi} DPI 以符合瀏覽器畫布上限並匯出 PNG`
+            : "已匯出高解析度 PNG (300 DPI)"
+        );
       } catch (err) {
         showToast(`匯出失敗：${err.message}`);
       }
@@ -4517,6 +4757,7 @@
       "statsControlSelect",
       "statsErrorBarSelect",
       "statsShowDotsCheck",
+      "statsShowPairLinesCheck",
       "statsShowSigCheck",
     ].forEach((id) => document.getElementById(id).addEventListener("change", updateStatsChartAndTable));
 
@@ -4533,8 +4774,13 @@
       const protein = sanitizeFilename(document.getElementById("statsProteinSelect").value, "WB");
       try {
         const blob = await window.BlotLayout.svgToPngBlob(lastStatsSvg.svg, lastStatsSvg.width, lastStatsSvg.height, 4, 300);
-        triggerDownload(blob, `${protein}_統計圖_300DPI.png`);
-        showToast("已匯出統計圖 PNG");
+        const actualDpi = blob.effectiveDpi || 300;
+        triggerDownload(blob, `${protein}_統計圖_${actualDpi}DPI.png`);
+        showToast(
+          actualDpi < 300
+            ? `統計圖尺寸超大，已自動調降至 ${actualDpi} DPI 並匯出 PNG`
+            : "已匯出統計圖 PNG (300 DPI)"
+        );
       } catch (err) {
         showToast(`統計圖 PNG 匯出失敗：${err.message}`);
       }
@@ -4570,6 +4816,17 @@
         rows.push(["統計設定摘要（供 Prism / R 複驗）"]);
         rows.push(["指標", meta.metric === "ratio" ? "目標 / 內參比值" : "扣除背景原始灰階值"]);
         rows.push(["實驗設計", meta.isPaired ? `配對 / 重複測量${meta.useGG ? " (Geisser-Greenhouse)" : ""}` : `獨立樣本${meta.useWelchAnova ? " (Welch / Brown-Forsythe + Dunnett T3)" : ""}`]);
+        if (meta.isPaired && meta.pairMode) {
+          const pairModeLabel =
+            meta.pairMode === "pair_id"
+              ? "單一圖組依泳道配對編號 (Pair ID)"
+              : meta.pairMode === "batch_and_pair_id"
+                ? "跨圖組依「圖組 + 配對編號 (Pair ID)」配對"
+                : meta.pairMode === "batch"
+                  ? "跨圖組依批次（每張膜為一配對單位）"
+                  : "單一圖組依泳道由左至右順序配對";
+          rows.push(["配對規則", pairModeLabel]);
+        }
         rows.push(["檢定方法", meta.testMethodLabel || meta.testMethod]);
         const statScaleLabel =
           meta.statScaleMode === "log2" || meta.useLog2
@@ -4581,7 +4838,7 @@
         rows.push(["圖表歸一化", meta.normalize ? (meta.applyPerBatch ? "跨圖組逐批次歸一化 (Control=1.0)" : "依總對照組均值歸一化 (Control=1.0)") : "未歸一化"]);
         rows.push(["對照組", meta.controlGroup || ""]);
         if (meta.pairedCollapsedTechReps) {
-          rows.push(["技術重複處理", "已先對各批次內同組技術重複取均值後再執行配對檢定"]);
+          rows.push(["技術重複處理", "已先對各配對單位內同組技術重複取均值後再執行配對檢定"]);
         }
       }
       const anovaBanner = document.getElementById("statsAnovaBanner");
@@ -4632,11 +4889,20 @@
         });
       }
       if (Array.isArray(lastStatsExportData.records) && lastStatsExportData.records.length) {
+        const includePairCol = Boolean(meta?.hasAnyPairId);
         rows.push([]);
         rows.push(["原始樣本明細（供 Prism / R 複驗）"]);
-        rows.push(["批次 / 圖組", "泳道", "實驗分組", "原始統計指標值"]);
+        rows.push(
+          includePairCol
+            ? ["批次 / 圖組", "泳道", "實驗分組", "配對編號", "原始統計指標值"]
+            : ["批次 / 圖組", "泳道", "實驗分組", "原始統計指標值"]
+        );
         lastStatsExportData.records.forEach((rec) => {
-          rows.push([rec.batchName || rec.batchId || "", rec.laneName || "", rec.group, rec.value]);
+          rows.push(
+            includePairCol
+              ? [rec.batchName || rec.batchId || "", rec.laneName || "", rec.group, rec.pairId || "", rec.value]
+              : [rec.batchName || rec.batchId || "", rec.laneName || "", rec.group, rec.value]
+          );
         });
       }
       downloadCsv(

@@ -664,6 +664,7 @@
         canvas.toBlob(async (blob) => {
           if (blob) {
             const withDpi = await injectPngDpi(blob, effectiveDpi);
+            withDpi.effectiveDpi = effectiveDpi;
             resolve(withDpi);
           } else {
             reject(new Error("PNG 產生失敗"));

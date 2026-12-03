@@ -612,7 +612,7 @@
       return regularizedBeta(df / (df + dAbs * dAbs), df / 2, 0.5);
     }
 
-    const nz = 96;
+    const nz = 160;
     const zMin = -7.5;
     const zMax = 7.5;
     const dz = (zMax - zMin) / nz;
@@ -714,6 +714,7 @@
     const useGG = options.useGG !== false;
     const useWelchAnova = Boolean(options.useWelchAnova) && !isPaired;
     const testMethod = options.testMethod || "anova_dunnett";
+    const laneOrderIncomplete = Boolean(options.laneOrderIncomplete);
 
     // 1. 決定線性顯示值（Fold Change 或原始值）與統計檢定值（可含 Log2 轉換）
     const batchIds = [...new Set(records.map((r) => r.batchId || "single"))];
@@ -743,6 +744,13 @@
     const groupLinearMap = new Map();
     const groupStatMap = new Map();
     const batchGroupRecords = new Map(); // bid -> Map(group -> Array<{ linearVal, rawVal, statVal }>)
+    const hasExplicitPair = records.some((r) => Boolean(r.pairEnabled));
+    const useKeyedPairing = hasMultiBatch || hasExplicitPair;
+    const pairGroupRecords = new Map(); // pairKey -> Map(group -> Array<{ linearVal, rawVal, statVal }>)
+    const pairLabelMap = new Map(); // pairKey -> readable label
+    const pairBatchIdMap = new Map(); // pairKey -> bid
+    const pairKeyList = [];
+    const missingPairIdNotes = [];
     const warnings = [];
     let invalidLog2 = false;
     let log2Pseudocount = 1e-6;
@@ -754,6 +762,10 @@
     const preparedRecs = records.map((rec) => {
       const g = rec.group || "未分組";
       const bid = rec.batchId || "single";
+      const batchName = rec.batchName || bid;
+      const laneName = rec.laneName || "";
+      const pairEnabled = Boolean(rec.pairEnabled);
+      const rawPairId = pairEnabled ? String(rec.pairId || "").trim() : "";
       let div = 1;
       if (normalize) {
         if (applyPerBatch) {
@@ -771,7 +783,7 @@
       // Paired 模式（Paired t / RM-ANOVA）本身會扣除配對個體/批次效應，不可先除批次 Control 否則 Control 變異歸零；
       // Unpaired 多批次逐組校正則使用批次校正後的值以消除跨膜誤差。
       const baseStatVal = !isPaired && applyPerBatch ? linearVal : rec.value;
-      return { g, bid, rawVal: rec.value, linearVal, baseStatVal };
+      return { g, bid, batchName, laneName, pairEnabled, rawPairId, rawVal: rec.value, linearVal, baseStatVal };
     });
 
     if (useLog2) {
@@ -785,7 +797,7 @@
     }
 
     for (const pr of preparedRecs) {
-      const { g, bid, rawVal, linearVal, baseStatVal } = pr;
+      const { g, bid, batchName, laneName, pairEnabled, rawPairId, rawVal, linearVal, baseStatVal } = pr;
       if (!groupLinearMap.has(g)) {
         groupLinearMap.set(g, []);
         groupStatMap.set(g, []);
@@ -795,7 +807,7 @@
       if (useLog2) {
         if (baseStatVal > 0) statVal = Math.log2(baseStatVal);
         else {
-          if (!(isPaired && hasMultiBatch)) invalidLog2 = true;
+          if (!(isPaired && useKeyedPairing)) invalidLog2 = true;
           statVal = Math.log2(log2Pseudocount);
         }
       }
@@ -806,6 +818,25 @@
       const bgMap = batchGroupRecords.get(bid);
       if (!bgMap.has(g)) bgMap.set(g, []);
       bgMap.get(g).push({ linearVal, rawVal, statVal });
+
+      if (isPaired && useKeyedPairing) {
+        if (pairEnabled && !rawPairId) {
+          const prefix = hasMultiBatch ? `${batchName} 的 ` : "";
+          missingPairIdNotes.push(`${prefix}${laneName || "泳道"}（${g}）`);
+        } else {
+          const pairKey = pairEnabled ? (hasMultiBatch ? `${bid}::${rawPairId}` : rawPairId) : bid;
+          const pairLabel = pairEnabled ? (hasMultiBatch ? `${batchName} · ${rawPairId}` : rawPairId) : batchName;
+          if (!pairGroupRecords.has(pairKey)) {
+            pairGroupRecords.set(pairKey, new Map());
+            pairLabelMap.set(pairKey, pairLabel);
+            pairBatchIdMap.set(pairKey, bid);
+            pairKeyList.push(pairKey);
+          }
+          const pgMap = pairGroupRecords.get(pairKey);
+          if (!pgMap.has(g)) pgMap.set(g, []);
+          pgMap.get(g).push({ linearVal, rawVal, statVal });
+        }
+      }
     }
 
     if (missingBatchCtrl) {
@@ -818,102 +849,144 @@
     const groupNames = [...groupLinearMap.keys()];
     let pairedError = null;
     let pairedCollapsedTechReps = false;
+    let pairMode = null;
+    let pairLabels = null;
     let statGroups = groupNames.map((g) => ({ group: g, values: groupStatMap.get(g) }));
 
-    // 配對模式嚴格依 batchId 配對，防止跨批次錯配與單膜技術重複偽重複
-    if (isPaired && hasMultiBatch && groupNames.length >= 2) {
-      const missingBatchGroups = [];
-      const countSet = new Set();
-      let hasTechReplicates = false;
-
-      for (const bid of batchIds) {
-        const bgMap = batchGroupRecords.get(bid) || new Map();
-        for (const g of groupNames) {
-          const list = bgMap.get(g) || [];
-          if (list.length === 0) {
-            missingBatchGroups.push(`批次 ${bid} 缺少「${g}」`);
-          } else {
-            countSet.add(list.length);
-            if (list.length > 1) hasTechReplicates = true;
-          }
-        }
-      }
-
-      if (missingBatchGroups.length) {
-        pairedError = `配對模式要求每個圖組（批次）皆包含所有實驗分組，目前資料不完整（${missingBatchGroups.slice(0, 3).join("、")}${missingBatchGroups.length > 3 ? " 等" : ""}），無法進行跨批次配對檢定。`;
+    // 配對模式嚴格依配對鍵（單膜 Pair ID、多膜 batchId 或圖組+Pair ID）配對，防止錯配與單配對內技術重複偽重複
+    if (isPaired && useKeyedPairing && groupNames.length >= 2) {
+      pairMode = hasExplicitPair ? (hasMultiBatch ? "batch_and_pair_id" : "pair_id") : "batch";
+      if (missingPairIdNotes.length) {
+        pairedError = `已啟用泳道配對編號（Pair ID），但以下泳道尚未填寫配對編號（${missingPairIdNotes.slice(0, 4).join("、")}${missingPairIdNotes.length > 4 ? ` 等共 ${missingPairIdNotes.length} 道` : ""}），無法進行配對檢定；請至「條帶分析與定量 → 泳道設定」補填編號（如 P1、P2）或取消勾選配對編號。`;
       } else {
-        // 嚴格依 batchIds 順序建構各組配對值；若單一批次內同組有多個技術重複（含各批複孔數不等），先取批次內組均值再配對以避免偽重複
-        const pairedStatMap = new Map();
-        const pairedLinMap = new Map();
-        const batchMeansGrid = [];
-        let minPosBatchMean = Infinity;
-        for (const bid of batchIds) {
-          const bgMap = batchGroupRecords.get(bid);
-          const row = new Map();
+        const missingPairGroups = [];
+        const countSet = new Set();
+        let hasTechReplicates = false;
+        const unitName = hasExplicitPair ? (hasMultiBatch ? "配對單位" : "配對編號") : "圖組（批次）";
+
+        for (const pKey of pairKeyList) {
+          const pgMap = pairGroupRecords.get(pKey) || new Map();
+          const pLabel = pairLabelMap.get(pKey) || pKey;
           for (const g of groupNames) {
-            const items = bgMap.get(g);
-            const rawMean = meanOf(items.map((it) => it.rawVal));
-            const linMean = meanOf(items.map((it) => it.linearVal));
-            row.set(g, { rawMean, linMean });
-            if (Number.isFinite(rawMean) && rawMean > 0 && rawMean < minPosBatchMean) {
-              minPosBatchMean = rawMean;
+            const list = pgMap.get(g) || [];
+            if (list.length === 0) {
+              missingPairGroups.push(`${unitName} ${pLabel} 缺少「${g}」`);
+            } else {
+              countSet.add(list.length);
+              if (list.length > 1) hasTechReplicates = true;
             }
           }
-          batchMeansGrid.push(row);
         }
-        const pairedLog2Pseudo =
-          Number.isFinite(minPosBatchMean) && minPosBatchMean > 0 ? minPosBatchMean * 0.5 : 1e-6;
-        if (useLog2) log2Pseudocount = pairedLog2Pseudo;
 
-        const collapsedCtrlVals = batchMeansGrid
-          .map((row) => row.get(controlGroupName)?.rawMean)
-          .filter((v) => Number.isFinite(v));
-        const rawCollapsedCtrlMean = collapsedCtrlVals.length ? meanOf(collapsedCtrlVals) : 0;
-        const collapsedCtrlMean = rawCollapsedCtrlMean > 0 ? rawCollapsedCtrlMean : 0;
-
-        groupNames.forEach((g) => {
-          pairedStatMap.set(g, []);
-          pairedLinMap.set(g, []);
-        });
-        for (const row of batchMeansGrid) {
-          for (const g of groupNames) {
-            const { rawMean, linMean } = row.get(g);
-            let sVal = rawMean;
-            if (useLog2) {
-              if (rawMean > 0) sVal = Math.log2(rawMean);
-              else {
-                invalidLog2 = true;
-                sVal = Math.log2(pairedLog2Pseudo);
+        if (missingPairGroups.length) {
+          pairedError = `配對模式要求每個${unitName}皆包含所有實驗分組，目前資料不完整（${missingPairGroups.slice(0, 3).join("、")}${missingPairGroups.length > 3 ? " 等" : ""}），無法進行配對檢定。`;
+        } else {
+          // 嚴格依 pairKeyList 順序建構各組配對值（同時重排顯示值以確保散點與配對連線完全對齊）；
+          // 若單一配對單位內同組有多個技術重複，先取該單位內組均值再配對以避免偽重複
+          const pairedStatMap = new Map();
+          const pairedLinMap = new Map();
+          const pairMeansGrid = [];
+          let minPosPairMean = Infinity;
+          for (const pKey of pairKeyList) {
+            const pgMap = pairGroupRecords.get(pKey);
+            const row = new Map();
+            for (const g of groupNames) {
+              const items = pgMap.get(g);
+              const rawMean = meanOf(items.map((it) => it.rawVal));
+              const linMean = meanOf(items.map((it) => it.linearVal));
+              row.set(g, { rawMean, linMean });
+              if (Number.isFinite(rawMean) && rawMean > 0 && rawMean < minPosPairMean) {
+                minPosPairMean = rawMean;
               }
             }
-            // 配對模式合併批次內技術重複且採全域歸一化時，應以折疊後的批次對照均值歸一化，確保對照組均值嚴格為 1.0
-            const displayLinVal =
-              hasTechReplicates && normalize && !applyPerBatch
-                ? collapsedCtrlMean > 0
-                  ? rawMean / collapsedCtrlMean
-                  : rawMean
-                : linMean;
-            pairedStatMap.get(g).push(sVal);
-            pairedLinMap.get(g).push(displayLinVal);
+            pairMeansGrid.push(row);
           }
-        }
-        statGroups = groupNames.map((g) => ({ group: g, values: pairedStatMap.get(g) }));
-        if (hasTechReplicates) {
-          pairedCollapsedTechReps = true;
+          const pairedLog2Pseudo =
+            Number.isFinite(minPosPairMean) && minPosPairMean > 0 ? minPosPairMean * 0.5 : 1e-6;
+          if (useLog2) log2Pseudocount = pairedLog2Pseudo;
+
+          const collapsedCtrlVals = pairMeansGrid
+            .map((row) => row.get(controlGroupName)?.rawMean)
+            .filter((v) => Number.isFinite(v));
+          const rawCollapsedCtrlMean = collapsedCtrlVals.length ? meanOf(collapsedCtrlVals) : 0;
+          const collapsedCtrlMean = rawCollapsedCtrlMean > 0 ? rawCollapsedCtrlMean : 0;
+
+          // 逐批次歸一化遇不平衡技術重複時，先以各批次折疊後的對照組均值歸一化，確保圖表對照組均值嚴格為 1.000
+          const collapsedBatchCtrlMean = new Map();
+          if (hasTechReplicates && normalize && applyPerBatch) {
+            const byBid = new Map();
+            pairKeyList.forEach((pKey, idx) => {
+              const bid = pairBatchIdMap.get(pKey) || "single";
+              const ctrlVal = pairMeansGrid[idx]?.get(controlGroupName)?.rawMean;
+              if (Number.isFinite(ctrlVal)) {
+                if (!byBid.has(bid)) byBid.set(bid, []);
+                byBid.get(bid).push(ctrlVal);
+              }
+            });
+            for (const [bid, vals] of byBid.entries()) {
+              const m = vals.length ? meanOf(vals) : 0;
+              collapsedBatchCtrlMean.set(bid, m > 0 ? m : 0);
+            }
+          }
+
+          groupNames.forEach((g) => {
+            pairedStatMap.set(g, []);
+            pairedLinMap.set(g, []);
+          });
+          pairMeansGrid.forEach((row, rowIdx) => {
+            const pKey = pairKeyList[rowIdx];
+            const rowBid = pairBatchIdMap.get(pKey) || "single";
+            const rowBatchCtrl = collapsedBatchCtrlMean.get(rowBid) || 0;
+            for (const g of groupNames) {
+              const { rawMean, linMean } = row.get(g);
+              let sVal = rawMean;
+              if (useLog2) {
+                if (rawMean > 0) sVal = Math.log2(rawMean);
+                else {
+                  invalidLog2 = true;
+                  sVal = Math.log2(pairedLog2Pseudo);
+                }
+              }
+              // 配對模式合併單位內技術重複時，無論全域或逐批次歸一化皆以折疊後對照均值歸一化，確保對照組顯示均值嚴格為 1.0
+              let displayLinVal = linMean;
+              if (hasTechReplicates && normalize) {
+                if (applyPerBatch) {
+                  const div = rowBatchCtrl > 0 ? rowBatchCtrl : collapsedCtrlMean > 0 ? collapsedCtrlMean : 1;
+                  displayLinVal = rawMean / div;
+                } else {
+                  displayLinVal = collapsedCtrlMean > 0 ? rawMean / collapsedCtrlMean : rawMean;
+                }
+              }
+              pairedStatMap.get(g).push(sVal);
+              pairedLinMap.get(g).push(displayLinVal);
+            }
+          });
+          statGroups = groupNames.map((g) => ({ group: g, values: pairedStatMap.get(g) }));
           groupNames.forEach((g) => groupLinearMap.set(g, pairedLinMap.get(g)));
-          const unevenNote = countSet.size > 1 ? "（各批次/分組技術重複泳道數不盡相同，已分別取各批次組均值後配對）" : "";
-          warnings.push(
-            `配對模式下偵測到單一批次內同組含多個技術重複泳道，已自動先計算各批次內組均值再進行配對檢定（配對樣本數 n = ${batchIds.length} 個獨立批次）${unevenNote}，以避免偽重複。`
-          );
+          pairLabels = pairKeyList.map((k) => pairLabelMap.get(k) || k);
+          if (hasTechReplicates) {
+            pairedCollapsedTechReps = true;
+            const unevenNote = countSet.size > 1 ? `（各${unitName}／分組技術重複泳道數不盡相同，已分別取各${unitName}組均值後配對）` : "";
+            warnings.push(
+              `配對模式下偵測到單一${unitName}內同組含多個技術重複泳道，已自動先計算各${unitName}內組均值再進行配對檢定（配對樣本數 n = ${pairKeyList.length}）${unevenNote}，以避免偽重複。`
+            );
+          }
         }
       }
       if (pairedError) {
         warnings.push(pairedError);
       }
-    } else if (isPaired && !hasMultiBatch && groupNames.length >= 2) {
-      warnings.push(
-        "單一圖組（單張膜）的配對模式係依各實驗分組中泳道由左至右的順序兩兩配對，請確認各組內樣本順序完全對應。"
-      );
+    } else if (isPaired && !useKeyedPairing && groupNames.length >= 2) {
+      pairMode = "lane_order";
+      if (laneOrderIncomplete) {
+        pairedError =
+          "單一圖組（單張膜）未啟用泳道「配對編號 (Pair ID)」，且偵測到部分泳道因缺測量框（ROI）或內參為 0 被排除；為避免剩餘泳道依左右順序靜默錯配，已中止配對檢定。請先補齊缺漏框選／內參，或至「條帶分析與定量 → 泳道設定」勾選啟用配對編號。";
+        warnings.push(pairedError);
+      } else {
+        warnings.push(
+          "單一圖組（單張膜）目前未啟用泳道「配對編號 (Pair ID)」，配對模式係依各實驗分組中泳道由左至右的順序兩兩配對；請確認各組內樣本順序完全對應，或至「條帶分析與定量 → 泳道設定」勾選啟用配對編號以嚴格指定配對關係。"
+        );
+      }
     }
 
     if (invalidLog2) {
@@ -1225,7 +1298,19 @@
     const maxN = ns.length ? Math.max(...ns) : 0;
     const equalN = minN === maxN;
     const kCount = groupNames.length;
-    const dataMeta = `共 ${kCount} 組、樣本數 n=${equalN ? minN : `${minN}–${maxN}`}${hasMultiBatch ? `、跨 ${batchIds.length} 個圖組` : "、單一圖組"}${
+    const pairMetaTxt =
+      isPaired && !pairedError
+        ? pairMode === "pair_id"
+          ? "、單一圖組（依配對編號）"
+          : pairMode === "batch_and_pair_id"
+            ? `、跨 ${batchIds.length} 個圖組（依圖組 + 配對編號）`
+            : hasMultiBatch
+              ? `、跨 ${batchIds.length} 個圖組`
+              : "、單一圖組（依泳道順序）"
+        : hasMultiBatch
+          ? `、跨 ${batchIds.length} 個圖組`
+          : "、單一圖組";
+    const dataMeta = `共 ${kCount} 組、樣本數 n=${equalN ? minN : `${minN}–${maxN}`}${pairMetaTxt}${
       kCount >= 2 && minN >= 2
         ? hasZeroVarGroup
           ? "、含變異數為 0 組別"
@@ -1317,13 +1402,11 @@
         };
       } else if (hasZeroVarGroup) {
         const isMatched = Boolean(
-          isAnovaMethod && ((!isPaired && (useWelchAnova || useLog2)) || (isPaired && equalN && useGG && pairedLogOk))
+          isAnovaMethod && ((!isPaired && useWelchAnova) || (isPaired && equalN && useGG && pairedLogOk))
         );
         const activeLabel = isPaired
           ? `配對 RM-ANOVA + GG 校正${useLog2 ? " + Log2" : ""}`
-          : useWelchAnova
-            ? "Brown-Forsythe ANOVA + Dunnett's T3"
-            : "One-way ANOVA + Log2 轉換";
+          : "Brown-Forsythe ANOVA + Dunnett's T3";
         recommendation = {
           meta: dataMeta,
           matched: isMatched,
@@ -1331,7 +1414,7 @@
             ? `目前設定符合建議：${activeLabel}`
             : "建議：不假設等變異數（Brown-Forsythe ANOVA + Dunnett's T3）或配對 RM-ANOVA (GG)",
           detail:
-            "偵測到部分組別變異數為 0（例如完整 Knockout / 無訊號條帶全為 0）。獨立樣本下可勾選「不假設等變異數」以 Brown-Forsythe ANOVA + Dunnett's T3 穩健處理零變異組，或依實驗設計選擇 One-way ANOVA / 配對 RM-ANOVA。",
+            "偵測到部分組別變異數為 0（例如完整 Knockout / 無訊號條帶全為 0）。Log2 轉換會將全 0 組映射為同一常數而無法消除零變異特性；獨立樣本下建議勾選「不假設等變異數」以 Brown-Forsythe ANOVA + Dunnett's T3 穩健處理，或依實驗設計選擇配對 RM-ANOVA (GG)。",
         };
       } else if (varRatio > 4) {
         const isMatched = Boolean(
@@ -1401,6 +1484,14 @@
       useLog2 || (normalize && (isPaired || !applyPerBatch))
     );
 
+    const canDrawPairLines = Boolean(
+      isPaired &&
+        !pairedError &&
+        kCount >= 2 &&
+        equalN &&
+        minN >= 1
+    );
+
     return {
       summaries,
       anova,
@@ -1415,6 +1506,10 @@
       useLog2,
       applyPerBatch,
       pairedCollapsedTechReps,
+      pairMode,
+      pairLabels,
+      canDrawPairLines,
+      pairedError,
       statScaleMode,
       displayScaleDiffersFromStat,
     };
@@ -1484,9 +1579,17 @@
     const yLabel = options.yLabel || "Relative Expression";
     const errorType = options.errorType || "sd";
     const showDots = Boolean(options.showDots);
+    const showPairLines = Boolean(options.showPairLines);
+    const canDrawPairLines = Boolean(options.canDrawPairLines);
     const showSig = options.showSig !== false;
     const pairwise = Array.isArray(options.pairwise) ? options.pairwise : [];
     const isTukey = options.testMethod === "anova_tukey";
+    const pairCount =
+      summaries.length >= 2 &&
+      summaries.every((s) => Array.isArray(s.values) && s.values.length === summaries[0].values.length)
+        ? summaries[0].values.length
+        : 0;
+    const activePairLines = Boolean(showPairLines && canDrawPairLines && pairCount >= 1);
 
     const palette = ["#0f766e", "#2563eb", "#d97706", "#7c3aed", "#dc2626", "#059669", "#475569"];
     const barW = 54;
@@ -1499,7 +1602,7 @@
     let maxDataVal = 0;
     for (const s of summaries) {
       const err = errorType === "sem" ? s.sem : s.sd;
-      const topDot = showDots && s.values.length ? Math.max(...s.values) : 0;
+      const topDot = (showDots || activePairLines) && s.values.length ? Math.max(...s.values) : 0;
       maxDataVal = Math.max(maxDataVal, s.mean + err, topDot);
     }
     if (maxDataVal <= 0) maxDataVal = 1;
@@ -1534,7 +1637,8 @@
     const bracketBandH = sigPairs.length ? Math.min(sigPairs.length, 6) * 24 + 14 : 0;
     const padT = 54 + bracketBandH;
     const contentW = summaries.length * (barW + gap) + gap;
-    const plotW = Math.max(300, contentW);
+    const minTitlePlotW = Math.ceil(estimateLabelWidth(title, 15)) + 48 - padL - padR;
+    const plotW = Math.max(300, contentW, minTitlePlotW);
     const xStartOffset = (plotW - contentW) / 2;
     const plotH = 260;
     const totalW = padL + plotW + padR;
@@ -1581,7 +1685,8 @@
       `<text x="18" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" transform="rotate(-90 18 ${(padT + plotH / 2).toFixed(1)})" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(yLabel)}</text>`
     );
 
-    // 長條、誤差線、散點
+    // 先繪製所有組別的長條與誤差線，同時記錄散點座標，讓配對連線與散點統一疊加在長條最上層
+    const pointGrid = [];
     summaries.forEach((s, idx) => {
       const cx = cxOf(idx);
       const x = cx - barW / 2;
@@ -1596,32 +1701,31 @@
 
       if (err > 0) {
         const yErrTop = yToPx(s.mean + err);
-        const yErrBot = yToPx(Math.max(0, s.mean - err));
+        const clippedBottom = s.mean - err < 0;
+        const yErrBot = yToPx(clippedBottom ? 0 : s.mean - err);
         parts.push(
           `<line x1="${cx.toFixed(1)}" y1="${yErrTop.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yErrBot.toFixed(1)}" stroke="#0f172a" stroke-width="1.5"/>`
         );
         parts.push(
           `<line x1="${(cx - 8).toFixed(1)}" y1="${yErrTop.toFixed(1)}" x2="${(cx + 8).toFixed(1)}" y2="${yErrTop.toFixed(1)}" stroke="#0f172a" stroke-width="1.5"/>`
         );
-        parts.push(
-          `<line x1="${(cx - 8).toFixed(1)}" y1="${yErrBot.toFixed(1)}" x2="${(cx + 8).toFixed(1)}" y2="${yErrBot.toFixed(1)}" stroke="#0f172a" stroke-width="1.5"/>`
-        );
+        if (!clippedBottom) {
+          parts.push(
+            `<line x1="${(cx - 8).toFixed(1)}" y1="${yErrBot.toFixed(1)}" x2="${(cx + 8).toFixed(1)}" y2="${yErrBot.toFixed(1)}" stroke="#0f172a" stroke-width="1.5"/>`
+          );
+        }
       }
 
-      if (showDots && s.values.length) {
-        const spread = Math.min(26, barW * 0.52);
-        s.values.forEach((val, j) => {
-          const offset = s.values.length > 1 ? (j / (s.values.length - 1) - 0.5) * spread : 0;
-          const dy = yToPx(val);
-          parts.push(
-            `<circle cx="${(cx + offset).toFixed(1)}" cy="${dy.toFixed(1)}" r="3.4" fill="#ffffff" stroke="#0f172a" stroke-width="1.4"/>`
-          );
-        });
-      }
+      const spread = activePairLines ? Math.min(14, barW * 0.26) : Math.min(26, barW * 0.52);
+      const pts = (s.values || []).map((val, j) => {
+        const offset = s.values.length > 1 ? (j / (s.values.length - 1) - 0.5) * spread : 0;
+        return { x: cx + offset, y: yToPx(val) };
+      });
+      pointGrid.push(pts);
 
       // 非 Tukey 模式（Dunnett / Welch / Paired t）：於柱上方標示 vs 對照組顯著性
       if (showSig && !isTukey && !s.isCtrl && s.sig && s.sig !== "—") {
-        const topVal = Math.max(s.mean + err, showDots && s.values.length ? Math.max(...s.values) : 0);
+        const topVal = Math.max(s.mean + err, (showDots || activePairLines) && s.values.length ? Math.max(...s.values) : 0);
         const ySig = yToPx(topVal) - 10;
         parts.push(
           `<text x="${cx.toFixed(1)}" y="${Math.max(padT + 10, ySig).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${s.sig === "ns" ? 11 : 14}" font-weight="700" fill="#0f172a">${escapeXml(s.sig)}</text>`
@@ -1647,6 +1751,36 @@
         );
       }
     });
+
+    // 配對連線層（置於長條之上、散點之下，清楚呈現同一配對個體跨組的變化趨勢）
+    if (activePairLines) {
+      for (let j = 0; j < pairCount; j++) {
+        const coords = [];
+        for (let idx = 0; idx < pointGrid.length; idx++) {
+          const pt = pointGrid[idx][j];
+          if (pt) coords.push(`${pt.x.toFixed(1)},${pt.y.toFixed(1)}`);
+        }
+        if (coords.length >= 2) {
+          parts.push(
+            `<polyline points="${coords.join(" ")}" fill="none" stroke="#475569" stroke-opacity="0.72" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>`
+          );
+        }
+      }
+    }
+
+    // 散點層（置於配對連線之上）
+    if (showDots || activePairLines) {
+      const dotR = showDots ? "3.4" : "2.4";
+      const dotStroke = showDots ? "#0f172a" : "#475569";
+      const dotStrokeW = showDots ? "1.4" : "1.2";
+      pointGrid.forEach((pts) => {
+        pts.forEach((pt) => {
+          parts.push(
+            `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${dotR}" fill="#ffffff" stroke="${dotStroke}" stroke-width="${dotStrokeW}"/>`
+          );
+        });
+      });
+    }
 
     // Tukey 兩兩比較顯著性括號（最多繪製 6 層避免畫面過密；超過時於圖底註明）
     if (showSig && isTukey && sigPairs.length) {
