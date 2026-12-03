@@ -7,7 +7,7 @@
  * 2. 支援未壓縮 16-bit TIFF 與 16-bit PNG 原圖（保留 16-bit 線性精度定量，不經 8-bit 壓縮失真）。
  * 3. 內建四種標準背景扣除法：
  *    - profile_baseline：ROI 上下緣線性基線扣除（ROI-Edge Linear Baseline，預設）
- *    - rolling_ball：1D 泳道剖面滾球背景扣除（Bio-Rad Image Lab Rolling Disk 1D 原理，採全圖動態範圍歸一化）
+ *    - rolling_ball：1D 泳道剖面滾球背景扣除（Bio-Rad Image Lab Rolling Disk 1D 原理，依各泳道 ROI 內訊號與延伸底值歸一化）
  *    - local_border：Bio-Rad 局部邊界中位數背景扣除（Local Border Median，無正偏差總量扣除）
  *    - none：原始積分灰階（Raw IntDen）
  * 4. 自動偵測條帶過曝/飽和像素（Saturation Detection），提醒非線性定量風險。
@@ -671,7 +671,7 @@
   function rollingBall1D(profile, radius, intensityScale = 1) {
     const n = profile.length;
     if (!n) return new Float64Array(0);
-    const R = Math.max(4, Number(radius) || 50);
+    const R = Math.max(4, Number(radius) || 100);
     const scale = Number.isFinite(intensityScale) && intensityScale > 0 ? intensityScale : 1;
     const inv2R = scale / (2 * R);
     // Step 1: Erosion（向下滾動完整拋物面取得球心軌跡）
@@ -755,10 +755,10 @@
 
     const satThreshold = useNative16 ? ceiling16.satThreshold : 254; // 接近有效滿量程視為飽和過曝
 
-    // 先收集各有效泳道的原始積分與剖面；滾球模式依整張膜所有泳道之實際動態範圍統一計算曲率尺度，
-    // 確保 12/14/16-bit 切換時曲率一致，並避免 16-bit 弱訊號條帶因滿量程曲率過陡而非線性低估。
-    let globalProfMin = Infinity;
-    let globalProfMax = -Infinity;
+    // 先收集各有效泳道的原始積分與剖面；滾球模式以「ROI 內條帶最高訊號」與「延伸剖面第 5 百分位背景底值」
+    // 計算統一曲率尺度，既能確保 12/14/16-bit 切換一致、保護 16-bit 弱訊號，又隔絕 ROI 外 ±rollingRadius 的強雜帶干擾。
+    let globalRoiMax = -Infinity;
+    const extBgSamples = [];
     const preparedLanes = rois.map((roi) => {
       if (
         !roi ||
@@ -788,7 +788,9 @@
           rowSum += sig;
           if (sig >= satThreshold) saturatedPixels += 1;
         }
-        roiRowMeans[y - y0] = rowSum / roiW;
+        const rowMean = rowSum / roiW;
+        roiRowMeans[y - y0] = rowMean;
+        if (rowMean > globalRoiMax) globalRoiMax = rowMean;
       }
 
       let extTop = y0;
@@ -809,18 +811,19 @@
             val = rowSum / roiW;
           }
           extProfile[y - extTop] = val;
-          if (val < globalProfMin) globalProfMin = val;
-          if (val > globalProfMax) globalProfMax = val;
+          extBgSamples.push(val);
         }
       }
 
       return { x0, y0, x1, y1, roiW, roiH, area, rawSum, saturatedPixels, roiRowMeans, extTop, extBot, extProfile };
     });
 
-    const rollingScale =
-      bgMode === "rolling_ball" && Number.isFinite(globalProfMin) && Number.isFinite(globalProfMax)
-        ? Math.max(1, globalProfMax - globalProfMin) / 255
-        : maxLevel / 255;
+    let rollingScale = maxLevel / 255;
+    if (bgMode === "rolling_ball" && Number.isFinite(globalRoiMax) && extBgSamples.length) {
+      extBgSamples.sort((a, b) => a - b);
+      const bgFloorP05 = extBgSamples[Math.floor((extBgSamples.length - 1) * 0.05)];
+      rollingScale = Math.max(1, globalRoiMax - bgFloorP05) / 255;
+    }
 
     return preparedLanes.map((lane) => {
       if (!lane) return null;

@@ -22,6 +22,8 @@
   let autoSwitchedFromMethod = null;
   let saveTimer = null;
   let rotateQuantTimer = null;
+  let pendingRotateQuant = null;
+  let rotateFlushPromise = null;
   let visualRafId = 0;
   let quantRafId = 0;
   let layoutRafId = 0;
@@ -336,9 +338,11 @@
 
   function makeRoiSnapshot(grp, blot) {
     if (!grp || !blot) return null;
+    normalizeGroupBoxConfig(grp);
     return {
       groupId: grp.id,
       blotId: blot.id,
+      laneCount: grp.laneCount,
       boxCount: grp.boxCount,
       boxLaneCounts: Array.isArray(grp.boxLaneCounts) ? grp.boxLaneCounts.slice() : [grp.laneCount || 6],
       stripBoxes: cloneStripBoxes(blot.stripBoxes),
@@ -353,27 +357,73 @@
     if (roiUndoStack.length > MAX_ROI_UNDO) roiUndoStack.shift();
   }
 
+  function clearRoiUndoForBlot(blotId) {
+    if (!blotId || !roiUndoStack.length) return;
+    for (let i = roiUndoStack.length - 1; i >= 0; i--) {
+      if (roiUndoStack[i]?.blotId === blotId) roiUndoStack.splice(i, 1);
+    }
+  }
+
+  async function flushPendingRotateQuant() {
+    if (rotateFlushPromise) {
+      await rotateFlushPromise;
+    }
+    if (!rotateQuantTimer && !pendingRotateQuant) return;
+    clearTimeout(rotateQuantTimer);
+    rotateQuantTimer = null;
+    const pending = pendingRotateQuant;
+    pendingRotateQuant = null;
+    if (pending && pending.blot && pending.grp) {
+      const grp = state?.groups?.find((g) => g.id === pending.grp.id);
+      const blot = grp?.blots?.find((b) => b.id === pending.blot.id);
+      if (!grp || !blot) return;
+      const run = (async () => {
+        await recomputeBlotQuant(blot, grp);
+        scheduleSave();
+        if (grp.id === state?.activeGroupId) {
+          renderQuantTable();
+          if (blot.id === state?.activeBlotId) {
+            await updatePolarityWarning(blot);
+            await renderLaneProfilePreview();
+          }
+        }
+      })();
+      rotateFlushPromise = run;
+      try {
+        await run;
+      } finally {
+        if (rotateFlushPromise === run) rotateFlushPromise = null;
+      }
+    }
+  }
+
   async function undoLastRoiEdit() {
+    await flushPendingRotateQuant();
     while (roiUndoStack.length) {
       const snap = roiUndoStack.pop();
       const grp = state?.groups?.find((g) => g.id === snap.groupId);
       const blot = grp?.blots?.find((b) => b.id === snap.blotId);
       if (!grp || !blot) continue;
-      if (snap.boxCount !== grp.boxCount) continue;
+      normalizeGroupBoxConfig(grp);
+      const sameBoxLayout =
+        snap.boxCount === grp.boxCount &&
+        snap.laneCount === grp.laneCount &&
+        Array.isArray(snap.boxLaneCounts) &&
+        snap.boxLaneCounts.length === grp.boxLaneCounts.length &&
+        snap.boxLaneCounts.every((c, idx) => c === grp.boxLaneCounts[idx]);
+      if (!sameBoxLayout) continue;
       blot.stripBoxes = cloneStripBoxes(snap.stripBoxes);
       blot.stripBox = blot.stripBoxes[0] || null;
-      blot.roiConfirmed = snap.roiConfirmed;
+      const curRot = Number(blot.adj?.rotate || 0);
+      const snapRot = Number.isFinite(snap.roiConfirmedRotate) ? snap.roiConfirmedRotate : 0;
+      blot.roiConfirmed = Boolean(snap.roiConfirmed) && Math.abs(curRot - snapRot) < 1;
       blot.roiConfirmedRotate = snap.roiConfirmedRotate;
       syncRoisFromStripBoxes(blot, grp);
       state.activeGroupId = grp.id;
       state.activeBlotId = blot.id;
       await recomputeBlotQuant(blot, grp);
-      renderGroupSidebar();
-      renderBlotList();
-      renderBoxConfigBar();
-      await renderCanvas();
-      renderQuantTable();
-      await renderLaneProfilePreview();
+      // 完整刷新分析視圖（包含工具列控制項、泳道標籤、內參選擇器與極性警告），避免跨圖／跨圖組復原造成 DOM 殘留錯位
+      await renderAnalysisView();
       scheduleSave();
       showToast(`已復原「${blot.name || "未命名蛋白"}」的上一步 ROI 框選`);
       return true;
@@ -549,7 +599,7 @@
       if (overflowBitMode) {
         const bitLabel = overflowBitMode === "16bit" ? "16-bit (0–65535)" : "14-bit (0–16383)";
         const curMode = blot.bitDepthMode || "12bit";
-        banner.innerHTML = `<span>⚠️ 偵測到此 TIFF 像素最大值達 ${Math.round(polarityMeta.raw16Max)}，已超過目前「${escapeHtml(curMode)}」滿量程上限，繼續定量會將超出像素削頂截斷並嚴重失真；請立即切換為「${bitLabel}」。</span><button type="button" class="btn-secondary xs" data-switch-bitdepth="${overflowBitMode}">一鍵切換為 ${bitLabel}</button>`;
+        banner.innerHTML = `<span>⚠️ 偵測到此 16-bit 原圖像素最大值達 ${Math.round(polarityMeta.raw16Max)}，已超過目前「${escapeHtml(curMode)}」滿量程上限，繼續定量會將超出像素削頂截斷並嚴重失真；請立即切換為「${bitLabel}」。</span><button type="button" class="btn-secondary xs" data-switch-bitdepth="${overflowBitMode}">一鍵切換為 ${bitLabel}</button>`;
         banner.hidden = false;
         return;
       }
@@ -559,9 +609,9 @@
         const bitLabel = suspectedBitMode === "12bit" ? "12-bit (0–4095)" : "14-bit (0–16383)";
         const curMode = blot.bitDepthMode || "16bit";
         if (polarity === "light") {
-          banner.innerHTML = `<span>⚠️ 偵測到此 16-bit TIFF 像素值位於 ${bitLabel} 範圍且為「白底黑帶」，目前同時誤設為「淺色條帶」與「${escapeHtml(curMode)}」；建議改為「深色條帶」並切換為「${bitLabel} 相機原圖」。</span><span style="display:inline-flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn-secondary xs" data-switch-bitdepth="${suspectedBitMode}">切換為 ${bitLabel}</button><button type="button" class="btn-secondary xs" data-switch-polarity="dark">切換為深色條帶</button></span>`;
+          banner.innerHTML = `<span>⚠️ 偵測到此 16-bit 原圖像素值位於 ${bitLabel} 範圍且為「白底黑帶」，目前同時誤設為「淺色條帶」與「${escapeHtml(curMode)}」；建議改為「深色條帶」並切換為「${bitLabel} 相機原圖」。</span><span style="display:inline-flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn-secondary xs" data-switch-bitdepth="${suspectedBitMode}">切換為 ${bitLabel}</button><button type="button" class="btn-secondary xs" data-switch-polarity="dark">切換為深色條帶</button></span>`;
         } else {
-          banner.innerHTML = `<span>⚠️ 偵測到此 16-bit TIFF 像素最大值為 ${Math.round(polarityMeta.raw16Max)}，疑為未移位的 ${bitLabel} 相機原圖；目前定量位元為「${escapeHtml(curMode)}」，建議切換為「${bitLabel}」以正確對齊滿量程與過曝門檻。</span><button type="button" class="btn-secondary xs" data-switch-bitdepth="${suspectedBitMode}">一鍵切換為 ${bitLabel}</button>`;
+          banner.innerHTML = `<span>⚠️ 偵測到此 16-bit 原圖像素最大值為 ${Math.round(polarityMeta.raw16Max)}，疑為未移位的 ${bitLabel} 相機原圖；目前定量位元為「${escapeHtml(curMode)}」，建議切換為「${bitLabel}」以正確對齊滿量程與過曝門檻。</span><button type="button" class="btn-secondary xs" data-switch-bitdepth="${suspectedBitMode}">一鍵切換為 ${bitLabel}</button>`;
         }
         banner.hidden = false;
         return;
@@ -833,6 +883,7 @@
 
   // ── View Switching ──
   async function switchView(viewName) {
+    await flushPendingRotateQuant();
     activeView = viewName;
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.view === viewName);
@@ -1488,7 +1539,7 @@
         <th>實驗分組</th>
         <th class="num-cell">原始積分 (Raw Vol.)</th>
         <th class="num-cell">扣除背景體積 (Adj. Vol.)</th>
-        <th>飽和檢測</th>
+        <th>訊號狀態</th>
         <th class="num-cell">目標 / 內參比值</th>
         <th class="num-cell">歸一化相對表達量</th>
       </tr>`;
@@ -2066,7 +2117,6 @@
 
       dragState.moved = true;
       const minResizeH = Math.min(0.025, Math.max(0.004, 8 / Math.max(1, canvasLayout.imgH)));
-      const minDrawH = Math.min(0.02, Math.max(0.004, 8 / Math.max(1, canvasLayout.imgH)));
       if (dragState.mode === "divider") {
         const idx = dragState.index;
         const divs = box.dividers;
@@ -3317,7 +3367,8 @@
       scheduleSave();
     });
 
-    document.getElementById("duplicateGroupBtn").addEventListener("click", () => {
+    document.getElementById("duplicateGroupBtn").addEventListener("click", async () => {
+      await flushPendingRotateQuant();
       const grp = getActiveGroup();
       if (!grp) return;
       const copy = typeof structuredClone === "function" ? structuredClone(grp) : JSON.parse(JSON.stringify(grp));
@@ -3372,6 +3423,7 @@
 
     // Backup Export / Import (自動去重圖片 + Gzip 壓縮)
     document.getElementById("exportBackupBtn").addEventListener("click", async () => {
+      await flushPendingRotateQuant();
       const dateStr = new Date().toISOString().slice(0, 10);
       const { payload, dedupCount } = packBackupPayload(state);
       const jsonText = JSON.stringify(payload);
@@ -3407,6 +3459,8 @@
         if (!nextState.groups.length) throw new Error("備份檔沒有可用圖組");
         clearTimeout(saveTimer);
         clearTimeout(rotateQuantTimer);
+        rotateQuantTimer = null;
+        pendingRotateQuant = null;
         if (visualRafId) { cancelAnimationFrame(visualRafId); visualRafId = 0; }
         if (quantRafId) { cancelAnimationFrame(quantRafId); quantRafId = 0; }
         if (layoutRafId) { cancelAnimationFrame(layoutRafId); layoutRafId = 0; }
@@ -3434,12 +3488,11 @@
         const zoomVal = document.getElementById("zoomVal");
         if (zoomRange) zoomRange.value = 1;
         if (zoomVal) zoomVal.textContent = "1.0x";
-        if (window.BlotDB.unlockAutoSave) window.BlotDB.unlockAutoSave();
-        else if (window.BlotDB.clearLoadError) window.BlotDB.clearLoadError();
+        // 交由 saveWorkspace(state, true) 寫入成功後才自動解除保護鎖與隱藏警示條
         const savedOk = await window.BlotDB.saveWorkspace(state, true);
-        hideWorkspaceAlert();
+        if (savedOk) hideWorkspaceAlert();
         const badge = document.getElementById("saveStatusBadge");
-        if (badge) badge.textContent = savedOk ? "已自動儲存於本機" : "本機儲存受限";
+        if (badge) badge.textContent = savedOk ? "已自動儲存於本機" : getLockedBadgeText() || "本機儲存受限";
         switchView(activeView);
         showToast(savedOk ? "已成功還原專案備份" : "已載入備份，但本機資料庫寫入受限");
       } catch (err) {
@@ -3458,6 +3511,8 @@
       }
       clearTimeout(saveTimer);
       clearTimeout(rotateQuantTimer);
+      rotateQuantTimer = null;
+      pendingRotateQuant = null;
       if (visualRafId) { cancelAnimationFrame(visualRafId); visualRafId = 0; }
       if (quantRafId) { cancelAnimationFrame(quantRafId); quantRafId = 0; }
       if (layoutRafId) { cancelAnimationFrame(layoutRafId); layoutRafId = 0; }
@@ -3521,6 +3576,7 @@
 
     // Blot List Selection, Reordering & Deletion
     document.getElementById("blotList").addEventListener("click", async (e) => {
+      await flushPendingRotateQuant();
       const grp = getActiveGroup();
       if (!grp) return;
 
@@ -3788,6 +3844,11 @@
       const grp = targetGrp || getActiveGroup();
       const blot = targetBlot || getActiveBlot();
       if (!grp || !blot) return;
+      if (pendingRotateQuant?.blot?.id === blot.id) {
+        clearTimeout(rotateQuantTimer);
+        rotateQuantTimer = null;
+        pendingRotateQuant = null;
+      }
       const token = ++quantParamToken;
       if (state.activeBlotId === blot.id) {
         blot.polarity = document.getElementById("bandPolaritySelect").value;
@@ -3810,8 +3871,11 @@
         blot.adj.invert = document.getElementById("invertCheck").checked;
       }
       await recomputeBlotQuant(blot, grp);
-      // 即使使用者在重算途中切換圖片，仍須排程存檔以免參數遺失
+      // 即使使用者在重算途中切換圖片，仍須排程存檔並於同圖組時更新定量表
       scheduleSave();
+      if (grp.id === state.activeGroupId && state.activeBlotId !== blot.id) {
+        renderQuantTable();
+      }
       if (token !== quantParamToken || state.activeBlotId !== blot.id) return;
       await renderCanvas();
       await updatePolarityWarning(blot);
@@ -3912,8 +3976,10 @@
       });
       scheduleSave();
       clearTimeout(rotateQuantTimer);
+      pendingRotateQuant = { blot, grp };
       rotateQuantTimer = setTimeout(() => {
         rotateQuantTimer = null;
+        pendingRotateQuant = null;
         onImageParamChange(blot, grp);
       }, 220);
     }
@@ -3927,6 +3993,7 @@
     rotateRangeEl.addEventListener("change", async () => {
       clearTimeout(rotateQuantTimer);
       rotateQuantTimer = null;
+      pendingRotateQuant = null;
       await onImageParamChange();
     });
     rotateNumEl.addEventListener("input", () => {
@@ -3940,6 +4007,7 @@
     rotateNumEl.addEventListener("change", async () => {
       clearTimeout(rotateQuantTimer);
       rotateQuantTimer = null;
+      pendingRotateQuant = null;
       const parsed = Number(rotateNumEl.value);
       const clamped = Number.isFinite(parsed) ? Math.max(-90, Math.min(90, Math.round(parsed * 10) / 10)) : 0;
       rotateNumEl.value = clamped;
@@ -3948,10 +4016,12 @@
     });
 
     document.getElementById("rotate90Btn").addEventListener("click", async () => {
+      await flushPendingRotateQuant();
       const blot = getActiveBlot();
       if (!blot) return;
       blot.adj.rotate90 = ((blot.adj.rotate90 || 0) + 90) % 360;
       blot.roiConfirmed = false;
+      clearRoiUndoForBlot(blot.id);
       syncBlotControls();
       showToast("影像已旋轉 90°，請重新拖曳確認條帶測量框（ROI）");
       await onImageParamChange();
@@ -3984,6 +4054,7 @@
     }
 
     document.getElementById("flipHBtn").addEventListener("click", async () => {
+      await flushPendingRotateQuant();
       const grp = getActiveGroup();
       const blot = getActiveBlot();
       if (!grp || !blot) return;
@@ -3991,6 +4062,7 @@
       blot.adj.flipH = !blot.adj.flipH;
       // 水平翻轉：同步鏡射所有條帶框與泳道分隔線；對稱多框時同步反轉框順序，不對稱多框則標記待確認提醒檢查
       const keptOrder = mirrorBlotStripBoxes(blot, grp);
+      clearRoiUndoForBlot(blot.id);
       syncRoisFromStripBoxes(blot, grp);
       syncBlotControls();
       await onImageParamChange();
@@ -4006,6 +4078,7 @@
       if (!grp || !blot) return;
       clearTimeout(rotateQuantTimer);
       rotateQuantTimer = null;
+      pendingRotateQuant = null;
       ensureBlotRoisMatchLaneCount(blot, grp);
       const wasFlipped = Boolean(blot.adj?.flipH);
       const wasRotated = Boolean(blot.adj?.rotate90) || Math.abs(Number(blot.adj?.rotate || 0)) >= 0.5;
@@ -4017,6 +4090,9 @@
       }
       if (wasRotated) {
         blot.roiConfirmed = false;
+      }
+      if (wasFlipped || wasRotated) {
+        clearRoiUndoForBlot(blot.id);
       }
       syncBlotControls();
       await onImageParamChange();
@@ -4087,6 +4163,11 @@
       const grp = getActiveGroup();
       const blot = getActiveBlot();
       if (!grp || !blot) return showToast("請先在目前圖片拉出測量框");
+      if (pendingRotateQuant?.grp?.id === grp.id) {
+        clearTimeout(rotateQuantTimer);
+        rotateQuantTimer = null;
+        pendingRotateQuant = null;
+      }
       normalizeGroupBoxConfig(grp);
       ensureBlotRoisMatchLaneCount(blot, grp);
       if (!(blot.stripBoxes || []).some(Boolean)) return showToast("請先在目前圖片拉出測量框");
@@ -4117,6 +4198,7 @@
 
     document.getElementById("applyBgAllBtn")?.addEventListener("click", async () => {
       if (isApplyingBgAll) return showToast("正在套用背景扣除方式，請稍候完成...");
+      await flushPendingRotateQuant();
       const blot = getActiveBlot();
       if (!blot) return showToast("請先選擇一張條帶圖片");
       const btn = document.getElementById("applyBgAllBtn");
@@ -4234,7 +4316,8 @@
       scheduleSave();
     });
 
-    document.getElementById("exportQuantCsvBtn").addEventListener("click", () => {
+    document.getElementById("exportQuantCsvBtn").addEventListener("click", async () => {
+      await flushPendingRotateQuant();
       const grp = getActiveGroup();
       if (!grp || !grp.blots.length) return showToast("尚無可匯出的定量資料");
       const rows = computeGroupMetrics(grp).map((r) => [
@@ -4257,7 +4340,7 @@
       ]);
       downloadCsv(
         `${sanitizeFilename(grp.name, "WBCraft")}_灰階定量結果.csv`,
-        ["蛋白名稱", "位元深度", "角色", "泳道", "實驗分組", "原始積分(Raw Vol.)", "扣除背景體積(Adj. Vol.)", "飽和檢測", "目標/內參比值", "歸一化相對表達量"],
+        ["蛋白名稱", "位元深度", "角色", "泳道", "實驗分組", "原始積分(Raw Vol.)", "扣除背景體積(Adj. Vol.)", "訊號狀態", "目標/內參比值", "歸一化相對表達量"],
         rows
       );
       showToast("已匯出 CSV 定量表格");
@@ -4632,7 +4715,7 @@
         }
       } else if (action === "unlock") {
         if (!confirm("確定要解除自動存檔鎖定並以目前畫面狀態覆寫本機資料庫嗎？（建議先匯出備份或匯入舊備份還原遺失圖片）")) return;
-        if (window.BlotDB.unlockAutoSave) window.BlotDB.unlockAutoSave();
+        // 交由 saveWorkspace(state, true) 寫入成功後才自動解除保護鎖，避免寫入失敗時鎖定已被提前解除
         const ok = await window.BlotDB.saveWorkspace(state, true);
         const badge = document.getElementById("saveStatusBadge");
         if (ok) {
@@ -4640,7 +4723,7 @@
           if (badge) badge.textContent = "已自動儲存於本機";
           showToast("已解除自動存檔鎖定並同步目前工作區");
         } else {
-          showToast("解鎖後寫入失敗，請檢查瀏覽器儲存空間");
+          showToast("解鎖後寫入失敗，自動存檔鎖定仍維持保護狀態，請檢查瀏覽器儲存空間");
         }
       }
     });

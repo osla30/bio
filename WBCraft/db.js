@@ -25,10 +25,15 @@
   let assetKeySeq = 0;
   let opQueue = Promise.resolve();
   let knownRevision = 0;
+  let knownWriteId = "";
   let conflictDetected = false;
   let conflictListener = null;
   const tabId = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   let syncChannel = null;
+
+  function makeWriteId() {
+    return `w_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
 
   try {
     if (typeof global.BroadcastChannel === "function") {
@@ -36,7 +41,11 @@
       syncChannel.onmessage = (evt) => {
         const msg = evt?.data;
         if (!msg || msg.tabId === tabId) return;
-        if (msg.type === "saved" && Number.isFinite(msg.revision) && msg.revision > knownRevision) {
+        if (
+          msg.type === "saved" &&
+          ((Number.isFinite(msg.revision) && msg.revision !== knownRevision) ||
+            (msg.writeId && msg.writeId !== knownWriteId))
+        ) {
           conflictDetected = true;
           if (typeof conflictListener === "function") {
             conflictListener({ type: "remote_save", remoteRevision: msg.revision, localRevision: knownRevision });
@@ -190,6 +199,7 @@
 
       persistedAssetKeys = new Set(existingKeys);
       knownRevision = Number.isFinite(Number(saved?.storageRevision)) ? Number(saved.storageRevision) : 0;
+      knownWriteId = typeof saved?.storageWriteId === "string" ? saved.storageWriteId : "";
       if (!saved || !Array.isArray(saved.groups)) return saved;
 
       // 蒐集所有需要還原的獨立資產鍵值（去重後一次批次讀取）
@@ -369,9 +379,10 @@
       }
       try {
         const db = await openDB();
-        // 在單一 readwrite 交易內先檢核 storageRevision 樂觀鎖與目前資產鍵，
-        // 避免多分頁同時開啟時舊分頁覆寫新分頁狀態或將新分頁的圖片當成孤兒刪除。
+        // 在單一 readwrite 交易內先檢核 storageRevision + storageWriteId 樂觀鎖與目前資產鍵，
+        // 即使另一分頁清空並重建（版號重設）且漏接 BroadcastChannel，仍能確實攔截以免互相覆寫或誤刪圖片。
         let wroteRevision = knownRevision;
+        let wroteWriteId = knownWriteId;
         let writtenNewKeys = [];
         let deletedOrphanKeys = [];
         let abortedByConflict = false;
@@ -399,7 +410,11 @@
             const dbRevision = Number.isFinite(Number(storedState?.storageRevision))
               ? Number(storedState.storageRevision)
               : 0;
-            if (!force && dbRevision > knownRevision) {
+            const dbWriteId = typeof storedState?.storageWriteId === "string" ? storedState.storageWriteId : "";
+            const hasRemoteMutation = storedState
+              ? dbRevision !== knownRevision || (dbWriteId !== "" && dbWriteId !== knownWriteId)
+              : knownRevision > 0 || knownWriteId !== "";
+            if (!force && hasRemoteMutation) {
               abortedByConflict = true;
               conflictDetected = true;
               try {
@@ -410,7 +425,9 @@
             persistedAssetKeys = new Set(storedKeys);
             const { lightState, newAssets, orphanKeys } = dehydrateStateForStorage(data);
             wroteRevision = Math.max(knownRevision, dbRevision) + 1;
+            wroteWriteId = makeWriteId();
             lightState.storageRevision = wroteRevision;
+            lightState.storageWriteId = wroteWriteId;
             writtenNewKeys = [...newAssets.keys()];
             deletedOrphanKeys = orphanKeys.slice();
 
@@ -436,7 +453,7 @@
         });
 
         if (abortedByConflict) {
-          console.warn("偵測到其他分頁已儲存較新版本（storageRevision 衝突），已中止寫入以防資料遺失。");
+          console.warn("偵測到其他分頁已異動本機工作區（storageRevision/storageWriteId 衝突），已中止寫入以防資料遺失。");
           if (typeof conflictListener === "function") {
             conflictListener({ type: "write_conflict", localRevision: knownRevision });
           }
@@ -444,6 +461,7 @@
         }
 
         knownRevision = wroteRevision;
+        knownWriteId = wroteWriteId;
         for (const key of writtenNewKeys) persistedAssetKeys.add(key);
         for (const oldKey of deletedOrphanKeys) persistedAssetKeys.delete(oldKey);
         if (force) {
@@ -452,7 +470,7 @@
           lastMissingRaw16Count = 0;
           conflictDetected = false;
         }
-        broadcastSync({ type: "saved", revision: knownRevision });
+        broadcastSync({ type: "saved", revision: knownRevision, writeId: knownWriteId });
         return true;
       } catch (err) {
         console.warn("IndexedDB 寫入失敗：", err);
@@ -468,6 +486,7 @@
       lastMissingRaw16Count = 0;
       conflictDetected = false;
       knownRevision = 0;
+      knownWriteId = "";
       try {
         const db = await openDB();
         const stores = db.objectStoreNames.contains(ASSETS_STORE)

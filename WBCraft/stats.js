@@ -1256,22 +1256,26 @@
         detail: "雖可由其他組估算共同組內變異（One-way ANOVA），但 n = 1 的組別無法評估自身變異數；建議補充獨立重複實驗至每組 n ≥ 3。",
       };
     } else if (kCount === 2) {
-      if (equalN && hasMultiBatch) {
-        const pairedOk = !isPaired || useLog2 || batchIntensityRatio < 1.5;
-        const unpairedZeroVar = !isPaired && applyPerBatch && hasZeroVarGroup;
+      if (ctrlZeroVarFromBatchNorm) {
         recommendation = {
           meta: dataMeta,
-          matched: isPaired ? pairedOk : !unpairedZeroVar,
+          matched: false,
+          title: "建議改用「配對模式 (Paired) + Log2 轉換統計」（Ratio Paired t-test）",
+          detail:
+            "每批次僅 1 道對照組並逐批次歸一化後，對照組皆固定為 1.0（SD = 0），獨立樣本 Welch's t-test 僅能對線性倍數做單樣本檢定；改選「配對模式」並勾選「Log2 轉換統計」（同批次多道技術重複將自動折疊為批次均值配對）等同於生醫期刊標準的 Ratio Paired t-test，可同時消除跨膜乘性誤差並維持對稱變異。",
+        };
+      } else if (equalN && hasMultiBatch) {
+        const pairedOk = !isPaired || useLog2 || batchIntensityRatio < 1.5;
+        recommendation = {
+          meta: dataMeta,
+          matched: isPaired ? pairedOk : true,
           title: isPaired
             ? pairedOk
               ? `目前設定符合建議：配對 t 檢定${useLog2 ? " + Log2 轉換" : ""}`
               : "建議於配對模式同時勾選「Log2 轉換統計」"
-            : unpairedZeroVar
-              ? "建議改用「配對模式 (Paired) + Log2 轉換統計」（Ratio Paired t-test）"
-              : "目前設定符合建議：獨立樣本 Welch's t-test（若屬同膜配對重複亦可改選配對模式 + Log2）",
-          detail: unpairedZeroVar
-            ? "每批次僅 1 道對照組並逐批次歸一化後，對照組皆固定為 1.0（SD = 0），獨立樣本 Welch's t-test 僅能對線性倍數做單樣本檢定；改選「配對模式」並勾選「Log2 轉換統計」等同於生醫期刊標準的 Ratio Paired t-test，可同時消除跨膜乘性誤差並維持對稱變異。"
-            : "兩組比較已自動套用 t 檢定。若每個圖組代表一次同批次配對重複實驗（如 Rep 1–3 同膜對照），選「配對模式」並勾選「Log2 轉換統計」可正確消除跨膜乘性誤差；若為完全獨立樣本則維持「獨立樣本 Welch's t-test」。",
+            : "目前設定符合建議：獨立樣本 Welch's t-test（若屬同膜配對重複亦可改選配對模式 + Log2）",
+          detail:
+            "兩組比較已自動套用 t 檢定。若每個圖組代表一次同批次配對重複實驗（如 Rep 1–3 同膜對照），選「配對模式」並勾選「Log2 轉換統計」可正確消除跨膜乘性誤差；若為完全獨立樣本則維持「獨立樣本 Welch's t-test」。",
         };
       } else if (!equalN && isPaired) {
         recommendation = {
