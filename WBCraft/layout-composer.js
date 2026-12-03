@@ -361,6 +361,8 @@
     const swapLabels = Boolean(cfg.swapLabels);
     const showLaneLabels = Boolean(cfg.showLaneLabels);
     const groupBrackets = Boolean(cfg.groupBrackets);
+    const showGroupLabels =
+      cfg.showGroupLabels !== undefined ? Boolean(cfg.showGroupLabels) : showLaneLabels && groupBrackets;
 
     const mwFontSize = Math.max(11, fontSize - 1);
     const maxNameW = strips.reduce(
@@ -381,8 +383,10 @@
     const rightPad = swapLabels ? namePad : mwPad;
 
     const hasAnyGroupName = Boolean(
-      showLaneLabels && groupBrackets && lanes && lanes.some((l) => (l.group || "").trim())
+      showGroupLabels && lanes && lanes.some((l) => (l.group || "").trim())
     );
+    const hasLaneLabels = Boolean(showLaneLabels && lanes && lanes.length);
+    const hasTopHeader = hasAnyGroupName || hasLaneLabels;
     const baseLaneFontSize = Math.max(10, fontSize - 2);
 
     // 裁切時左右各有 padX，框內比例 f 對應條帶水平位置
@@ -400,58 +404,83 @@
     let uniformGroupFontSize = fontSize;
     let uniformLaneFontSize = baseLaneFontSize;
 
-    if (showLaneLabels && lanes && lanes.length) {
+    if (hasTopHeader && lanes && lanes.length) {
       const n = lanes.length;
       const customDivs = Array.isArray(cfg.dividers) && cfg.dividers.length === n - 1 ? cfg.dividers : null;
       const equalDivs = Array.from({ length: n - 1 }, (_, i) => (i + 1) / n);
       const laneEdges = [0, ...(customDivs || equalDivs), 1].map(fracToX);
 
       if (hasAnyGroupName) {
-        let start = 0;
-        while (start < n) {
-          const gName = (lanes[start].group || "").trim();
-          let end = start;
-          while (end + 1 < n && (lanes[end + 1].group || "").trim() === gName) {
-            end++;
+        if (groupBrackets) {
+          let start = 0;
+          while (start < n) {
+            const gName = (lanes[start].group || "").trim();
+            let end = start;
+            while (end + 1 < n && (lanes[end + 1].group || "").trim() === gName) {
+              end++;
+            }
+            const spanW = Math.max(0, laneEdges[end + 1] - laneEdges[start]);
+            const inset = Math.min(4, spanW * 0.18);
+            const gx1 = laneEdges[start] + inset;
+            const gx2 = Math.max(gx1 + 1, laneEdges[end + 1] - inset);
+            const gMid = (gx1 + gx2) / 2;
+            if (gName) {
+              const rawGW = measureTextWidth(gName, fontSize, fontFamily, "700");
+              const maxAllowedGW = Math.max(18, spanW - 4);
+              if (rawGW > maxAllowedGW) {
+                const fitSize = Math.max(8, Number(((fontSize * maxAllowedGW) / rawGW).toFixed(1)));
+                if (fitSize < uniformGroupFontSize) uniformGroupFontSize = fitSize;
+              }
+              groupSegments.push({ gName, gx1, gx2, gMid, drawBracket: true });
+            }
+            start = end + 1;
           }
-          const spanW = Math.max(0, laneEdges[end + 1] - laneEdges[start]);
-          const inset = Math.min(4, spanW * 0.18);
-          const gx1 = laneEdges[start] + inset;
-          const gx2 = Math.max(gx1 + 1, laneEdges[end + 1] - inset);
-          const gMid = (gx1 + gx2) / 2;
-          if (gName) {
+        } else {
+          for (let i = 0; i < n; i++) {
+            const gName = (lanes[i].group || "").trim();
+            if (!gName) continue;
+            const cellW = Math.max(1, laneEdges[i + 1] - laneEdges[i]);
+            const gMid = (laneEdges[i] + laneEdges[i + 1]) / 2;
             const rawGW = measureTextWidth(gName, fontSize, fontFamily, "700");
-            const maxAllowedGW = Math.max(18, spanW - 4);
+            const maxAllowedGW = Math.max(12, cellW - 3);
             if (rawGW > maxAllowedGW) {
-              const fitSize = Math.max(8, Number(((fontSize * maxAllowedGW) / rawGW).toFixed(1)));
+              const fitSize = Math.max(7.5, Number(((fontSize * maxAllowedGW) / rawGW).toFixed(1)));
               if (fitSize < uniformGroupFontSize) uniformGroupFontSize = fitSize;
             }
-            groupSegments.push({ gName, gx1, gx2, gMid });
+            groupSegments.push({ gName, gx1: laneEdges[i], gx2: laneEdges[i + 1], gMid, drawBracket: false });
           }
-          start = end + 1;
         }
       }
 
-      for (let i = 0; i < n; i++) {
-        const cellW = Math.max(1, laneEdges[i + 1] - laneEdges[i]);
-        const cx = (laneEdges[i] + laneEdges[i + 1]) / 2;
-        const label = lanes[i].name || `L${i + 1}`;
-        const rawLW = measureTextWidth(label, baseLaneFontSize, fontFamily, "400");
-        const maxAllowedLW = Math.max(12, cellW - 3);
-        if (rawLW > maxAllowedLW) {
-          const fitSize = Math.max(7.5, Number(((baseLaneFontSize * maxAllowedLW) / rawLW).toFixed(1)));
-          if (fitSize < uniformLaneFontSize) uniformLaneFontSize = fitSize;
+      if (hasLaneLabels) {
+        for (let i = 0; i < n; i++) {
+          const cellW = Math.max(1, laneEdges[i + 1] - laneEdges[i]);
+          const cx = (laneEdges[i] + laneEdges[i + 1]) / 2;
+          const label = lanes[i].name || `L${i + 1}`;
+          const rawLW = measureTextWidth(label, baseLaneFontSize, fontFamily, "400");
+          const maxAllowedLW = Math.max(12, cellW - 3);
+          if (rawLW > maxAllowedLW) {
+            const fitSize = Math.max(7.5, Number(((baseLaneFontSize * maxAllowedLW) / rawLW).toFixed(1)));
+            if (fitSize < uniformLaneFontSize) uniformLaneFontSize = fitSize;
+          }
+          laneLabelItems.push({ cx, label });
         }
-        laneLabelItems.push({ cx, label });
       }
     }
 
     const groupTitleY = Math.round(Math.max(14, uniformGroupFontSize * 1.45));
     const bracketLineY = groupTitleY + Math.max(5, Math.round(uniformGroupFontSize * 0.5));
     const labelY = hasAnyGroupName
-      ? bracketLineY + Math.round(uniformLaneFontSize * 1.55)
+      ? groupBrackets
+        ? bracketLineY + Math.round(uniformLaneFontSize * 1.55)
+        : groupTitleY + Math.max(4, Math.round(uniformGroupFontSize * 0.3)) + Math.round(uniformLaneFontSize * 1.4)
       : Math.round(Math.max(14, uniformLaneFontSize * 1.85));
-    const topPad = showLaneLabels ? labelY + 12 : 20;
+    let topPad = 20;
+    if (hasLaneLabels) {
+      topPad = labelY + 12;
+    } else if (hasAnyGroupName) {
+      topPad = groupBrackets ? bracketLineY + 10 : groupTitleY + 12;
+    }
     const bottomPad = 20;
 
     const totalW = leftPad + stripW + rightPad;
@@ -467,16 +496,20 @@
     parts.push(`<rect x="0" y="0" width="${totalW}" height="${totalH}" fill="#ffffff"/>`);
 
     // 頂部泳道與分組標籤（全列採用一致字級並對齊泳道中心）
-    if (showLaneLabels && laneLabelItems.length) {
+    if (groupSegments.length) {
       for (const seg of groupSegments) {
         parts.push(
           `<text x="${seg.gMid.toFixed(1)}" y="${groupTitleY}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${uniformGroupFontSize}" font-weight="700" fill="#111827">${escapeXml(seg.gName)}</text>`
         );
-        parts.push(
-          `<line x1="${seg.gx1.toFixed(1)}" y1="${bracketLineY}" x2="${seg.gx2.toFixed(1)}" y2="${bracketLineY}" stroke="#111827" stroke-width="1.3"/>`
-        );
+        if (seg.drawBracket) {
+          parts.push(
+            `<line x1="${seg.gx1.toFixed(1)}" y1="${bracketLineY}" x2="${seg.gx2.toFixed(1)}" y2="${bracketLineY}" stroke="#111827" stroke-width="1.3"/>`
+          );
+        }
       }
+    }
 
+    if (laneLabelItems.length) {
       for (const item of laneLabelItems) {
         parts.push(
           `<text x="${item.cx.toFixed(1)}" y="${labelY}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${uniformLaneFontSize}" fill="#374151">${escapeXml(item.label)}</text>`

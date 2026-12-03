@@ -298,6 +298,7 @@
         showMw: true,
         swapLabels: false,
         showLaneLabels: true,
+        showGroupLabels: true,
         groupBrackets: true,
         showSpliceLine: false,
       },
@@ -2359,6 +2360,12 @@
       const n = v === "" || v == null ? def : Number(v);
       return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : def;
     };
+    const showLaneLabels = raw?.showLaneLabels !== false;
+    const groupBrackets = raw?.groupBrackets !== false;
+    const showGroupLabels =
+      raw?.showGroupLabels !== undefined
+        ? Boolean(raw.showGroupLabels)
+        : showLaneLabels && groupBrackets;
     return {
       stripHeight: Math.round(num(raw?.stripHeight, 54, 16, 200)),
       autoFitHeight: raw?.autoFitHeight !== false,
@@ -2371,8 +2378,9 @@
       borderWidth: Math.round(num(raw?.borderWidth, 1.2, 0.5, 5) * 10) / 10,
       showMw: raw?.showMw !== false,
       swapLabels: Boolean(raw?.swapLabels),
-      showLaneLabels: raw?.showLaneLabels !== false,
-      groupBrackets: raw?.groupBrackets !== false,
+      showLaneLabels,
+      showGroupLabels,
+      groupBrackets,
       showSpliceLine: Boolean(raw?.showSpliceLine),
     };
   }
@@ -2412,7 +2420,15 @@
     document.getElementById("layoutShowMw").checked = cfg.showMw;
     document.getElementById("layoutSwapLabels").checked = Boolean(cfg.swapLabels);
     document.getElementById("layoutShowLaneLabels").checked = cfg.showLaneLabels;
-    document.getElementById("layoutGroupBrackets").checked = cfg.groupBrackets;
+    const showGroupEl = document.getElementById("layoutShowGroupLabels");
+    if (showGroupEl) showGroupEl.checked = cfg.showGroupLabels;
+    const groupBracketsEl = document.getElementById("layoutGroupBrackets");
+    const groupBracketsRow = document.getElementById("layoutGroupBracketsRow");
+    if (groupBracketsEl) {
+      groupBracketsEl.checked = cfg.groupBrackets;
+      groupBracketsEl.disabled = !cfg.showGroupLabels;
+    }
+    if (groupBracketsRow) groupBracketsRow.style.opacity = cfg.showGroupLabels ? "1" : "0.45";
     const spliceRow = document.getElementById("layoutSpliceLineRow");
     const spliceEl = document.getElementById("layoutShowSpliceLine");
     if (spliceRow) spliceRow.hidden = grp.boxCount <= 1;
@@ -2447,6 +2463,10 @@
       const stripHRow = document.getElementById("layoutStripHeightRow");
       if (stripHInput) stripHInput.disabled = clamped.autoFitHeight;
       if (stripHRow) stripHRow.style.opacity = clamped.autoFitHeight ? "0.55" : "1";
+      const groupBracketsEl = document.getElementById("layoutGroupBrackets");
+      const groupBracketsRow = document.getElementById("layoutGroupBracketsRow");
+      if (groupBracketsEl) groupBracketsEl.disabled = !clamped.showGroupLabels;
+      if (groupBracketsRow) groupBracketsRow.style.opacity = clamped.showGroupLabels ? "1" : "0.45";
       const spliceRow = document.getElementById("layoutSpliceLineRow");
       if (spliceRow) spliceRow.hidden = grp.boxCount <= 1;
     }
@@ -3262,7 +3282,15 @@
       grp.id = g?.id || def.id;
       grp.laneCount = Math.max(1, Math.min(30, Math.round(Number(grp.laneCount) || 6)));
       normalizeGroupBoxConfig(grp);
-      grp.layout = clampLayoutConfig({ ...base.layout, ...(g?.layout || {}) });
+      const rawLayout = g?.layout || {};
+      const mergedLayout = { ...base.layout, ...rawLayout };
+      if (
+        rawLayout.showGroupLabels === undefined &&
+        (rawLayout.showLaneLabels === false || rawLayout.groupBrackets === false)
+      ) {
+        mergedLayout.showGroupLabels = false;
+      }
+      grp.layout = clampLayoutConfig(mergedLayout);
       grp.enablePairId = Boolean(g?.enablePairId);
       grp.lanes = Array.isArray(g?.lanes)
         ? g.lanes.map((l) => ({ name: l?.name ?? "", group: l?.group ?? "", pairId: l?.pairId ?? "" }))
@@ -4608,6 +4636,7 @@
         showMw: document.getElementById("layoutShowMw").checked,
         swapLabels: document.getElementById("layoutSwapLabels").checked,
         showLaneLabels: document.getElementById("layoutShowLaneLabels").checked,
+        showGroupLabels: Boolean(document.getElementById("layoutShowGroupLabels")?.checked),
         groupBrackets: document.getElementById("layoutGroupBrackets").checked,
         showSpliceLine: Boolean(document.getElementById("layoutShowSpliceLine")?.checked),
       });
@@ -4621,6 +4650,7 @@
       "layoutShowMw",
       "layoutSwapLabels",
       "layoutShowLaneLabels",
+      "layoutShowGroupLabels",
       "layoutGroupBrackets",
       "layoutShowSpliceLine",
     ].forEach((id) => {

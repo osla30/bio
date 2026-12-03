@@ -338,9 +338,13 @@
               </label>
               <label class="ctrl-check">
                 <input type="checkbox" id="layoutShowLaneLabels" checked>
-                <span>頂部顯示泳道 / 分組標籤</span>
+                <span>頂部顯示泳道樣本標籤</span>
               </label>
               <label class="ctrl-check">
+                <input type="checkbox" id="layoutShowGroupLabels" checked>
+                <span>頂部顯示組別標籤</span>
+              </label>
+              <label class="ctrl-check" id="layoutGroupBracketsRow" style="padding-left:20px;">
                 <input type="checkbox" id="layoutGroupBrackets" checked>
                 <span>以分組橫線彙整相同分組</span>
               </label>
@@ -624,7 +628,7 @@
           <ul class="help-list">
             <li><b>依 ROI 自動裁切與多框合併</b>：系統會自動抓取每張蛋白圖的測量框區域；若為多框模式（如框框 A + 框框 B），排版時會自動跳過中間 Marker 並無縫合併成單一條帶，並依自訂的 <code>↔</code> 分隔線比例對齊上方泳道與分組標籤（亦可勾選「多框合併處顯示拼接分隔線」符合期刊規範）。</li>
             <li><b>版面細調</b>：可調整條帶顯示高度/寬度、列間距、裁切上下留白 (%)、字型（內建 <b>Arial 期刊標準</b> / Times New Roman / 微軟正黑體）與字型大小。</li>
-            <li><b>標籤與邊框</b>：可開關條帶外框線並調整粗細、顯示分子量 (kDa)、切換「左 kDa / 右蛋白」，以及勾選<b>「以分組橫線彙整相同分組」</b>，將連續相同組名自動加上置中標題與橫線。</li>
+            <li><b>標籤與邊框</b>：可開關條帶外框線並調整粗細、顯示分子量 (kDa)、切換「左 kDa / 右蛋白」、分別開關<b>「頂部顯示泳道樣本標籤」</b>與<b>「頂部顯示組別標籤」</b>，以及勾選<b>「以分組橫線彙整相同分組」</b>，將連續相同組名自動加上置中標題與橫線。</li>
             <li><b>排序與隱藏</b>：在左下角「條帶排序與顯示」勾選要納入排版的蛋白，並用 <code>↑</code> <code>↓</code> 調整順序（通常將內參移至最下方）。</li>
           </ul>
 
