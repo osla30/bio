@@ -79,15 +79,69 @@
   }
 
   function getRoiBounds(rois) {
-    if (rois && rois.length) {
+    const valid = Array.isArray(rois) ? rois.filter((r) => r && Number.isFinite(r.x) && Number.isFinite(r.w)) : [];
+    if (valid.length) {
       return {
-        minX: Math.min(...rois.map((r) => r.x)),
-        maxX: Math.max(...rois.map((r) => r.x + r.w)),
-        minY: Math.min(...rois.map((r) => r.y)),
-        maxY: Math.max(...rois.map((r) => r.y + r.h)),
+        minX: Math.min(...valid.map((r) => r.x)),
+        maxX: Math.max(...valid.map((r) => r.x + r.w)),
+        minY: Math.min(...valid.map((r) => r.y)),
+        maxY: Math.max(...valid.map((r) => r.y + r.h)),
       };
     }
     return { minX: 0.05, maxX: 0.95, minY: 0.25, maxY: 0.75 };
+  }
+
+  function getItemBoxesPixelMetrics(item) {
+    const boxes = Array.isArray(item?.boxes)
+      ? item.boxes.filter((b) => b && Number.isFinite(b.x) && b.w > 0 && b.h > 0)
+      : [];
+    if (boxes.length) {
+      const totalW = boxes.reduce((s, b) => s + Math.max(1e-4, b.w) * item.width, 0);
+      const maxH = boxes.reduce((m, b) => Math.max(m, Math.max(1e-4, b.h) * item.height), 0);
+      return { roiWpx: Math.max(1, totalW), roiHpx: Math.max(1, maxH) };
+    }
+    const { minX, maxX, minY, maxY } = getRoiBounds(item?.rois);
+    return {
+      roiWpx: Math.max(1, Math.max(1e-4, maxX - minX) * item.width),
+      roiHpx: Math.max(1, Math.max(1e-4, maxY - minY) * item.height),
+    };
+  }
+
+  /**
+   * 計算多框自動合併後的統一泳道分隔線比例與拼接交界位置（0..1）
+   */
+  function computeMergedDividers(boxes, boxLaneCounts) {
+    const validBoxes = Array.isArray(boxes) ? boxes.filter((b) => b && Number.isFinite(b.w) && b.w > 0) : [];
+    if (!validBoxes.length) return { dividers: null, spliceFracs: [] };
+    if (validBoxes.length === 1) {
+      const d = Array.isArray(validBoxes[0].dividers) ? validBoxes[0].dividers.slice() : null;
+      return { dividers: d, spliceFracs: [] };
+    }
+    const totalW = validBoxes.reduce((s, b) => s + Math.max(1e-4, b.w), 0);
+    const dividers = [];
+    const spliceFracs = [];
+    let accW = 0;
+    for (let k = 0; k < validBoxes.length; k++) {
+      const b = validBoxes[k];
+      const bw = Math.max(1e-4, b.w);
+      const startF = accW / totalW;
+      const spanF = bw / totalW;
+      const expectedN = Array.isArray(boxLaneCounts) && boxLaneCounts[k] ? boxLaneCounts[k] : (b.dividers?.length || 0) + 1;
+      const innerDivs =
+        Array.isArray(b.dividers) && b.dividers.length === expectedN - 1
+          ? b.dividers
+          : Array.from({ length: Math.max(0, expectedN - 1) }, (_, i) => (i + 1) / expectedN);
+      for (const d of innerDivs) {
+        dividers.push(startF + d * spanF);
+      }
+      accW += bw;
+      if (k < validBoxes.length - 1) {
+        const spliceF = accW / totalW;
+        dividers.push(spliceF);
+        spliceFracs.push(spliceF);
+      }
+    }
+    return { dividers, spliceFracs };
   }
 
   /**
@@ -100,9 +154,7 @@
     const baseSpanX = 1.08;
     let rawIdealH = 0;
     for (const it of items || []) {
-      const { minX, maxX, minY, maxY } = getRoiBounds(it.rois);
-      const roiWpx = Math.max(1, Math.max(1e-4, maxX - minX) * it.width);
-      const roiHpx = Math.max(1, Math.max(1e-4, maxY - minY) * it.height);
+      const { roiWpx, roiHpx } = getItemBoxesPixelMetrics(it);
       const reqHpx = roiHpx * (1 + 2 * padYFrac);
       const hForItem = (sw * reqHpx) / (roiWpx * baseSpanX);
       if (hForItem > rawIdealH) rawIdealH = hForItem;
@@ -125,9 +177,7 @@
     const ar = Number.isFinite(aspect) && aspect > 0 ? aspect : 440 / 54;
     let idealSpan = 1.08;
     for (const it of items || []) {
-      const { minX, maxX, minY, maxY } = getRoiBounds(it.rois);
-      const roiWpx = Math.max(1, Math.max(1e-4, maxX - minX) * it.width);
-      const roiHpx = Math.max(1, Math.max(1e-4, maxY - minY) * it.height);
+      const { roiWpx, roiHpx } = getItemBoxesPixelMetrics(it);
       const reqHpx = roiHpx * (1 + 2 * padYFrac);
       const needSpan = (reqHpx * ar) / roiWpx;
       if (needSpan > idealSpan) idealSpan = needSpan;
@@ -135,9 +185,7 @@
     const spanX = Math.min(1.4, idealSpan);
     let maxVerticalOvercrop = 1;
     for (const it of items || []) {
-      const { minX, maxX, minY, maxY } = getRoiBounds(it.rois);
-      const roiWpx = Math.max(1, Math.max(1e-4, maxX - minX) * it.width);
-      const roiHpx = Math.max(1, Math.max(1e-4, maxY - minY) * it.height);
+      const { roiWpx, roiHpx } = getItemBoxesPixelMetrics(it);
       const reqHpx = Math.max(1, roiHpx * (1 + 2 * padYFrac));
       const actualWinH = (roiWpx * spanX) / ar;
       const ratio = actualWinH / reqHpx;
@@ -158,18 +206,106 @@
   }
 
   /**
-   * 依 ROI 邊界、共用跨度比例與目標長寬比裁切單張條帶，回傳高解析 PNG DataURL
+   * 依 ROI 邊界（或多框自動合併）、共用跨度比例與目標長寬比裁切單張條帶，回傳高解析 PNG DataURL
    */
-  function cropBlotStripDataUrl(adjustedCanvas, rois, padYPct, aspect, sharedSpanX) {
+  function cropBlotStripDataUrl(adjustedCanvas, rois, padYPct, aspect, sharedSpanX, boxes = null) {
     const w = adjustedCanvas.width;
     const h = adjustedCanvas.height;
-    const { minX, maxX, minY, maxY } = getRoiBounds(rois);
-
-    const roiW = Math.max(1e-4, maxX - minX);
-    const roiH = Math.max(1e-4, maxY - minY);
     const parsedPadY = padYPct === "" || padYPct == null ? 5 : Number(padYPct);
     const padYFrac = Math.max(0, Number.isFinite(parsedPadY) ? parsedPadY : 5) / 100;
     const ar = Number.isFinite(aspect) && aspect > 0 ? aspect : 440 / 54;
+
+    const validBoxes = Array.isArray(boxes)
+      ? boxes.filter((b) => b && Number.isFinite(b.x) && b.w > 0 && b.h > 0)
+      : [];
+
+    if (validBoxes.length > 1) {
+      const pixBoxes = validBoxes.map((b) => ({
+        x: b.x * w,
+        y: b.y * h,
+        w: Math.max(1e-4, b.w) * w,
+        h: Math.max(1e-4, b.h) * h,
+        norm: b,
+      }));
+      const totalRoiWpx = pixBoxes.reduce((s, p) => s + p.w, 0);
+      const maxRoiHpx = pixBoxes.reduce((m, p) => Math.max(m, p.h), 0);
+      const reqHpx = maxRoiHpx * (1 + 2 * padYFrac);
+      const spanX =
+        Number.isFinite(sharedSpanX) && sharedSpanX >= 1.0
+          ? sharedSpanX
+          : Math.min(1.4, Math.max(1.08, (reqHpx * ar) / Math.max(1, totalRoiWpx)));
+      const padSidePx = ((spanX - 1) / 2) * totalRoiWpx;
+      const winW = Math.max(1, Math.round(totalRoiWpx * spanX));
+      const winH = Math.max(1, Math.round(winW / ar));
+
+      const cropCanvas = document.createElement("canvas");
+      cropCanvas.width = winW;
+      cropCanvas.height = winH;
+      const ctx = cropCanvas.getContext("2d");
+
+      const totalSrcSpan = totalRoiWpx * spanX;
+      let accSrcX = 0;
+      for (let k = 0; k < pixBoxes.length; k++) {
+        const pb = pixBoxes[k];
+        const isFirst = k === 0;
+        const isLast = k === pixBoxes.length - 1;
+        const extraL = isFirst ? padSidePx : 0;
+        const extraR = isLast ? padSidePx : 0;
+        const srcWinX = pb.x - extraL;
+        const srcWinW = pb.w + extraL + extraR;
+        const cy = pb.y + pb.h / 2;
+        const srcWinY = cy - winH / 2;
+
+        const dstX0 = isFirst ? 0 : Math.round((accSrcX / totalSrcSpan) * winW);
+        accSrcX += srcWinW;
+        const dstX1 = isLast ? winW : Math.round((accSrcX / totalSrcSpan) * winW);
+        const dstW = Math.max(1, dstX1 - dstX0);
+
+        const needsBgFill =
+          srcWinX < 0 || srcWinY < 0 || srcWinX + srcWinW > w || srcWinY + winH > h;
+        if (needsBgFill) {
+          ctx.fillStyle = sampleLocalMembraneBg(
+            adjustedCanvas,
+            pb.norm.x,
+            pb.norm.x + pb.norm.w,
+            pb.norm.y,
+            pb.norm.y + pb.norm.h
+          );
+          ctx.fillRect(dstX0, 0, dstW, winH);
+        }
+
+        const sx0 = Math.max(0, srcWinX);
+        const sy0 = Math.max(0, srcWinY);
+        const sx1 = Math.min(w, srcWinX + srcWinW);
+        const sy1 = Math.min(h, srcWinY + winH);
+        if (sx1 > sx0 && sy1 > sy0) {
+          const dx0 = dstX0 + ((sx0 - srcWinX) / srcWinW) * dstW;
+          const dw = ((sx1 - sx0) / srcWinW) * dstW;
+          const dy0 = sy0 - srcWinY;
+          const dh = sy1 - sy0;
+          ctx.drawImage(adjustedCanvas, sx0, sy0, sx1 - sx0, sy1 - sy0, dx0, dy0, dw, dh);
+        }
+      }
+
+      return {
+        dataUrl: cropCanvas.toDataURL("image/png"),
+        fL: 0.5 - spanX / 2,
+        fR: 0.5 + spanX / 2,
+      };
+    }
+
+    const { minX, maxX, minY, maxY } =
+      validBoxes.length === 1
+        ? {
+            minX: validBoxes[0].x,
+            maxX: validBoxes[0].x + validBoxes[0].w,
+            minY: validBoxes[0].y,
+            maxY: validBoxes[0].y + validBoxes[0].h,
+          }
+        : getRoiBounds(rois);
+
+    const roiW = Math.max(1e-4, maxX - minX);
+    const roiH = Math.max(1e-4, maxY - minY);
 
     const roiWpx = roiW * w;
     const roiHpx = roiH * h;
@@ -233,7 +369,8 @@
     );
     const maxMwW = showMw
       ? strips.reduce((m, s) => {
-          const mwLabel = s.mw ? (/kda/i.test(s.mw) ? s.mw : `${s.mw} kDa`) : "";
+          const mwText = String(s.mw || "").trim();
+          const mwLabel = mwText ? (/kda/i.test(mwText) ? mwText : `${mwText} kDa`) : "";
           return Math.max(m, measureTextWidth(mwLabel, mwFontSize, fontFamily, "400"));
         }, 0)
       : 0;
@@ -246,39 +383,30 @@
     const hasAnyGroupName = Boolean(
       showLaneLabels && groupBrackets && lanes && lanes.some((l) => (l.group || "").trim())
     );
-    const laneFontSize = Math.max(10, fontSize - 2);
-    const groupTitleY = Math.round(fontSize * 1.45);
-    const bracketLineY = groupTitleY + 7;
-    const labelY = hasAnyGroupName
-      ? bracketLineY + Math.round(laneFontSize * 1.55)
-      : Math.round(laneFontSize * 1.85);
-    const topPad = showLaneLabels ? labelY + 12 : 20;
-    const bottomPad = 20;
+    const baseLaneFontSize = Math.max(10, fontSize - 2);
 
-    const totalW = leftPad + stripW + rightPad;
-    const contentH = strips.length
-      ? strips.length * stripH + (strips.length - 1) * rowGap
-      : 80;
-    const totalH = topPad + contentH + bottomPad;
+    // 裁切時左右各有 padX，框內比例 f 對應條帶水平位置
+    const win =
+      cfg.window && Number.isFinite(cfg.window.fL) && cfg.window.fR > cfg.window.fL
+        ? cfg.window
+        : { fL: -0.04, fR: 1.04 };
+    const fracToX = (f) => leftPad + ((f - win.fL) / (win.fR - win.fL)) * stripW;
+    const showSpliceLine = Boolean(cfg.showSpliceLine);
+    const spliceFracs = Array.isArray(cfg.spliceFracs) ? cfg.spliceFracs : [];
 
-    const parts = [];
-    parts.push(
-      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}">`
-    );
-    parts.push(`<rect x="0" y="0" width="${totalW}" height="${totalH}" fill="#ffffff"/>`);
+    // 預先計算泳道邊界、分組區段與全列統一字級（避免同列中短組名很大、長組名縮小造成字體大小不一）
+    const groupSegments = [];
+    const laneLabelItems = [];
+    let uniformGroupFontSize = fontSize;
+    let uniformLaneFontSize = baseLaneFontSize;
 
-    // 頂部泳道與分組標籤（支援依實際 ↔ 分隔線比例對齊泳道中心）
     if (showLaneLabels && lanes && lanes.length) {
       const n = lanes.length;
       const customDivs = Array.isArray(cfg.dividers) && cfg.dividers.length === n - 1 ? cfg.dividers : null;
-      // 裁切時左右各有 padX = 0.04 * roiW，因此框內比例 f 對應條帶寬度 (0.04 + f) / 1.08
-      const win = cfg.window && Number.isFinite(cfg.window.fL) && cfg.window.fR > cfg.window.fL ? cfg.window : { fL: -0.04, fR: 1.04 };
-      const fracToX = (f) => leftPad + ((f - win.fL) / (win.fR - win.fL)) * stripW;
       const equalDivs = Array.from({ length: n - 1 }, (_, i) => (i + 1) / n);
       const laneEdges = [0, ...(customDivs || equalDivs), 1].map(fracToX);
 
       if (hasAnyGroupName) {
-        // 合併連續相同分組名稱繪製橫線與置中分組標題（防窄泳道橫線反轉與長標籤重疊）
         let start = 0;
         while (start < n) {
           const gName = (lanes[start].group || "").trim();
@@ -294,16 +422,11 @@
           if (gName) {
             const rawGW = measureTextWidth(gName, fontSize, fontFamily, "700");
             const maxAllowedGW = Math.max(18, spanW - 4);
-            const gFontSize =
-              rawGW > maxAllowedGW
-                ? Math.max(8, Number(((fontSize * maxAllowedGW) / rawGW).toFixed(1)))
-                : fontSize;
-            parts.push(
-              `<text x="${gMid.toFixed(1)}" y="${groupTitleY}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${gFontSize}" font-weight="700" fill="#111827">${escapeXml(gName)}</text>`
-            );
-            parts.push(
-              `<line x1="${gx1.toFixed(1)}" y1="${bracketLineY}" x2="${gx2.toFixed(1)}" y2="${bracketLineY}" stroke="#111827" stroke-width="1.3"/>`
-            );
+            if (rawGW > maxAllowedGW) {
+              const fitSize = Math.max(8, Number(((fontSize * maxAllowedGW) / rawGW).toFixed(1)));
+              if (fitSize < uniformGroupFontSize) uniformGroupFontSize = fitSize;
+            }
+            groupSegments.push({ gName, gx1, gx2, gMid });
           }
           start = end + 1;
         }
@@ -313,16 +436,63 @@
         const cellW = Math.max(1, laneEdges[i + 1] - laneEdges[i]);
         const cx = (laneEdges[i] + laneEdges[i + 1]) / 2;
         const label = lanes[i].name || `L${i + 1}`;
-        const rawLW = measureTextWidth(label, laneFontSize, fontFamily, "400");
+        const rawLW = measureTextWidth(label, baseLaneFontSize, fontFamily, "400");
         const maxAllowedLW = Math.max(12, cellW - 3);
-        const effLaneFont =
-          rawLW > maxAllowedLW
-            ? Math.max(7.5, Number(((laneFontSize * maxAllowedLW) / rawLW).toFixed(1)))
-            : laneFontSize;
+        if (rawLW > maxAllowedLW) {
+          const fitSize = Math.max(7.5, Number(((baseLaneFontSize * maxAllowedLW) / rawLW).toFixed(1)));
+          if (fitSize < uniformLaneFontSize) uniformLaneFontSize = fitSize;
+        }
+        laneLabelItems.push({ cx, label });
+      }
+    }
+
+    const groupTitleY = Math.round(Math.max(14, uniformGroupFontSize * 1.45));
+    const bracketLineY = groupTitleY + Math.max(5, Math.round(uniformGroupFontSize * 0.5));
+    const labelY = hasAnyGroupName
+      ? bracketLineY + Math.round(uniformLaneFontSize * 1.55)
+      : Math.round(Math.max(14, uniformLaneFontSize * 1.85));
+    const topPad = showLaneLabels ? labelY + 12 : 20;
+    const bottomPad = 20;
+
+    const totalW = leftPad + stripW + rightPad;
+    const contentH = strips.length
+      ? strips.length * stripH + (strips.length - 1) * rowGap
+      : 80;
+    const totalH = topPad + contentH + bottomPad;
+
+    const parts = [];
+    parts.push(
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}">`
+    );
+    parts.push(`<rect x="0" y="0" width="${totalW}" height="${totalH}" fill="#ffffff"/>`);
+
+    // 頂部泳道與分組標籤（全列採用一致字級並對齊泳道中心）
+    if (showLaneLabels && laneLabelItems.length) {
+      for (const seg of groupSegments) {
         parts.push(
-          `<text x="${cx.toFixed(1)}" y="${labelY}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${effLaneFont}" fill="#374151">${escapeXml(label)}</text>`
+          `<text x="${seg.gMid.toFixed(1)}" y="${groupTitleY}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${uniformGroupFontSize}" font-weight="700" fill="#111827">${escapeXml(seg.gName)}</text>`
+        );
+        parts.push(
+          `<line x1="${seg.gx1.toFixed(1)}" y1="${bracketLineY}" x2="${seg.gx2.toFixed(1)}" y2="${bracketLineY}" stroke="#111827" stroke-width="1.3"/>`
         );
       }
+
+      for (const item of laneLabelItems) {
+        parts.push(
+          `<text x="${item.cx.toFixed(1)}" y="${labelY}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${uniformLaneFontSize}" fill="#374151">${escapeXml(item.label)}</text>`
+        );
+      }
+    }
+
+    // 統一將所有裁切遮罩集中於單一 <defs> 區塊，維持乾淨可編輯的 Illustrator / PPT SVG 結構
+    if (strips.length) {
+      const clipDefs = strips
+        .map((_, idx) => {
+          const cy = topPad + idx * (stripH + rowGap);
+          return `<clipPath id="stripClip_${idx}"><rect x="${leftPad}" y="${cy}" width="${stripW}" height="${stripH}"/></clipPath>`;
+        })
+        .join("");
+      parts.push(`<defs>${clipDefs}</defs>`);
     }
 
     // 各蛋白條帶列
@@ -330,7 +500,8 @@
       const y = topPad + idx * (stripH + rowGap);
       const midY = y + stripH / 2 + fontSize * 0.35;
 
-      const mwLabel = strip.mw ? (/kda/i.test(strip.mw) ? strip.mw : `${strip.mw} kDa`) : "";
+      const mwText = String(strip.mw || "").trim();
+      const mwLabel = mwText ? (/kda/i.test(mwText) ? mwText : `${mwText} kDa`) : "";
 
       if (swapLabels) {
         // 左側分子量、右側蛋白名稱
@@ -348,10 +519,20 @@
 
       // 裁切後的條帶圖片（保持原始長寬比裁切，禁止非等比拉伸失真，同時相容新版 href 與舊版 Illustrator xlink:href）
       const clipId = `stripClip_${idx}`;
-      parts.push(`<defs><clipPath id="${clipId}"><rect x="${leftPad}" y="${y}" width="${stripW}" height="${stripH}"/></clipPath></defs>`);
       parts.push(
         `<image x="${leftPad}" y="${y}" width="${stripW}" height="${stripH}" preserveAspectRatio="none" clip-path="url(#${clipId})" href="${strip.dataUrl}" xlink:href="${strip.dataUrl}"/>`
       );
+
+      // 每條蛋白使用自身的實際多框拼接比例，確保拼接白線精準落在該條帶的真實接縫
+      const rowSplices = Array.isArray(strip.spliceFracs) ? strip.spliceFracs : spliceFracs;
+      if (showSpliceLine && rowSplices.length) {
+        for (const sf of rowSplices) {
+          const sx = fracToX(sf);
+          parts.push(
+            `<line x1="${sx.toFixed(1)}" y1="${y}" x2="${sx.toFixed(1)}" y2="${y + stripH}" stroke="#ffffff" stroke-width="2.4" clip-path="url(#${clipId})"/>`
+          );
+        }
+      }
 
       if (showBorder) {
         parts.push(
@@ -452,26 +633,37 @@
   }
 
   /**
-   * 將 SVG 字串轉存為高解析度 PNG Blob（預設 4x 並寫入真實 300 DPI pHYs 中繼資料）
+   * 將 SVG 字串轉存為高解析度 PNG Blob（預設 4x 並寫入真實 300 DPI pHYs 中繼資料，
+   * 並自動防範超寬/超長版面突破瀏覽器 Canvas 單邊 16384px 或總像素上限）
    */
   function svgToPngBlob(svgString, width, height, scale = 4, dpi = 300) {
     return new Promise((resolve, reject) => {
+      const safeW = Math.max(1, Number(width) || 1);
+      const safeH = Math.max(1, Number(height) || 1);
+      const MAX_DIM = 16000;
+      const MAX_AREA = 120000000;
+      const maxScaleDim = Math.min(MAX_DIM / safeW, MAX_DIM / safeH);
+      const maxScaleArea = Math.sqrt(MAX_AREA / (safeW * safeH));
+      // 允許極端超大版面縮放比例低於 1，避免強制拉回 1 導致突破瀏覽器 Canvas 尺寸或記憶體上限
+      const effectiveScale = Math.max(0.1, Math.min(scale, maxScaleDim, maxScaleArea));
+      const effectiveDpi = Math.max(72, Math.round(dpi * (effectiveScale / scale)));
+
       const svgBlob = new Blob([svgString], { type: "image/svg+xml;charset=utf-8" });
       const url = URL.createObjectURL(svgBlob);
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement("canvas");
-        canvas.width = Math.round(width * scale);
-        canvas.height = Math.round(height * scale);
+        canvas.width = Math.max(1, Math.round(safeW * effectiveScale));
+        canvas.height = Math.max(1, Math.round(safeH * effectiveScale));
         const ctx = canvas.getContext("2d");
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.scale(scale, scale);
-        ctx.drawImage(img, 0, 0, width, height);
+        ctx.scale(effectiveScale, effectiveScale);
+        ctx.drawImage(img, 0, 0, safeW, safeH);
         URL.revokeObjectURL(url);
         canvas.toBlob(async (blob) => {
           if (blob) {
-            const withDpi = await injectPngDpi(blob, dpi);
+            const withDpi = await injectPngDpi(blob, effectiveDpi);
             resolve(withDpi);
           } else {
             reject(new Error("PNG 產生失敗"));
@@ -487,6 +679,7 @@
   }
 
   global.BlotLayout = {
+    computeMergedDividers,
     computeRecommendedStripHeight,
     computeSharedHorizontalSpan,
     cropBlotStripDataUrl,

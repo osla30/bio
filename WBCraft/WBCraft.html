@@ -68,6 +68,9 @@
         </div>
       </header>
 
+      <!-- 全域工作區保護警示條（多分頁衝突 / 資產遺失自動存檔鎖定） -->
+      <div id="workspaceAlertBanner" class="workspace-alert-banner" hidden></div>
+
       <!-- 視圖 1：圖片分析與定量 -->
       <section id="view-analysis" class="view-pane is-active">
         <div class="analysis-grid">
@@ -108,6 +111,7 @@
               <div class="canvas-quick-actions">
                 <button type="button" id="autoAlignRoiBtn" class="btn-secondary sm" title="保持外框不變，將內部泳道分隔線恢復為等寬均分">均分分隔線</button>
                 <button type="button" id="applyRoiAllBtn" class="btn-secondary sm" title="將目前長形框與分隔線間距套用至本圖組所有圖片">套用框選至全部</button>
+                <button type="button" id="applyBgAllBtn" class="btn-secondary sm" title="將目前圖片選擇的背景扣除方式（含滾球半徑）套用至所有圖組與全部圖片">套用背景扣除方式至全部</button>
                 <button type="button" id="clearRoiBtn" class="btn-ghost sm" title="清除目前框選，於畫布拖曳重新拉出長形框">清除選區</button>
                 <button type="button" id="resetImageAdjBtn" class="btn-ghost sm">重設影像</button>
               </div>
@@ -121,8 +125,12 @@
               </label>
               <button type="button" id="fitCanvasBtn" class="btn-ghost xs" title="縮放恢復為適應畫布">適應畫布</button>
               <label class="ctrl-item">
-                <span>泳道數</span>
+                <span>總泳道數</span>
                 <input type="number" id="laneCountInput" min="1" max="30" value="6" class="num-sm">
+              </label>
+              <label class="ctrl-item" title="若膜中間有 loading marker 導致泳道不連續，可設定多個框選區域，排版時將自動合併">
+                <span>框選數</span>
+                <input type="number" id="boxCountInput" min="1" max="10" value="1" class="num-sm num-xs">
               </label>
               <label class="ctrl-item">
                 <span>條帶極性</span>
@@ -131,7 +139,7 @@
                   <option value="light">淺色條帶（黑底白帶）</option>
                 </select>
               </label>
-              <label class="ctrl-item" id="bitDepthModeWrap" style="display:none;" title="偵測到 16-bit TIFF 原圖：預設採標準 16-bit (0–65535) 無損定量；若為 12/14-bit 未移位相機原圖可手動切換對應滿量程">
+              <label class="ctrl-item" id="bitDepthModeWrap" style="display:none;" title="偵測到 16-bit 原圖（TIFF / PNG）：預設採標準 16-bit (0–65535) 無損定量；若為 12/14-bit 未移位相機原圖可手動切換對應滿量程">
                 <span>定量位元</span>
                 <select id="bitDepthModeSelect" class="input-compact">
                   <option value="16bit" selected>16-bit 原圖（0–65535，預設）</option>
@@ -143,15 +151,15 @@
               <label class="ctrl-item">
                 <span>背景扣除</span>
                 <select id="bgModeSelect" class="input-compact">
-                  <option value="profile_baseline" selected>ImageJ 峰谷基線扣除 (Gel Analyzer)</option>
-                  <option value="rolling_ball">1D 泳道剖面滾球扣除 (Bio-Rad Rolling Disk)</option>
-                  <option value="local_border">Bio-Rad 局部邊界中位數扣除</option>
+                  <option value="profile_baseline" selected>ROI 上下緣線性基線（仿 ImageJ）</option>
+                  <option value="rolling_ball">1D 滑動拋物面滾球（類似 Bio-Rad 原理）</option>
+                  <option value="local_border">局部上下邊界中位數扣除</option>
                   <option value="none">不扣除背景 (Raw IntDen)</option>
                 </select>
               </label>
-              <label class="ctrl-item" id="rollingRadiusWrap" style="display:none;" title="滾球半徑越大越能保留寬條帶，預設 50px（1D 泳道剖面滾球）">
+              <label class="ctrl-item" id="rollingRadiusWrap" style="display:none;" title="滾球半徑越大越能保留寬條帶與弱訊號線性度，預設 100px（1D 泳道剖面滾球）">
                 <span>滾球半徑</span>
-                <input type="number" id="rollingRadiusInput" min="10" max="250" step="5" value="50" class="num-sm">
+                <input type="number" id="rollingRadiusInput" min="10" max="500" step="5" value="100" class="num-sm">
                 <span>px</span>
               </label>
               <label class="ctrl-item" title="僅調整預覽與排版視覺，不影響原圖灰階定量">
@@ -176,6 +184,12 @@
               <button type="button" id="flipHBtn" class="btn-ghost xs" title="水平翻轉">⇄</button>
             </div>
 
+            <div id="boxConfigBar" class="box-config-bar" hidden>
+              <span class="box-config-title">各框泳道數：</span>
+              <div id="boxLaneInputsWrap" class="box-lane-inputs"></div>
+              <span id="boxConfigStatus" class="box-config-status"></span>
+            </div>
+
             <div id="polarityWarnBanner" class="polarity-warn-banner" hidden></div>
 
             <div id="canvasStage" class="canvas-stage">
@@ -186,7 +200,7 @@
               <canvas id="blotCanvas" hidden></canvas>
             </div>
             <div class="canvas-footer-hint">
-              <span><b style="color:#047857;">✓ 操作方式：</b>在圖片空白處拖曳即可拉出長形測量框並自動等分泳道；拖曳上方 <b>↔</b> 按鈕可微調各泳道間距；拖曳外框邊角可縮放或移動整組框選（亮度/對比僅供預覽，定量永遠鎖定原圖像素）。</span>
+              <span><b style="color:#047857;">✓ 操作方式：</b>在圖片空白處拖曳即可拉出測量框並自動等分泳道（多框模式可依序拉出框框 A、B… 避開中間 marker，最多不超過設定框選數）；拖曳上方 <b>↔</b> 按鈕可微調泳道間距；拖曳外框邊角可縮放或移動；誤操作可按 <b>Ctrl+Z</b> 復原（亮度/對比僅供預覽，定量永遠鎖定原圖像素）。</span>
             </div>
           </div>
 
@@ -320,6 +334,10 @@
               <label class="ctrl-check">
                 <input type="checkbox" id="layoutGroupBrackets" checked>
                 <span>以分組橫線彙整相同分組</span>
+              </label>
+              <label class="ctrl-check" id="layoutSpliceLineRow" hidden title="於多框自動合併的拼接交界處繪製白色分隔線，符合期刊標示非連續泳道之規範">
+                <input type="checkbox" id="layoutShowSpliceLine">
+                <span>多框合併處顯示拼接分隔線</span>
               </label>
             </div>
 
@@ -486,6 +504,7 @@
                     <tr>
                       <th>比較組別</th>
                       <th id="statsPairwiseDiffHead" class="num-cell">均值差 (A − B)</th>
+                      <th id="statsPairwiseStatDiffHead" class="num-cell" hidden>檢定尺度均值差</th>
                       <th id="statsPairwiseStatHead" class="num-cell">q 值</th>
                       <th id="statsPairwisePHead" class="num-cell">Tukey 校正 p 值</th>
                       <th>顯著性</th>
@@ -541,15 +560,16 @@
           <ul class="help-list">
             <li>支援不限張數上傳 <b>PNG / JPG / WebP / 未壓縮 8-bit 與 16-bit TIFF</b>。</li>
             <li>檔名若含 <code>actin</code>、<code>gapdh</code>、<code>tubulin</code>、<code>vinculin</code>、<code>lamin</code>、<code>hsp90</code>、<code>histone</code>，系統會自動標記為<b>內參蛋白</b>並設為內參基準。</li>
-            <li>若上傳 <b>未壓縮 16-bit 灰階或 RGB TIFF</b>，系統會自動預設啟用<b>原生 16-bit（0–65535）無損線性定量</b>，並提供手動切換 14-bit / 12-bit 相機滿量程以確保跨圖尺度一致；註：瀏覽器解碼 PNG 時會自動降至 8-bit，僅未壓縮 TIFF 可保留原生 16-bit 精度。</li>
+            <li>若上傳 <b>未壓縮 16-bit TIFF</b> 或 <b>非交錯 16-bit PNG</b>，系統會自動保留原生 16-bit（0–65535）無損線性定量，並提供手動切換 14-bit / 12-bit 相機滿量程以確保跨圖尺度一致；若遇無法無損解碼的特殊 16-bit PNG 會主動提示降級為 8-bit。</li>
           </ul>
 
-          <h4>2. ROI 框選與泳道微調</h4>
+          <h4>2. ROI 框選與泳道微調（支援不連續多框選）</h4>
           <ul class="help-list">
-            <li><b>拉出測量框</b>：在圖片空白處按住滑鼠拖曳，即會建立長形測量框並依泳道數（1–30）自動等分；輕點空白處不會誤清現有框選。</li>
+            <li><b>單框模式（框選數 = 1）</b>：在圖片空白處按住滑鼠拖曳，即會建立長形測量框並依總泳道數（1–30）自動等分；輕點空白處不會誤清現有框選。</li>
+            <li><b>多框模式（避開中間 Loading Marker）</b>：將<b>框選數</b>設為 2（或以上），設定各框泳道數（如總泳道數 9、框框 A = 5、框框 B = 4），即可於畫布依序拖曳拉出對應泳道數的框框 A、框框 B，達上限後不會誤增額外框框；點框框右上角 <code>✕</code> 可單獨重畫該框。</li>
             <li><b>微調泳道寬度</b>：拖曳分隔線上方的 <code>↔</code> 按鈕（或直接拖曳垂直分隔線）即可單獨調整每道寬度。</li>
             <li><b>移動與縮放</b>：拖曳框內可整組移動；拖曳外框四角或邊線可縮放大小。</li>
-            <li><b>套用框選至全部</b>：調好一張圖的框選與間距後，點選此鈕可一鍵套用到同圖組所有蛋白圖；點選<b>均分分隔線</b>可恢復等寬。</li>
+            <li><b>套用框選至全部 / 套用背景扣除方式至全部</b>：調好一張圖的框選（含多框位置）與間距後，點選「套用框選至全部」可套用到同圖組所有蛋白圖；點選「套用背景扣除方式至全部」則可將目前的背景扣除法（含滾球半徑）一鍵同步至<b>所有圖組的全部圖片</b>；點選<b>均分分隔線</b>可恢復等寬。</li>
           </ul>
 
           <h4>3. 背景扣除演算法對照</h4>
@@ -562,16 +582,16 @@
             </thead>
             <tbody>
               <tr>
-                <td><b>ImageJ 峰谷基線扣除</b>（預設）</td>
-                <td>連接 ROI 上下邊緣中位數形成線性基線，最貼近 ImageJ Gel Analyzer 流程。</td>
+                <td><b>ROI 上下緣線性基線（仿 ImageJ）</b>（預設）</td>
+                <td>連接 ROI 上下外緣 2 px 區域的中位數形成線性基線（若 ROI 貼近圖片邊緣則自動採用另一側外緣作為平坦基線），概念貼近 ImageJ Gel Analyzer。</td>
               </tr>
               <tr>
-                <td><b>1D 泳道剖面滾球扣除</b></td>
-                <td>沿泳道垂直方向計算 1D 滾球下包絡線（類似 Bio-Rad Image Lab Rolling Disk，並已跨 8/16-bit 量程歸一化），適合背景漸層不均的膜；可自訂滾球半徑（10–250 px，預設 50 px）。</td>
+                <td><b>1D 滑動拋物面滾球（類似 Bio-Rad 原理）</b></td>
+                <td>沿泳道垂直方向以 1D 拋物面形態學開運算估算背景包絡線（依全圖實際動態範圍歸一化，跨 12/14/16-bit 一致），適合背景漸層不均的膜；可自訂滾球半徑（10–500 px，預設 100 px）。</td>
               </tr>
               <tr>
-                <td><b>Bio-Rad 局部邊界中位數扣除</b></td>
-                <td>取 ROI 上下外緣 3 px 區域中位數作為局部背景扣除。</td>
+                <td><b>局部上下邊界中位數扣除</b></td>
+                <td>取 ROI 上下外緣 3 px 區域中位數作為局部背景扣除（不取左右鄰近泳道以避免滲出訊號干擾）。</td>
               </tr>
               <tr>
                 <td><b>不扣除背景 (Raw IntDen)</b></td>
@@ -589,7 +609,7 @@
         <div class="help-panel" data-help-panel="layout">
           <h4>自動裁切對齊與期刊版面設定</h4>
           <ul class="help-list">
-            <li><b>依 ROI 自動裁切</b>：系統會自動抓取每張蛋白圖的測量框區域，並依自訂的 <code>↔</code> 分隔線比例對齊上方泳道與分組標籤。</li>
+            <li><b>依 ROI 自動裁切與多框合併</b>：系統會自動抓取每張蛋白圖的測量框區域；若為多框模式（如框框 A + 框框 B），排版時會自動跳過中間 Marker 並無縫合併成單一條帶，並依自訂的 <code>↔</code> 分隔線比例對齊上方泳道與分組標籤（亦可勾選「多框合併處顯示拼接分隔線」符合期刊規範）。</li>
             <li><b>版面細調</b>：可調整條帶顯示高度/寬度、列間距、裁切上下留白 (%)、字型（內建 <b>Arial 期刊標準</b> / Times New Roman / 微軟正黑體）與字型大小。</li>
             <li><b>標籤與邊框</b>：可開關條帶外框線並調整粗細、顯示分子量 (kDa)、切換「左 kDa / 右蛋白」，以及勾選<b>「以分組橫線彙整相同分組」</b>，將連續相同組名自動加上置中標題與橫線。</li>
             <li><b>排序與隱藏</b>：在左下角「條帶排序與顯示」勾選要納入排版的蛋白，並用 <code>↑</code> <code>↓</code> 調整順序（通常將內參移至最下方）。</li>

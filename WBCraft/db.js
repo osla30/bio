@@ -20,9 +20,51 @@
   let dbPromise = null;
   let lastLoadError = null;
   let lastMissingAssetCount = 0;
+  let lastMissingRaw16Count = 0;
   let persistedAssetKeys = new Set();
   let assetKeySeq = 0;
   let opQueue = Promise.resolve();
+  let knownRevision = 0;
+  let conflictDetected = false;
+  let conflictListener = null;
+  const tabId = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  let syncChannel = null;
+
+  try {
+    if (typeof global.BroadcastChannel === "function") {
+      syncChannel = new global.BroadcastChannel("WBCraftStudioSync");
+      syncChannel.onmessage = (evt) => {
+        const msg = evt?.data;
+        if (!msg || msg.tabId === tabId) return;
+        if (msg.type === "saved" && Number.isFinite(msg.revision) && msg.revision > knownRevision) {
+          conflictDetected = true;
+          if (typeof conflictListener === "function") {
+            conflictListener({ type: "remote_save", remoteRevision: msg.revision, localRevision: knownRevision });
+          }
+        } else if (msg.type === "cleared") {
+          conflictDetected = true;
+          if (typeof conflictListener === "function") {
+            conflictListener({ type: "remote_clear", remoteRevision: 0, localRevision: knownRevision });
+          }
+        }
+      };
+    }
+  } catch {
+    syncChannel = null;
+  }
+
+  function broadcastSync(payload) {
+    if (!syncChannel) return;
+    try {
+      syncChannel.postMessage({ ...payload, tabId });
+    } catch {}
+  }
+
+  function isAutoSaveLocked() {
+    return Boolean(
+      lastLoadError || lastMissingAssetCount > 0 || lastMissingRaw16Count > 0 || conflictDetected
+    );
+  }
 
   function enqueueWrite(task) {
     const next = opQueue.then(task, task);
@@ -69,6 +111,13 @@
         return;
       }
       const req = global.indexedDB.open(DB_NAME, DB_VERSION);
+      let settled = false;
+      const openTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        dbPromise = null;
+        reject(new Error("IndexedDB 開啟逾時（可能被其他分頁鎖定或瀏覽器隱私模式阻擋）"));
+      }, 5000);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE_NAME)) {
@@ -80,6 +129,12 @@
       };
       req.onsuccess = () => {
         const db = req.result;
+        if (settled) {
+          db.close();
+          return;
+        }
+        settled = true;
+        clearTimeout(openTimer);
         db.onversionchange = () => {
           db.close();
           dbPromise = null;
@@ -90,6 +145,9 @@
         resolve(db);
       };
       req.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(openTimer);
         dbPromise = null;
         reject(req.error);
       };
@@ -103,6 +161,8 @@
   async function loadWorkspace() {
     lastLoadError = null;
     lastMissingAssetCount = 0;
+    lastMissingRaw16Count = 0;
+    conflictDetected = false;
     try {
       const db = await openDB();
       const hasAssetsStore = db.objectStoreNames.contains(ASSETS_STORE);
@@ -129,6 +189,7 @@
       });
 
       persistedAssetKeys = new Set(existingKeys);
+      knownRevision = Number.isFinite(Number(saved?.storageRevision)) ? Number(saved.storageRevision) : 0;
       if (!saved || !Array.isArray(saved.groups)) return saved;
 
       // 蒐集所有需要還原的獨立資產鍵值（去重後一次批次讀取）
@@ -175,14 +236,20 @@
                 lastMissingAssetCount += 1;
               }
             }
-            if (!b.raw16 && b.raw16AssetKey && loadedAssets.has(b.raw16AssetKey)) {
-              const rawVal = loadedAssets.get(b.raw16AssetKey);
-              if (rawVal instanceof Uint16Array) {
-                b.raw16 = rawVal;
-              } else if (rawVal instanceof ArrayBuffer) {
-                b.raw16 = new Uint16Array(rawVal);
-              } else if (rawVal && rawVal.buffer instanceof ArrayBuffer) {
-                b.raw16 = new Uint16Array(rawVal.buffer, rawVal.byteOffset || 0, Math.floor((rawVal.byteLength || 0) / 2));
+            if (!b.raw16 && b.raw16AssetKey) {
+              if (loadedAssets.has(b.raw16AssetKey)) {
+                const rawVal = loadedAssets.get(b.raw16AssetKey);
+                if (rawVal instanceof Uint16Array) {
+                  b.raw16 = rawVal;
+                } else if (rawVal instanceof ArrayBuffer) {
+                  b.raw16 = new Uint16Array(rawVal);
+                } else if (rawVal && rawVal.buffer instanceof ArrayBuffer) {
+                  b.raw16 = new Uint16Array(rawVal.buffer, rawVal.byteOffset || 0, Math.floor((rawVal.byteLength || 0) / 2));
+                } else {
+                  lastMissingRaw16Count += 1;
+                }
+              } else {
+                lastMissingRaw16Count += 1;
               }
             }
           }
@@ -294,36 +361,20 @@
     };
   }
 
-  async function syncPersistedAssetKeys(db) {
-    if (!db.objectStoreNames.contains(ASSETS_STORE)) {
-      persistedAssetKeys = new Set();
-      return;
-    }
-    const keys = await new Promise((resolve, reject) => {
-      const tx = db.transaction(ASSETS_STORE, "readonly");
-      const req = tx.objectStore(ASSETS_STORE).getAllKeys();
-      let res = [];
-      req.onsuccess = () => {
-        res = Array.isArray(req.result) ? req.result : [];
-      };
-      tx.oncomplete = () => resolve(res);
-      tx.onerror = () => reject(tx.error || new Error("讀取資產鍵清單失敗"));
-      tx.onabort = () => reject(tx.error || new Error("讀取資產鍵清單中止"));
-    });
-    persistedAssetKeys = new Set(keys);
-  }
-
   async function saveWorkspace(data, force = false) {
     return enqueueWrite(async () => {
-      if (lastLoadError && !force) {
-        console.warn("先前資料庫讀取失敗，已中止自動寫入以免覆蓋原有資料。");
+      if (isAutoSaveLocked() && !force) {
+        console.warn("資料庫處於保護鎖定狀態（讀取異常、資產遺失或多分頁衝突），已中止自動寫入以免覆蓋資料。");
         return false;
       }
       try {
         const db = await openDB();
-        // 每次寫入前向 IndexedDB 同步最新資產鍵，避免多分頁同時開啟時快取脫鉤導致遺失或誤刪
-        await syncPersistedAssetKeys(db);
-        const { lightState, newAssets, orphanKeys } = dehydrateStateForStorage(data);
+        // 在單一 readwrite 交易內先檢核 storageRevision 樂觀鎖與目前資產鍵，
+        // 避免多分頁同時開啟時舊分頁覆寫新分頁狀態或將新分頁的圖片當成孤兒刪除。
+        let wroteRevision = knownRevision;
+        let writtenNewKeys = [];
+        let deletedOrphanKeys = [];
+        let abortedByConflict = false;
 
         await new Promise((resolve, reject) => {
           const tx = db.transaction([STORE_NAME, ASSETS_STORE], "readwrite");
@@ -331,20 +382,77 @@
           const assetsStore = tx.objectStore(ASSETS_STORE);
           tx.oncomplete = () => resolve();
           tx.onerror = () => reject(tx.error || new Error("IndexedDB 寫入失敗"));
-          tx.onabort = () => reject(tx.error || new Error("IndexedDB 寫入中止"));
+          tx.onabort = () => {
+            if (abortedByConflict) resolve();
+            else reject(tx.error || new Error("IndexedDB 寫入中止"));
+          };
 
-          for (const [key, val] of newAssets.entries()) {
-            assetsStore.put(val, key);
-          }
-          for (const oldKey of orphanKeys) {
-            assetsStore.delete(oldKey);
-          }
-          stateStore.put(lightState, STATE_KEY);
+          const stateReq = stateStore.get(STATE_KEY);
+          const keysReq = assetsStore.getAllKeys();
+          let stateReady = false;
+          let keysReady = false;
+          let storedState = null;
+          let storedKeys = [];
+
+          const proceed = () => {
+            if (!stateReady || !keysReady) return;
+            const dbRevision = Number.isFinite(Number(storedState?.storageRevision))
+              ? Number(storedState.storageRevision)
+              : 0;
+            if (!force && dbRevision > knownRevision) {
+              abortedByConflict = true;
+              conflictDetected = true;
+              try {
+                tx.abort();
+              } catch {}
+              return;
+            }
+            persistedAssetKeys = new Set(storedKeys);
+            const { lightState, newAssets, orphanKeys } = dehydrateStateForStorage(data);
+            wroteRevision = Math.max(knownRevision, dbRevision) + 1;
+            lightState.storageRevision = wroteRevision;
+            writtenNewKeys = [...newAssets.keys()];
+            deletedOrphanKeys = orphanKeys.slice();
+
+            for (const [key, val] of newAssets.entries()) {
+              assetsStore.put(val, key);
+            }
+            for (const oldKey of orphanKeys) {
+              assetsStore.delete(oldKey);
+            }
+            stateStore.put(lightState, STATE_KEY);
+          };
+
+          stateReq.onsuccess = () => {
+            storedState = stateReq.result || null;
+            stateReady = true;
+            proceed();
+          };
+          keysReq.onsuccess = () => {
+            storedKeys = Array.isArray(keysReq.result) ? keysReq.result : [];
+            keysReady = true;
+            proceed();
+          };
         });
 
-        for (const key of newAssets.keys()) persistedAssetKeys.add(key);
-        for (const oldKey of orphanKeys) persistedAssetKeys.delete(oldKey);
-        lastLoadError = null;
+        if (abortedByConflict) {
+          console.warn("偵測到其他分頁已儲存較新版本（storageRevision 衝突），已中止寫入以防資料遺失。");
+          if (typeof conflictListener === "function") {
+            conflictListener({ type: "write_conflict", localRevision: knownRevision });
+          }
+          return false;
+        }
+
+        knownRevision = wroteRevision;
+        for (const key of writtenNewKeys) persistedAssetKeys.add(key);
+        for (const oldKey of deletedOrphanKeys) persistedAssetKeys.delete(oldKey);
+        if (force) {
+          lastLoadError = null;
+          lastMissingAssetCount = 0;
+          lastMissingRaw16Count = 0;
+          conflictDetected = false;
+        }
+        broadcastSync({ type: "saved", revision: knownRevision });
         return true;
       } catch (err) {
         console.warn("IndexedDB 寫入失敗：", err);
@@ -357,6 +465,9 @@
     return enqueueWrite(async () => {
       lastLoadError = null;
       lastMissingAssetCount = 0;
+      lastMissingRaw16Count = 0;
+      conflictDetected = false;
+      knownRevision = 0;
       try {
         const db = await openDB();
         const stores = db.objectStoreNames.contains(ASSETS_STORE)
@@ -379,6 +490,7 @@
       try {
         global.localStorage.removeItem(STATE_KEY);
       } catch {}
+      broadcastSync({ type: "cleared" });
       return true;
     });
   }
@@ -389,6 +501,21 @@
     clearWorkspace,
     hasLoadError: () => Boolean(lastLoadError),
     getMissingAssetCount: () => lastMissingAssetCount,
+    getMissingRaw16Count: () => lastMissingRaw16Count,
+    hasConflict: () => Boolean(conflictDetected),
+    isAutoSaveLocked,
+    onConflict: (fn) => {
+      conflictListener = typeof fn === "function" ? fn : null;
+    },
+    clearConflict: () => {
+      conflictDetected = false;
+    },
+    unlockAutoSave: () => {
+      lastLoadError = null;
+      lastMissingAssetCount = 0;
+      lastMissingRaw16Count = 0;
+      conflictDetected = false;
+    },
     clearLoadError: () => {
       lastLoadError = null;
     },
