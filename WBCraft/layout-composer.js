@@ -364,8 +364,11 @@
         }
       }
 
+      const dataUrl = cropCanvas.toDataURL("image/png");
+      cropCanvas.width = 0;
+      cropCanvas.height = 0;
       return {
-        dataUrl: cropCanvas.toDataURL("image/png"),
+        dataUrl,
         fL: 0.5 - spanX / 2,
         fR: 0.5 + spanX / 2,
       };
@@ -425,8 +428,11 @@
         0,
         winW
       );
+      const dataUrl = cropCanvas.toDataURL("image/png");
+      cropCanvas.width = 0;
+      cropCanvas.height = 0;
       return {
-        dataUrl: cropCanvas.toDataURL("image/png"),
+        dataUrl,
         fL: 0.5 - spanX / 2,
         fR: 0.5 + spanX / 2,
       };
@@ -445,8 +451,11 @@
       ctx.drawImage(adjustedCanvas, ix0, iy0, ix1 - ix0, iy1 - iy0, ix0 - winX, iy0 - winY, ix1 - ix0, iy1 - iy0);
     }
 
+    const dataUrl = cropCanvas.toDataURL("image/png");
+    cropCanvas.width = 0;
+    cropCanvas.height = 0;
     return {
-      dataUrl: cropCanvas.toDataURL("image/png"),
+      dataUrl,
       fL: 0.5 - spanX / 2,
       fR: 0.5 + spanX / 2,
     };
@@ -656,10 +665,12 @@
         );
       }
 
-      // 裁切後的條帶圖片（保持原始長寬比裁切，禁止非等比拉伸失真，同時相容新版 href 與舊版 Illustrator xlink:href）
+      // 裁切後的條帶圖片（保持原始長寬比裁切，禁止非等比拉伸失真；匯出 SVG 時保留 xlink:href 相容舊版 Illustrator，預覽時僅輸出 href 以減半記憶體）
       const clipId = `stripClip_${idx}`;
+      const includeXlinkHref = cfg.includeXlinkHref !== false;
+      const xlinkAttr = includeXlinkHref ? ` xlink:href="${strip.dataUrl}"` : "";
       parts.push(
-        `<image x="${leftPad}" y="${y}" width="${stripW}" height="${stripH}" preserveAspectRatio="none" clip-path="url(#${clipId})" href="${strip.dataUrl}" xlink:href="${strip.dataUrl}"/>`
+        `<image x="${leftPad}" y="${y}" width="${stripW}" height="${stripH}" preserveAspectRatio="none" clip-path="url(#${clipId})" href="${strip.dataUrl}"${xlinkAttr}/>`
       );
 
       // 每條蛋白使用自身的實際多框拼接比例，確保拼接白線精準落在該條帶的真實接縫
@@ -801,6 +812,8 @@
         ctx.drawImage(img, 0, 0, safeW, safeH);
         URL.revokeObjectURL(url);
         canvas.toBlob(async (blob) => {
+          canvas.width = 0;
+          canvas.height = 0;
           if (blob) {
             const withDpi = await injectPngDpi(blob, effectiveDpi);
             withDpi.effectiveDpi = effectiveDpi;

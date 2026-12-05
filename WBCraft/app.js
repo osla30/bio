@@ -11,12 +11,88 @@
     stats: "條帶統計繪圖",
   };
 
+  function releaseCanvasMemory(canvas) {
+    if (!canvas) return;
+    try {
+      canvas.width = 0;
+      canvas.height = 0;
+    } catch {}
+  }
+
+  function createLruCache(maxSize, onEvict = null) {
+    const map = new Map();
+    const evictEntry = (val, key) => {
+      if (typeof onEvict === "function" && val !== undefined) {
+        try {
+          onEvict(val, key);
+        } catch {}
+      }
+    };
+    return {
+      get(key) {
+        if (!map.has(key)) return undefined;
+        const val = map.get(key);
+        map.delete(key);
+        map.set(key, val);
+        return val;
+      },
+      set(key, val) {
+        if (map.has(key)) {
+          const prev = map.get(key);
+          map.delete(key);
+          if (prev !== val) evictEntry(prev, key);
+        }
+        map.set(key, val);
+        while (map.size > maxSize) {
+          const oldestKey = map.keys().next().value;
+          const oldestVal = map.get(oldestKey);
+          map.delete(oldestKey);
+          evictEntry(oldestVal, oldestKey);
+        }
+      },
+      has(key) {
+        return map.has(key);
+      },
+      delete(key) {
+        if (!map.has(key)) return false;
+        const val = map.get(key);
+        map.delete(key);
+        evictEntry(val, key);
+        return true;
+      },
+      clear() {
+        for (const [k, v] of map.entries()) {
+          evictEntry(v, k);
+        }
+        map.clear();
+      },
+      get size() {
+        return map.size;
+      },
+    };
+  }
+
   let state = null;
   let activeView = "analysis";
-  let imageCache = new Map(); // blotId -> HTMLImageElement
-  let adjustedCache = new Map(); // blotId -> { key, canvas } (視覺預覽/排版用)
-  let rawGeoCache = new Map(); // blotId -> { key, canvas, raw16Info } (期刊級原圖定量用)
+  // 有界 LRU 快取：僅常駐最近使用的數張全尺寸影像與離屏 Canvas，淘汰時主動歸零畫布並釋放 ObjectURL
+  let imageCache = createLruCache(6, (entry) => {
+    if (entry?.objectUrl) {
+      try { URL.revokeObjectURL(entry.objectUrl); } catch {}
+    }
+    if (entry?.img) {
+      try { entry.img.src = ""; } catch {}
+    }
+  }); // blotId -> { img, objectUrl }
+  let adjustedCache = createLruCache(4, (entry) => {
+    releaseCanvasMemory(entry?.canvas);
+  }); // blotId -> { key, canvas } (視覺預覽/排版用)
+  let rawGeoCache = createLruCache(3, (entry) => {
+    releaseCanvasMemory(entry?.canvas);
+  }); // blotId -> { key, canvas, raw16Info } (期刊級原圖定量用)
+  let raw16Cache = createLruCache(3); // raw16AssetKey -> Uint16Array (按需載入 16-bit 原始像素)
+  let layoutStripCache = createLruCache(64); // stripCacheKey -> cropped PNG dataUrl (排版裁切快取)
   let lastLayoutSvg = null;
+  let lastLayoutSvgArgs = null;
   let lastStatsSvg = null;
   let lastStatsExportData = null;
   let autoSwitchedFromMethod = null;
@@ -31,6 +107,10 @@
   let dragRenderRafId = 0;
   let quantParamToken = 0;
   let isApplyingBgAll = false;
+  let isUploadingFiles = false;
+  let isBusyBackup = false;
+  let pendingSaveAfterBusy = false;
+  let thumbBackfillToken = 0;
   let statsGroupsInitialized = false;
   const knownStatsGroupIds = new Set();
   const verifiedDataUrls = new Set();
@@ -226,7 +306,11 @@
     return cleaned || fallback;
   }
 
-  function hasValidRaw16(blot) {
+  function hasBlotImageSource(blot) {
+    return Boolean(blot && (blot._imgBlob instanceof Blob || blot.dataUrl || blot.imgAssetKey));
+  }
+
+  function hasInlineRaw16(blot) {
     return Boolean(
       blot &&
         blot.raw16 &&
@@ -237,16 +321,114 @@
     );
   }
 
+  function hasValidRaw16(blot) {
+    if (hasInlineRaw16(blot)) return true;
+    return Boolean(
+      blot &&
+        blot.hasRaw16 &&
+        blot.raw16AssetKey &&
+        blot.width > 0 &&
+        blot.height > 0
+    );
+  }
+
   function pruneVerifiedDataUrls(candidateUrls) {
     if (!candidateUrls || !candidateUrls.length) return;
     const stillUsed = new Set();
     for (const g of state?.groups || []) {
       for (const b of g.blots || []) {
         if (b.dataUrl) stillUsed.add(b.dataUrl);
+        if (b.thumbDataUrl) stillUsed.add(b.thumbDataUrl);
       }
     }
     for (const url of candidateUrls) {
       if (url && !stillUsed.has(url)) verifiedDataUrls.delete(url);
+    }
+  }
+
+  function yieldToMain() {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  function showTaskProgress(label, current, total, subText = "") {
+    const host = document.getElementById("taskProgressHost");
+    const labelEl = document.getElementById("taskProgressLabel");
+    const pctEl = document.getElementById("taskProgressPct");
+    const fillEl = document.getElementById("taskProgressFill");
+    const subEl = document.getElementById("taskProgressSub");
+    if (!host) return;
+    const safeTotal = Math.max(1, Number(total) || 1);
+    const safeCur = Math.max(0, Math.min(safeTotal, Number(current) || 0));
+    const pct = Math.round((safeCur / safeTotal) * 100);
+    if (labelEl) labelEl.textContent = label || "處理中...";
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (fillEl) fillEl.style.width = `${pct}%`;
+    if (subEl) {
+      subEl.textContent = subText || "";
+      subEl.hidden = !subText;
+    }
+    host.hidden = false;
+  }
+
+  function hideTaskProgress() {
+    const host = document.getElementById("taskProgressHost");
+    if (host) host.hidden = true;
+  }
+
+  function clearBlotCaches(blotId, raw16AssetKey = "") {
+    if (blotId) {
+      imageCache.delete(blotId);
+      adjustedCache.delete(blotId);
+      rawGeoCache.delete(blotId);
+    }
+    if (raw16AssetKey) {
+      // 僅在沒有其他圖組共用同一個 raw16AssetKey 時才移出快取
+      let stillShared = false;
+      for (const g of state?.groups || []) {
+        for (const b of g.blots || []) {
+          if (b.id !== blotId && b.raw16AssetKey === raw16AssetKey) {
+            stillShared = true;
+            break;
+          }
+        }
+        if (stillShared) break;
+      }
+      if (!stillShared) raw16Cache.delete(raw16AssetKey);
+    }
+  }
+
+  function clearAllImageCaches() {
+    imageCache.clear();
+    adjustedCache.clear();
+    rawGeoCache.clear();
+    raw16Cache.clear();
+    layoutStripCache.clear();
+    verifiedDataUrls.clear();
+  }
+
+  /**
+   * 圖片與 16-bit 原始陣列確認已安全寫入 IndexedDB 後，主動釋放 state 內的記憶體副本，
+   * 讓非作用中圖片改由 IndexedDB 按需載入（Lazy Load），大幅壓低大量 TIFF 時的常駐 RAM。
+   */
+  function releasePersistedMemory() {
+    if (!window.BlotDB?.hasPersistedAsset || !state?.groups) return;
+    const activeBlotId = state.activeBlotId;
+    for (const g of state.groups) {
+      for (const b of g.blots || []) {
+        if (b.imgAssetKey && window.BlotDB.hasPersistedAsset(b.imgAssetKey)) {
+          b._imgBlob = null;
+          delete b.dataUrl;
+        }
+        if (b.raw16AssetKey && window.BlotDB.hasPersistedAsset(b.raw16AssetKey)) {
+          if (b.raw16 instanceof Uint16Array) {
+            if (b.id === activeBlotId && !raw16Cache.has(b.raw16AssetKey)) {
+              raw16Cache.set(b.raw16AssetKey, b.raw16);
+            }
+            b.raw16 = null;
+          }
+          b.hasRaw16 = true;
+        }
+      }
     }
   }
 
@@ -520,6 +702,10 @@
   }
 
   function scheduleSave() {
+    if (isBusyBackup || isUploadingFiles) {
+      pendingSaveAfterBusy = true;
+      return;
+    }
     const badge = document.getElementById("saveStatusBadge");
     if (window.BlotDB.isAutoSaveLocked ? window.BlotDB.isAutoSaveLocked() : window.BlotDB.hasLoadError?.()) {
       if (badge) badge.textContent = getLockedBadgeText() || "已鎖定自動存檔";
@@ -528,8 +714,10 @@
     if (badge) badge.textContent = "儲存中...";
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
+      saveTimer = null;
       const ok = await window.BlotDB.saveWorkspace(state);
       if (ok) {
+        releasePersistedMemory();
         if (badge) badge.textContent = "已自動儲存於本機";
       } else if (window.BlotDB.hasConflict && window.BlotDB.hasConflict()) {
         if (badge) badge.textContent = "多分頁衝突（已鎖定自動存檔）";
@@ -543,11 +731,54 @@
     }, 350);
   }
 
+  async function getBlotImageBlob(blot) {
+    if (!blot) return null;
+    if (blot._imgBlob instanceof Blob) return blot._imgBlob;
+    if (blot.dataUrl) {
+      const blob = window.BlotDB.dataUrlToBlob ? window.BlotDB.dataUrlToBlob(blot.dataUrl) : null;
+      if (blob) {
+        blot._imgBlob = blob;
+        delete blot.dataUrl;
+        return blob;
+      }
+    }
+    if (blot.imgAssetKey && window.BlotDB.getAsset) {
+      const blob = await window.BlotDB.getAsset(blot.imgAssetKey, "image");
+      if (blob instanceof Blob) return blob;
+    }
+    return null;
+  }
+
+  async function ensureRaw16Loaded(blot, cacheInLru = true) {
+    if (!blot) return null;
+    if (hasInlineRaw16(blot)) return blot.raw16;
+    if (!blot.raw16AssetKey || !blot.width || !blot.height) return null;
+    const cached = raw16Cache.get(blot.raw16AssetKey);
+    if (cached && cached.length === blot.width * blot.height) return cached;
+    if (!window.BlotDB.getAsset) return null;
+    const loaded = await window.BlotDB.getAsset(blot.raw16AssetKey, "raw16");
+    if (loaded instanceof Uint16Array && loaded.length === blot.width * blot.height) {
+      if (cacheInLru) raw16Cache.set(blot.raw16AssetKey, loaded);
+      return loaded;
+    }
+    return null;
+  }
+
   async function ensureImageLoaded(blot) {
-    if (imageCache.has(blot.id)) return imageCache.get(blot.id);
-    const img = await window.BlotQuant.loadImageElement(blot.dataUrl);
-    imageCache.set(blot.id, img);
-    return img;
+    const cached = imageCache.get(blot.id);
+    if (cached?.img) return cached.img;
+    const blob = await getBlotImageBlob(blot);
+    if (blob) {
+      const loaded = await window.BlotQuant.loadImageFromBlob(blob);
+      imageCache.set(blot.id, loaded);
+      return loaded.img;
+    }
+    if (blot.dataUrl) {
+      const img = await window.BlotQuant.loadImageElement(blot.dataUrl);
+      imageCache.set(blot.id, { img, objectUrl: "" });
+      return img;
+    }
+    throw new Error("找不到圖片資產（可能尚未載入或本機快取遺失）");
   }
 
   async function getAdjustedCanvas(blot) {
@@ -562,13 +793,14 @@
   }
 
   /**
-   * 取得僅套用幾何變換（旋轉/翻轉）的原圖資料，嚴格排除亮度/對比/反相，專供定量使用
+   * 取得僅套用幾何變換（旋轉/翻轉）的原圖資料，嚴格排除亮度/對比/反相，專供定量使用。
+   * 若為 16-bit 原圖（TIFF / 16-bit PNG），直接以原始 Uint16Array 計算，無需額外解碼 HTMLImage 與配置全尺寸 Canvas。
    */
   async function getRawGeoForQuant(blot) {
     const polarity = blot.polarity || "dark";
-    const is16BitValid = Boolean(blot.bitDepth === 16 && hasValidRaw16(blot));
+    const wants16Bit = Boolean(blot.bitDepth === 16 && hasValidRaw16(blot));
     const allowedModes = ["16bit", "14bit", "12bit", "8bit"];
-    const bitDepthMode = is16BitValid
+    const bitDepthMode = wants16Bit
       ? allowedModes.includes(blot.bitDepthMode)
         ? blot.bitDepthMode
         : "16bit"
@@ -584,39 +816,119 @@
     });
     const cached = rawGeoCache.get(blot.id);
     if (cached && cached.key === geoKey) return cached;
-    const img = await ensureImageLoaded(blot);
-    const canvas = window.BlotQuant.renderRawGeometryCanvas(img, blot.adj || {}, polarity);
+
     let raw16Info = null;
-    if (is16BitValid) {
-      const ceiling = window.BlotQuant.getBitDepthCeiling(bitDepthMode);
-      raw16Info = window.BlotQuant.transformRaw16(
-        blot.raw16,
-        blot.width,
-        blot.height,
-        blot.adj || {},
-        polarity,
-        ceiling.maxLevel,
-        whiteIsZero
-      );
+    let unrotatedRaw16Info = null;
+    if (wants16Bit) {
+      const raw16Arr = await ensureRaw16Loaded(blot);
+      if (raw16Arr && raw16Arr.length === blot.width * blot.height) {
+        unrotatedRaw16Info = {
+          data: raw16Arr,
+          width: blot.width,
+          height: blot.height,
+          whiteIsZero,
+        };
+        const ceiling = window.BlotQuant.getBitDepthCeiling(bitDepthMode);
+        raw16Info = window.BlotQuant.transformRaw16(
+          raw16Arr,
+          blot.width,
+          blot.height,
+          blot.adj || {},
+          polarity,
+          ceiling.maxLevel,
+          whiteIsZero
+        );
+      }
     }
+
+    let canvas = null;
+    let unrotatedImg = null;
+    if (!raw16Info) {
+      unrotatedImg = await ensureImageLoaded(blot);
+      canvas = window.BlotQuant.renderRawGeometryCanvas(unrotatedImg, blot.adj || {}, polarity);
+    }
+
+    const effectiveMode = raw16Info ? bitDepthMode : "8bit";
+    // 極性、位元上限與滾球動態範圍皆嚴格以「未旋轉原圖」計算，徹底避免旋轉露出的角隅填補像素汙染判定
     const polarityMeta = window.BlotQuant.detectImagePolarityMeta
-      ? window.BlotQuant.detectImagePolarityMeta(canvas, raw16Info, bitDepthMode)
+      ? window.BlotQuant.detectImagePolarityMeta(
+          raw16Info ? null : unrotatedImg || canvas,
+          unrotatedRaw16Info,
+          effectiveMode
+        )
       : {
           bgBrightness: 0.5,
           relativeBgBrightness: 0.5,
           raw16Max: 0,
           suspectedBitMode: "",
+          suspectedBitClipped: false,
+          isDarkBackground: false,
           overflowBitMode: "",
         };
+    const rollingScale = window.BlotQuant.computeImageRollingScale
+      ? window.BlotQuant.computeImageRollingScale(
+          raw16Info ? null : unrotatedImg || canvas,
+          unrotatedRaw16Info,
+          { polarity, bitDepthMode: effectiveMode }
+        )
+      : undefined;
     const entry = {
       key: geoKey,
       canvas,
       raw16Info,
+      rollingScale,
       bgBrightness: polarityMeta.bgBrightness,
       polarityMeta,
     };
+    blot.detectedMeta = {
+      bgBrightness: polarityMeta.bgBrightness,
+      relativeBgBrightness: polarityMeta.relativeBgBrightness,
+      raw16Max: polarityMeta.raw16Max || 0,
+      suspectedBitMode: polarityMeta.suspectedBitMode || "",
+      suspectedBitClipped: Boolean(polarityMeta.suspectedBitClipped),
+      isDarkBackground: Boolean(polarityMeta.isDarkBackground),
+      overflowBitMode: polarityMeta.overflowBitMode || "",
+    };
     rawGeoCache.set(blot.id, entry);
     return entry;
+  }
+
+  function getBlotAlertState(blot, overrideMeta = null) {
+    const meta = overrideMeta || blot?.detectedMeta;
+    if (!blot || !meta) {
+      return {
+        overflowBitMode: "",
+        suspectedBitMode: "",
+        suspectedBitClipped: false,
+        isDarkBackground: false,
+        suggestPolarity: "",
+        raw16Max: 0,
+      };
+    }
+    const polarity = blot.polarity || "dark";
+    const bgBrightness = Number.isFinite(meta.bgBrightness) ? meta.bgBrightness : 0.5;
+    const relBg = Number.isFinite(meta.relativeBgBrightness) ? meta.relativeBgBrightness : bgBrightness;
+    const isDarkBg =
+      meta.isDarkBackground !== undefined
+        ? Boolean(meta.isDarkBackground)
+        : Boolean(bgBrightness < 0.35 && relBg < 0.5);
+    const overflowBitMode = meta.overflowBitMode || "";
+    const suspectedBitMode = meta.suspectedBitMode || "";
+    const suspectedBitClipped = Boolean(meta.suspectedBitClipped);
+    let suggestPolarity = "";
+    if (polarity === "dark" && isDarkBg) {
+      suggestPolarity = "light";
+    } else if (polarity === "light" && (bgBrightness > 0.65 || relBg > 0.65)) {
+      suggestPolarity = "dark";
+    }
+    return {
+      overflowBitMode,
+      suspectedBitMode,
+      suspectedBitClipped,
+      isDarkBackground: isDarkBg,
+      suggestPolarity,
+      raw16Max: Number(meta.raw16Max) || 0,
+    };
   }
 
   async function updatePolarityWarning(blot) {
@@ -628,59 +940,87 @@
       return;
     }
     try {
-      const { bgBrightness, polarityMeta } = await getRawGeoForQuant(blot);
+      const { polarityMeta } = await getRawGeoForQuant(blot);
       if (state.activeBlotId !== blot.id) return;
+      const grp = getActiveGroup();
+      const alert = getBlotAlertState(blot, polarityMeta);
       const polarity = blot.polarity || "dark";
       const isInverted = Boolean(blot.adj?.invert);
-      const overflowBitMode = polarityMeta?.overflowBitMode || "";
-      const suspectedBitMode = polarityMeta?.suspectedBitMode || "";
-      const relBg = Number.isFinite(polarityMeta?.relativeBgBrightness)
-        ? polarityMeta.relativeBgBrightness
-        : bgBrightness;
+      const { overflowBitMode, suspectedBitMode, suspectedBitClipped, isDarkBackground, suggestPolarity } = alert;
+
+      // 統計同圖組內其他有極性／位元警示的圖片數量（解決批次匯入多張黑底圖時僅提示最後一張的盲區）
+      const otherAlertBlots = (grp?.blots || []).filter((b) => {
+        if (b.id === blot.id) return false;
+        const a = getBlotAlertState(b);
+        return Boolean(a.overflowBitMode || a.suspectedBitMode || a.suggestPolarity);
+      });
+      const sameSuspectedBitCount = suspectedBitMode
+        ? (grp?.blots || []).filter((b) => getBlotAlertState(b).suspectedBitMode === suspectedBitMode).length
+        : 0;
 
       // 最優先防範反向截斷：原圖像素超過目前所選 12/14-bit 滿量程，會削頂截毀條帶訊號
       if (overflowBitMode) {
         const bitLabel = overflowBitMode === "16bit" ? "16-bit (0–65535)" : "14-bit (0–16383)";
         const curMode = blot.bitDepthMode || "12bit";
-        banner.innerHTML = `<span>⚠️ 偵測到此 16-bit 原圖像素最大值達 ${Math.round(polarityMeta.raw16Max)}，已超過目前「${escapeHtml(curMode)}」滿量程上限，繼續定量會將超出像素削頂截斷並嚴重失真；請立即切換為「${bitLabel}」。</span><button type="button" class="btn-secondary xs" data-switch-bitdepth="${overflowBitMode}">一鍵切換為 ${bitLabel}</button>`;
+        banner.innerHTML = `<span>⚠️ 偵測到此 16-bit 原圖像素最大值達 ${Math.round(alert.raw16Max)}，已超過目前「${escapeHtml(curMode)}」滿量程上限，繼續定量會將超出像素削頂截斷並嚴重失真；請立即切換為「${bitLabel}」。</span><button type="button" class="btn-secondary xs" data-switch-bitdepth="${overflowBitMode}">一鍵切換為 ${bitLabel}</button>`;
         banner.hidden = false;
         return;
       }
 
-      // 優先處理 12/14-bit 未移位白底黑帶相機原圖，避免將其誤判為黑底白帶而引導反轉極性
+      // 處理 12/14-bit 未移位相機原圖（同時支援白底黑帶與黑底白帶冷光／螢光原圖）
       if (suspectedBitMode) {
         const bitLabel = suspectedBitMode === "12bit" ? "12-bit (0–4095)" : "14-bit (0–16383)";
         const curMode = blot.bitDepthMode || "16bit";
-        if (polarity === "light") {
-          banner.innerHTML = `<span>⚠️ 偵測到此 16-bit 原圖像素值位於 ${bitLabel} 範圍且為「白底黑帶」，目前同時誤設為「淺色條帶」與「${escapeHtml(curMode)}」；建議改為「深色條帶」並切換為「${bitLabel} 相機原圖」。</span><span style="display:inline-flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn-secondary xs" data-switch-bitdepth="${suspectedBitMode}">切換為 ${bitLabel}</button><button type="button" class="btn-secondary xs" data-switch-polarity="dark">切換為深色條帶</button></span>`;
+        const clipNote = suspectedBitClipped
+          ? `且已有像素在 ${suspectedBitMode === "12bit" ? "4095" : "16383"} 附近飽和削頂（目前 16-bit 門檻無法觸發過曝警示！）`
+          : "建議切換以正確對齊滿量程與過曝門檻";
+        const batchBitBtn =
+          sameSuspectedBitCount > 1
+            ? `<button type="button" class="btn-ghost xs" data-switch-bitdepth-suspected="${suspectedBitMode}">一鍵修正全部 ${sameSuspectedBitCount} 張疑似 ${suspectedBitMode}</button>`
+            : "";
+
+        if (isDarkBackground && polarity === "dark") {
+          banner.innerHTML = `<span>⚠️ 偵測到此 16-bit 原圖為「黑底白帶」且像素最大值為 ${Math.round(alert.raw16Max)}（疑為未移位 ${bitLabel} 相機原圖，${clipNote}），同時條帶極性仍為「深色條帶」；建議切換為「${bitLabel}」並改為「淺色條帶（黑底白帶）」。</span><span style="display:inline-flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn-secondary xs" data-switch-bitdepth="${suspectedBitMode}">切換為 ${bitLabel}</button><button type="button" class="btn-secondary xs" data-switch-polarity="light">切換為淺色條帶</button>${batchBitBtn}</span>`;
+        } else if (!isDarkBackground && polarity === "light") {
+          banner.innerHTML = `<span>⚠️ 偵測到此 16-bit 原圖像素值位於 ${bitLabel} 範圍且為「白底黑帶」，目前同時誤設為「淺色條帶」與「${escapeHtml(curMode)}」；建議改為「深色條帶」並切換為「${bitLabel} 相機原圖」。</span><span style="display:inline-flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn-secondary xs" data-switch-bitdepth="${suspectedBitMode}">切換為 ${bitLabel}</button><button type="button" class="btn-secondary xs" data-switch-polarity="dark">切換為深色條帶</button>${batchBitBtn}</span>`;
         } else {
-          banner.innerHTML = `<span>⚠️ 偵測到此 16-bit 原圖像素最大值為 ${Math.round(polarityMeta.raw16Max)}，疑為未移位的 ${bitLabel} 相機原圖；目前定量位元為「${escapeHtml(curMode)}」，建議切換為「${bitLabel}」以正確對齊滿量程與過曝門檻。</span><button type="button" class="btn-secondary xs" data-switch-bitdepth="${suspectedBitMode}">一鍵切換為 ${bitLabel}</button>`;
+          const bgDesc = isDarkBackground ? "黑底白帶" : "白底黑帶";
+          banner.innerHTML = `<span>⚠️ 偵測到此 16-bit 原圖（${bgDesc}）像素最大值為 ${Math.round(alert.raw16Max)}，疑為未移位的 ${bitLabel} 相機原圖，${clipNote}；目前定量位元為「${escapeHtml(curMode)}」。</span><span style="display:inline-flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn-secondary xs" data-switch-bitdepth="${suspectedBitMode}">一鍵切換為 ${bitLabel}</button>${batchBitBtn}</span>`;
         }
         banner.hidden = false;
         return;
       }
 
       let msg = "";
-      let suggestPolarity = "";
-      if (polarity === "dark" && bgBrightness < 0.35 && relBg < 0.5) {
+      if (suggestPolarity === "light") {
         msg = isInverted
           ? "偵測到原圖為「黑底白帶」，但目前條帶極性仍為「深色條帶（白底黑帶）」。請注意「反相」僅影響預覽視覺，不會改變定量極性，目前可能正在定量黑色背景！"
           : "偵測到原圖背景偏暗（疑為黑底白帶冷光圖），但條帶極性設定為「深色條帶（白底黑帶）」，建議改為「淺色條帶（黑底白帶）」以免定量顛倒。";
-        suggestPolarity = "light";
-      } else if (polarity === "light" && (bgBrightness > 0.65 || relBg > 0.65)) {
+      } else if (suggestPolarity === "dark") {
         msg = isInverted
           ? "偵測到原圖為「白底黑帶」，但目前條帶極性仍為「淺色條帶（黑底白帶）」。「反相」僅供預覽顯示，建議切回「深色條帶（白底黑帶）」以正確定量。"
           : "偵測到原圖背景偏亮（疑為白底黑帶），但條帶極性設定為「淺色條帶（黑底白帶）」，建議改為「深色條帶（白底黑帶）」。";
-        suggestPolarity = "dark";
       }
       if (msg && suggestPolarity) {
         const btnLabel = suggestPolarity === "light" ? "一鍵切換為淺色條帶（黑底白帶）" : "一鍵切換為深色條帶（白底黑帶）";
-        const grp = getActiveGroup();
+        const samePolSuspected = (grp?.blots || []).filter((b) => getBlotAlertState(b).suggestPolarity === suggestPolarity).length;
+        const fixSuspectedBtn =
+          samePolSuspected > 1 && samePolSuspected < (grp?.blots?.length || 0)
+            ? `<button type="button" class="btn-secondary xs" data-switch-polarity-suspected="${suggestPolarity}">僅修正全部 ${samePolSuspected} 張疑似圖片</button>`
+            : "";
         const allBtn =
           grp && grp.blots.length > 1
             ? `<button type="button" class="btn-ghost xs" data-switch-polarity-all="${suggestPolarity}">套用至本圖組全部 (${grp.blots.length} 張)</button>`
             : "";
-        banner.innerHTML = `<span>⚠️ ${escapeHtml(msg)}</span><span style="display:inline-flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn-secondary xs" data-switch-polarity="${suggestPolarity}">${btnLabel}</button>${allBtn}</span>`;
+        banner.innerHTML = `<span>⚠️ ${escapeHtml(msg)}</span><span style="display:inline-flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn-secondary xs" data-switch-polarity="${suggestPolarity}">${btnLabel}</button>${fixSuspectedBtn}${allBtn}</span>`;
+        banner.hidden = false;
+      } else if (otherAlertBlots.length > 0) {
+        const previewNames = otherAlertBlots
+          .slice(0, 3)
+          .map((b) => b.name || "未命名")
+          .join("、");
+        const moreTxt = otherAlertBlots.length > 3 ? ` 等 ${otherAlertBlots.length} 張` : `（共 ${otherAlertBlots.length} 張）`;
+        banner.innerHTML = `<span>⚠️ 本圖組另有其他條帶偵測到疑似極性或位元深度異常：<b>${escapeHtml(previewNames)}</b>${moreTxt}，未修正可能影響定量表與統計結果。</span><button type="button" class="btn-secondary xs" data-fix-group-alerts="1">一鍵修正這 ${otherAlertBlots.length} 張疑似圖片</button>`;
         banner.hidden = false;
       } else {
         banner.hidden = true;
@@ -911,10 +1251,14 @@
     ensureBlotRoisMatchLaneCount(blot, grpOrLaneCount);
     if (!blot.rois || !blot.rois.length || blot.rois.every((r) => !r)) {
       blot.quant = [];
+      // 即使目前無 ROI（如多框模式剛上傳或清除選區後），仍刷新原圖 detectedMeta，確保極性／位元偵測與一鍵修正狀態不落後
+      try {
+        await getRawGeoForQuant(blot);
+      } catch {}
       return;
     }
     try {
-      const { canvas, raw16Info } = await getRawGeoForQuant(blot);
+      const { canvas, raw16Info, rollingScale } = await getRawGeoForQuant(blot);
       const is16BitSource = Boolean(blot.bitDepth === 16 && raw16Info);
       const allowedModes = ["16bit", "14bit", "12bit", "8bit"];
       const bitDepthMode = is16BitSource
@@ -926,6 +1270,7 @@
         polarity: blot.polarity || "dark",
         bgMode: blot.bgMode || "profile_baseline",
         rollingRadius: blot.rollingRadius || 100,
+        rollingScale,
         bitDepthMode,
         raw16Info: is16BitSource ? raw16Info : null,
       });
@@ -935,9 +1280,27 @@
     }
   }
 
-  async function recomputeGroupQuant(grp) {
-    for (const blot of grp.blots) {
+  async function recomputeGroupQuant(grp, progressOpts = null) {
+    const blots = grp?.blots || [];
+    const total = blots.length;
+    const showProg = Boolean(progressOpts?.showProgress && total >= 4);
+    for (let i = 0; i < total; i++) {
+      const blot = blots[i];
+      if (showProg) {
+        const prefix = progressOpts.label || "正在重算條帶定量";
+        const baseDone = Number(progressOpts.offset) || 0;
+        const grandTotal = Number(progressOpts.grandTotal) || total;
+        showTaskProgress(
+          `${prefix}（${baseDone + i + 1} / ${grandTotal}）`,
+          baseDone + i + 1,
+          grandTotal,
+          blot.name || "未命名蛋白"
+        );
+      }
       await recomputeBlotQuant(blot, grp);
+      if (total >= 4 && (i + 1) % 2 === 0) {
+        await yieldToMain();
+      }
     }
   }
 
@@ -997,16 +1360,67 @@
     if (titleEl) titleEl.textContent = VIEW_TITLES[viewName] || "";
 
     renderGroupSidebar();
-    if (viewName === "layout") renderLayoutView();
+    if (viewName === "layout") await renderLayoutView();
     else if (viewName === "stats") {
       for (const g of state.groups || []) {
         await ensureGroupQuantReady(g);
       }
       if (activeView === "stats") renderStatsView();
-    } else renderAnalysisView();
+    } else await renderAnalysisView();
   }
 
   // ── Analysis View ──
+  function scheduleBackfillThumbnails(grp) {
+    if (!grp || !grp.blots.length) return;
+    const missing = grp.blots.filter((b) => !b.thumbDataUrl && hasBlotImageSource(b));
+    if (!missing.length) return;
+    const token = ++thumbBackfillToken;
+    const grpId = grp.id;
+    (async () => {
+      let generatedAny = false;
+      for (const b of missing) {
+        if (token !== thumbBackfillToken || state?.activeGroupId !== grpId) return;
+        if (b.thumbDataUrl) continue;
+        try {
+          const blob = await getBlotImageBlob(b);
+          if (!blob) continue;
+          const loaded = await window.BlotQuant.loadImageFromBlob(blob);
+          try {
+            const thumb = window.BlotQuant.createThumbnailDataUrl(loaded.img, 160, 120);
+            if (thumb) {
+              b.thumbDataUrl = thumb;
+              generatedAny = true;
+              const safeThumb = sanitizeImageUrl(thumb);
+              if (safeThumb) {
+                const ph = document.querySelector(`[data-lazy-thumb="${CSS.escape(b.id)}"]`);
+                if (ph && ph.parentNode) {
+                  const imgEl = document.createElement("img");
+                  imgEl.className = "blot-thumb";
+                  imgEl.src = safeThumb;
+                  imgEl.alt = b.name || "";
+                  ph.replaceWith(imgEl);
+                }
+              }
+            }
+          } finally {
+            if (loaded.objectUrl) {
+              try { URL.revokeObjectURL(loaded.objectUrl); } catch {}
+            }
+            if (loaded.img) {
+              try { loaded.img.src = ""; } catch {}
+            }
+          }
+        } catch {
+          // 忽略單張縮圖生成失敗
+        }
+        await yieldToMain();
+      }
+      if (generatedAny && token === thumbBackfillToken) {
+        scheduleSave();
+      }
+    })();
+  }
+
   function renderBlotList() {
     const grp = getActiveGroup();
     const activeBlot = getActiveBlot();
@@ -1019,10 +1433,15 @@
     }
 
     normalizeGroupBoxConfig(grp);
+    let needsBackfill = false;
     listEl.innerHTML = grp.blots
       .map((b, idx) => {
         const isRef = b.role === "reference";
-        const safeSrc = escapeHtml(sanitizeImageUrl(b.dataUrl));
+        const safeThumb = escapeHtml(sanitizeImageUrl(b.thumbDataUrl || ""));
+        if (!safeThumb) needsBackfill = true;
+        const thumbHtml = safeThumb
+          ? `<img class="blot-thumb" src="${safeThumb}" alt="${escapeHtml(b.name)}" loading="lazy" decoding="async">`
+          : `<div class="blot-thumb-placeholder" data-lazy-thumb="${escapeHtml(b.id)}" aria-hidden="true"></div>`;
         ensureBlotRoisMatchLaneCount(b, grp);
         const missingLabels = getMissingBoxLabels(b, grp);
         let roiTag = "";
@@ -1034,15 +1453,28 @@
         } else if (b.roiConfirmed === false) {
           roiTag = `<span class="tag-pill tag-sat" title="目前為預設測量框，請在畫布拖曳確認條帶位置">待確認 ROI</span>`;
         }
+        const alert = getBlotAlertState(b);
+        let warnTag = "";
+        if (alert.overflowBitMode) {
+          warnTag = `<span class="tag-pill tag-sat" title="原圖像素已超過目前所選位元滿量程上限，將削頂截斷">⚠️ 位元截斷</span>`;
+        } else if (alert.suspectedBitMode) {
+          const clipHint = alert.suspectedBitClipped ? "（已觸頂過曝）" : "";
+          warnTag = `<span class="tag-pill tag-sat" title="疑為未移位 ${escapeHtml(alert.suspectedBitMode)} 相機原圖${clipHint}，建議切換定量位元">⚠️ 疑 ${escapeHtml(alert.suspectedBitMode)}</span>`;
+        } else if (alert.suggestPolarity === "light") {
+          warnTag = `<span class="tag-pill tag-sat" title="背景偏暗疑為黑底白帶，目前卻設為深色條帶（白底黑帶）">⚠️ 疑黑底白帶</span>`;
+        } else if (alert.suggestPolarity === "dark") {
+          warnTag = `<span class="tag-pill tag-sat" title="背景偏亮疑為白底黑帶，目前卻設為淺色條帶（黑底白帶）">⚠️ 疑白底黑帶</span>`;
+        }
         return `
         <div class="blot-item ${b.id === activeBlot?.id ? "is-active" : ""}" data-blot-id="${escapeHtml(b.id)}">
-          <img class="blot-thumb" src="${safeSrc}" alt="${escapeHtml(b.name)}">
+          ${thumbHtml}
           <div class="blot-item-info">
             <div class="blot-item-name">${escapeHtml(b.name)}</div>
             <div class="blot-item-tags">
               <span class="tag-pill ${isRef ? "tag-ref" : "tag-target"}">${isRef ? "內參" : "目標蛋白"}</span>
               ${formatMwLabel(b.mw) ? `<span class="tag-mw">${escapeHtml(formatMwLabel(b.mw))}</span>` : ""}
               ${roiTag}
+              ${warnTag}
             </div>
           </div>
           <div class="blot-item-actions">
@@ -1053,6 +1485,10 @@
         </div>`;
       })
       .join("");
+
+    if (needsBackfill) {
+      scheduleBackfillThumbnails(grp);
+    }
   }
 
   function renderBoxConfigBar() {
@@ -1748,7 +2184,7 @@
         .join("");
 
     const ctrlSel = document.getElementById("controlGroupSelect");
-    const uniqueGroups = [...new Set(grp.lanes.map((l) => (l.group || "").trim()).filter(Boolean))];
+    const uniqueGroups = [...new Set(grp.lanes.map((l) => (l.group || "").trim() || "未分組"))];
     if (!grp.controlGroup || !uniqueGroups.includes(grp.controlGroup)) {
       grp.controlGroup = uniqueGroups[0] || "";
     }
@@ -1790,9 +2226,9 @@
         ratios.push({ laneIdx: i, net, raw, bgMean, satPixels, satPct, clippedPct, outOfBoundsWarning, isTotalOob, zeroNetWarning, ratio });
       }
 
-      // 對照組均值歸一化（納入所有有限非空值再驗證均值 > 0，確保對照組歸一化均值 = 1.0）
+      // 對照組均值歸一化（納入所有有限非空值再驗證均值 > 0，確保對照組歸一化均值 = 1.0；空組名統一視同「未分組」）
       const ctrlVals = ratios
-        .filter((r) => (grp.lanes[r.laneIdx]?.group || "").trim() === grp.controlGroup)
+        .filter((r) => ((grp.lanes[r.laneIdx]?.group || "").trim() || "未分組") === grp.controlGroup)
         .map((r) => r.ratio)
         .filter((v) => v != null && Number.isFinite(v));
       const rawCtrlMean = ctrlVals.length
@@ -1924,7 +2360,7 @@
   }
 
   const BG_MODE_LABELS = {
-    profile_baseline: "ROI 上下緣線性基線（仿 ImageJ）",
+    profile_baseline: "ROI 上下緣線性基線（上下外緣 2px）",
     rolling_ball: "1D 滑動拋物面滾球（類似 Bio-Rad 原理）",
     local_border: "局部上下邊界中位數扣除",
     border: "局部上下邊界中位數扣除",
@@ -2108,79 +2544,157 @@
     renderLaneMetaEditor();
     renderQuantSelectors();
     const grp = getActiveGroup();
+    const missingMetaIds = new Set(
+      (grp?.blots || []).filter((b) => !b.detectedMeta).map((b) => b.id)
+    );
     if (grp) await ensureGroupQuantReady(grp);
     await renderCanvas();
     await updatePolarityWarning(getActiveBlot());
+    if (missingMetaIds.size && (grp?.blots || []).some((b) => missingMetaIds.has(b.id) && b.detectedMeta)) {
+      renderBlotList();
+    }
     renderQuantTable();
     await renderLaneProfilePreview();
   }
 
   // ── Multi-file Unlimited Upload ──
   async function handleFilesUpload(fileList) {
+    if (isBusyBackup) {
+      showToast("正在執行備份／還原作業，請稍候完成...");
+      return;
+    }
+    if (isUploadingFiles) {
+      showToast("正在匯入前一批圖片，請稍候完成...");
+      return;
+    }
     const grp = getActiveGroup();
     if (!grp || !fileList || !fileList.length) return;
     normalizeGroupBoxConfig(grp);
+
+    const files = Array.from(fileList);
+    const totalFiles = files.length;
+    const showProgress = totalFiles >= 2 || files.some((f) => /\.tiff?$/i.test(f.name) || f.size > 4 * 1024 * 1024);
+    isUploadingFiles = true;
+    if (saveTimer) pendingSaveAfterBusy = true;
+    clearTimeout(saveTimer);
+    saveTimer = null;
 
     let added = 0;
     const multiPageFiles = [];
     const orientedFiles = [];
     const native16PngFiles = [];
     const downgraded16PngFiles = [];
-    for (const file of Array.from(fileList)) {
-      try {
-        const decoded = await window.BlotQuant.readImageFile(file);
-        if (decoded.isMultiPage) multiPageFiles.push(file.name);
-        if (decoded.native16BitPng) native16PngFiles.push(file.name);
-        if (decoded.downgraded16BitPng) downgraded16PngFiles.push(file.name);
-        if (decoded.orientation && decoded.orientation !== 1) {
-          orientedFiles.push(`${file.name} (Orientation=${decoded.orientation})`);
-        }
-        const baseName = file.name.replace(/\.[^.]+$/, "");
-        // 排除修飾態/切割態/特殊異構體目標蛋白（如 p-Histone H3、ac-Tubulin、cleaved-Lamin、α-SMA）誤判為內參
-        const isModifiedTarget =
-          /(?:^|[\s_\-/])(?:p|phospho|ac|acetyl|me\d?|methyl|ub|ubiq|cleaved|cl)[\s_\-]|(?:^|[\s_\-/])(?:a|alpha|α)[\s_\-]?sma\b|smooth[\s_\-]*muscle/i.test(
-            baseName
+    const suspectedDarkBgFiles = [];
+    const suspectedLowBitFiles = [];
+    const badge = document.getElementById("saveStatusBadge");
+
+    try {
+      for (let i = 0; i < totalFiles; i++) {
+        const file = files[i];
+        if (showProgress) {
+          showTaskProgress(
+            `正在匯入條帶圖片（${i + 1} / ${totalFiles}）`,
+            i,
+            totalFiles,
+            `${file.name} (${formatBytes(file.size)})`
           );
-        const guessRef =
-          !isModifiedTarget && /actin|gapdh|tubulin|vinculin|lamin|hsp90|histone/i.test(baseName);
-        const is16BitRaw = Boolean(decoded.bitDepth === 16 && decoded.raw16 && decoded.raw16.length);
-        const initBoxes = createDefaultStripBoxes(grp);
-        const blot = {
-          id: uid("blot"),
-          name: baseName,
-          role: guessRef ? "reference" : "target",
-          mw: "",
-          visibleInLayout: true,
-          roiConfirmed: false,
-          roiConfirmedRotate: 0,
-          dataUrl: decoded.dataUrl,
-          width: decoded.width,
-          height: decoded.height,
-          bitDepth: decoded.bitDepth || 8,
-          bitDepthMode: is16BitRaw ? "16bit" : "8bit",
-          raw16: decoded.raw16 || null,
-          whiteIsZero: Boolean(decoded.whiteIsZero),
-          polarity: "dark",
-          bgMode: "profile_baseline",
-          rollingRadius: 100,
-          adj: { brightness: 0, contrast: 0, rotate: 0, rotate90: 0, flipH: false, invert: false },
-          stripBoxes: initBoxes,
-          stripBox: initBoxes[0] || null,
-          rois: [],
-          quant: [],
-        };
-        grp.blots.push(blot);
-        if (guessRef && !grp.refBlotId && !grp.refManualNone) grp.refBlotId = blot.id;
-        await recomputeBlotQuant(blot, grp);
-        state.activeBlotId = blot.id;
-        added++;
-      } catch (err) {
-        showToast(`無法讀取 ${file.name}：${err.message}`);
+          await yieldToMain();
+        }
+        try {
+          const decoded = await window.BlotQuant.readImageFile(file);
+          if (decoded.isMultiPage) multiPageFiles.push(file.name);
+          if (decoded.native16BitPng) native16PngFiles.push(file.name);
+          if (decoded.downgraded16BitPng) downgraded16PngFiles.push(file.name);
+          if (decoded.orientation && decoded.orientation !== 1) {
+            orientedFiles.push(`${file.name} (Orientation=${decoded.orientation})`);
+          }
+          const baseName = file.name.replace(/\.[^.]+$/, "");
+          // 排除修飾態/切割態/特殊異構體目標蛋白（如 p-Histone H3、ac-Tubulin、cleaved-Lamin、α-SMA）誤判為內參
+          const isModifiedTarget =
+            /(?:^|[\s_\-/])(?:p|phospho|ac|acetyl|me\d?|methyl|ub|ubiq|cleaved|cl)[\s_\-]|(?:^|[\s_\-/])(?:a|alpha|α)[\s_\-]?sma\b|smooth[\s_\-]*muscle/i.test(
+              baseName
+            );
+          const guessRef =
+            !isModifiedTarget && /actin|gapdh|tubulin|vinculin|lamin|hsp90|histone/i.test(baseName);
+          const is16BitRaw = Boolean(decoded.bitDepth === 16 && decoded.raw16 && decoded.raw16.length);
+          const initBoxes = createDefaultStripBoxes(grp);
+          const blot = {
+            id: uid("blot"),
+            name: baseName,
+            role: guessRef ? "reference" : "target",
+            mw: "",
+            visibleInLayout: true,
+            roiConfirmed: false,
+            roiConfirmedRotate: 0,
+            _imgBlob: decoded.imgBlob || null,
+            thumbDataUrl: decoded.thumbDataUrl || "",
+            width: decoded.width,
+            height: decoded.height,
+            bitDepth: decoded.bitDepth || 8,
+            bitDepthMode: is16BitRaw ? "16bit" : "8bit",
+            raw16: decoded.raw16 || null,
+            hasRaw16: is16BitRaw,
+            whiteIsZero: Boolean(decoded.whiteIsZero),
+            polarity: "dark",
+            bgMode: "profile_baseline",
+            rollingRadius: 100,
+            adj: { brightness: 0, contrast: 0, rotate: 0, rotate90: 0, flipH: false, invert: false },
+            stripBoxes: initBoxes,
+            stripBox: initBoxes[0] || null,
+            rois: [],
+            quant: [],
+          };
+          grp.blots.push(blot);
+          if (guessRef && !grp.refBlotId && !grp.refManualNone) grp.refBlotId = blot.id;
+          await recomputeBlotQuant(blot, grp);
+          const upAlert = getBlotAlertState(blot);
+          if (upAlert.suggestPolarity === "light") suspectedDarkBgFiles.push(blot.name);
+          if (upAlert.suspectedBitMode) suspectedLowBitFiles.push(`${blot.name} (${upAlert.suspectedBitMode})`);
+          state.activeBlotId = blot.id;
+          added++;
+
+          // 大量匯入時每完成一張即增量落盤並釋放該張 RAM 緩衝，避免 30+ 張高解析 TIFF 同時堆積在記憶體中
+          const locked = window.BlotDB.isAutoSaveLocked ? window.BlotDB.isAutoSaveLocked() : false;
+          if (!locked) {
+            if (badge) badge.textContent = "儲存中...";
+            const savedOk = await window.BlotDB.saveWorkspace(state);
+            if (savedOk) {
+              pendingSaveAfterBusy = false;
+              releasePersistedMemory();
+              if (badge) badge.textContent = "已自動儲存於本機";
+            } else if (window.BlotDB.hasConflict && window.BlotDB.hasConflict()) {
+              if (badge) badge.textContent = "多分頁衝突（已鎖定自動存檔）";
+              showWorkspaceAlert(
+                "conflict",
+                "偵測到另一個分頁已儲存較新的工作區資料，本分頁已暫停自動存檔以避免覆寫或誤刪圖片。"
+              );
+            } else if (badge) {
+              badge.textContent = getLockedBadgeText() || "本機儲存受限";
+            }
+          }
+          if (showProgress) {
+            showTaskProgress(
+              `正在匯入條帶圖片（${i + 1} / ${totalFiles}）`,
+              i + 1,
+              totalFiles,
+              `已完成：${file.name}`
+            );
+            await yieldToMain();
+          }
+        } catch (err) {
+          showToast(`無法讀取 ${file.name}：${err.message}`);
+        }
+      }
+    } finally {
+      isUploadingFiles = false;
+      if (showProgress) hideTaskProgress();
+      if (pendingSaveAfterBusy) {
+        pendingSaveAfterBusy = false;
+        scheduleSave();
       }
     }
 
     if (added > 0) {
-      scheduleSave();
       await renderAnalysisView();
       showToast(`已成功匯入 ${added} 張條帶圖片（目前共 ${grp.blots.length} 張）`);
       if (native16PngFiles.length) {
@@ -2194,6 +2708,16 @@
       }
       if (orientedFiles.length) {
         showToast(`⚠️ TIFF 含有方向標籤（${orientedFiles.join("、")}），若顯示方向不符請使用旋轉／翻轉調整`);
+      }
+      if (suspectedDarkBgFiles.length) {
+        const sample = suspectedDarkBgFiles.slice(0, 3).join("、");
+        const tail = suspectedDarkBgFiles.length > 3 ? ` 等 ${suspectedDarkBgFiles.length} 張` : "";
+        showToast(`⚠️ 偵測到 ${sample}${tail} 疑為「黑底白帶」原圖，請由上方警示條一鍵修正條帶極性`);
+      }
+      if (suspectedLowBitFiles.length) {
+        const sample = suspectedLowBitFiles.slice(0, 3).join("、");
+        const tail = suspectedLowBitFiles.length > 3 ? ` 等 ${suspectedLowBitFiles.length} 張` : "";
+        showToast(`⚠️ 偵測到 ${sample}${tail} 疑為 12/14-bit 未移位相機原圖，建議於上方警示條切換對應滿量程`);
       }
     }
   }
@@ -2838,6 +3362,7 @@
       orderList.innerHTML = `<div style="color:#94a3b8;font-size:12px;">本圖組尚無條帶圖片</div>`;
       document.getElementById("layoutPreviewStage").innerHTML = `<div style="color:#64748b;">請先在「條帶分析與定量」上傳條帶圖片</div>`;
       lastLayoutSvg = null;
+      lastLayoutSvgArgs = null;
       return;
     }
 
@@ -2861,6 +3386,7 @@
     if (!visibleBlots.length) {
       document.getElementById("layoutPreviewStage").innerHTML = `<div style="color:#64748b;">請在左側「條帶排序與顯示」至少勾選一張要排版的條帶</div>`;
       lastLayoutSvg = null;
+      lastLayoutSvgArgs = null;
       return;
     }
 
@@ -2870,23 +3396,35 @@
     const brokenImageNames = [];
     const dividerSets = [];
 
+    // Pass 1：僅以幾何旋轉後尺寸計算共享水平裁切視窗，不一次建立 30+ 張全尺寸離屏 Canvas
     for (const blot of visibleBlots) {
       ensureBlotRoisMatchLaneCount(blot, grp);
-      let adjCanvas;
-      try {
-        adjCanvas = await getAdjustedCanvas(blot);
-      } catch (err) {
-        console.warn(`排版略過解碼失敗圖片「${blot.name || blot.id}」：`, err);
-        brokenImageNames.push(blot.name || "未命名蛋白");
-        continue;
-      }
-      if (token !== layoutRenderToken || state.activeGroupId !== grp.id) return;
       if (!isBlotRoiComplete(blot, grp)) {
         const missingLabels = getMissingBoxLabels(blot, grp);
         const detail = grp.boxCount > 1 && missingLabels.length < grp.boxCount ? `（尚缺 ${missingLabels.join("、")}）` : "";
         missingRoiNames.push(`${blot.name || "未命名蛋白"}${detail}`);
         continue;
       }
+      const rotDeg = Number(blot.adj?.rotate || 0) + Number(blot.adj?.rotate90 || 0);
+      let dims;
+      if (blot.width > 0 && blot.height > 0 && window.BlotQuant.computeRotatedDims) {
+        dims = window.BlotQuant.computeRotatedDims(blot.width, blot.height, rotDeg);
+      } else {
+        try {
+          const img = await ensureImageLoaded(blot);
+          blot.width = img.naturalWidth || 1;
+          blot.height = img.naturalHeight || 1;
+          dims = window.BlotQuant.computeRotatedDims
+            ? window.BlotQuant.computeRotatedDims(blot.width, blot.height, rotDeg)
+            : { width: blot.width, height: blot.height };
+        } catch (err) {
+          console.warn(`排版略過解碼失敗圖片「${blot.name || blot.id}」：`, err);
+          brokenImageNames.push(blot.name || "未命名蛋白");
+          continue;
+        }
+      }
+      if (token !== layoutRenderToken || state.activeGroupId !== grp.id) return;
+
       const mergedMeta = window.BlotLayout.computeMergedDividers
         ? window.BlotLayout.computeMergedDividers(blot.stripBoxes, grp.boxLaneCounts)
         : { dividers: blot.stripBox?.dividers || null, spliceFracs: [] };
@@ -2896,9 +3434,8 @@
           : [];
       prepared.push({
         blot,
-        adjCanvas,
-        width: adjCanvas.width,
-        height: adjCanvas.height,
+        width: dims.width,
+        height: dims.height,
         rois: blot.rois,
         boxes: blot.stripBoxes,
         spliceFracs: ownSpliceFracs,
@@ -2916,6 +3453,7 @@
           : "所勾選的條帶目前皆已清除測量框（ROI），請先回到「條帶分析與定量」拉出測量框。";
       document.getElementById("layoutPreviewStage").innerHTML = `<div style="color:#64748b;margin:auto;">${msg}</div>`;
       lastLayoutSvg = null;
+      lastLayoutSvgArgs = null;
       return;
     }
 
@@ -2933,22 +3471,88 @@
     const stripAspect = cfg.stripWidth / effectiveStripHeight;
     // 計算跨條帶共用的水平視窗比例，確保所有蛋白列的泳道位置與頂部標籤嚴格對齊（多框自動合併）
     const sharedWin = window.BlotLayout.computeSharedHorizontalSpan(prepared, cfg.padY, stripAspect, cfg.stripWidth);
-    const strips = prepared.map(({ blot, adjCanvas, spliceFracs }) => {
-      const crop = window.BlotLayout.cropBlotStripDataUrl(
-        adjCanvas,
-        blot.rois,
-        cfg.padY,
-        stripAspect,
-        sharedWin.spanX,
-        blot.stripBoxes
-      );
-      return {
-        name: blot.name,
-        mw: blot.mw || "",
-        dataUrl: crop.dataUrl,
-        spliceFracs,
-      };
+
+    // Pass 2：逐張裁切並以輕量 layoutStripCache 快取結果；調整字體、間距、邊框、標籤時完全不需重開原圖
+    const stripEntries = prepared.map((item) => {
+      const cacheKey = JSON.stringify({
+        id: item.blot.id,
+        imgKey: item.blot.imgAssetKey || "",
+        adj: item.blot.adj || {},
+        pol: item.blot.polarity || "dark",
+        boxes: item.boxes || null,
+        rois: item.rois || null,
+        padY: cfg.padY,
+        ar: Number(stripAspect.toFixed(5)),
+        spanX: Number(sharedWin.spanX.toFixed(5)),
+      });
+      return { ...item, cacheKey, cachedDataUrl: layoutStripCache.get(cacheKey) || null };
     });
+
+    const uncachedCount = stripEntries.filter((e) => !e.cachedDataUrl).length;
+    const showLayoutProgress = uncachedCount >= 6;
+    const strips = [];
+    let uncachedDone = 0;
+
+    try {
+      for (const entry of stripEntries) {
+        if (token !== layoutRenderToken || state.activeGroupId !== grp.id) return;
+        let stripDataUrl = entry.cachedDataUrl;
+        if (!stripDataUrl) {
+          if (showLayoutProgress) {
+            showTaskProgress(
+              `正在裁切排版條帶（${uncachedDone + 1} / ${uncachedCount}）`,
+              uncachedDone,
+              uncachedCount,
+              entry.blot.name || "未命名蛋白"
+            );
+          }
+          try {
+            const adjCanvas = await getAdjustedCanvas(entry.blot);
+            if (token !== layoutRenderToken || state.activeGroupId !== grp.id) return;
+            const crop = window.BlotLayout.cropBlotStripDataUrl(
+              adjCanvas,
+              entry.blot.rois,
+              cfg.padY,
+              stripAspect,
+              sharedWin.spanX,
+              entry.blot.stripBoxes
+            );
+            stripDataUrl = crop.dataUrl;
+            layoutStripCache.set(entry.cacheKey, stripDataUrl);
+          } catch (err) {
+            console.warn(`排版略過解碼失敗圖片「${entry.blot.name || entry.blot.id}」：`, err);
+            brokenImageNames.push(entry.blot.name || "未命名蛋白");
+            uncachedDone++;
+            continue;
+          }
+          uncachedDone++;
+          if (showLayoutProgress && uncachedDone % 2 === 0) {
+            showTaskProgress(
+              `正在裁切排版條帶（${uncachedDone} / ${uncachedCount}）`,
+              uncachedDone,
+              uncachedCount,
+              entry.blot.name || "未命名蛋白"
+            );
+            await yieldToMain();
+          }
+        }
+        strips.push({
+          name: entry.blot.name,
+          mw: entry.blot.mw || "",
+          dataUrl: stripDataUrl,
+          spliceFracs: entry.spliceFracs,
+        });
+      }
+    } finally {
+      if (showLayoutProgress) hideTaskProgress();
+    }
+
+    if (!strips.length) {
+      document.getElementById("layoutPreviewStage").innerHTML = `<div style="color:#64748b;margin:auto;">所勾選的條帶圖片解碼失敗（${escapeHtml(brokenImageNames.join("、"))}），請重新上傳或匯入備份。</div>`;
+      lastLayoutSvg = null;
+      lastLayoutSvgArgs = null;
+      return;
+    }
 
     let alignedDividers = dividerSets[0] || null;
     let dividersMismatch = false;
@@ -2970,12 +3574,18 @@
     }
 
     if (token !== layoutRenderToken || state.activeGroupId !== grp.id) return;
-    lastLayoutSvg = window.BlotLayout.buildLayoutSvg(strips, grp.lanes, {
+    const svgCfg = {
       ...cfg,
       stripHeight: effectiveStripHeight,
       dividers: alignedDividers,
       showSpliceLine: cfg.showSpliceLine && grp.boxCount > 1,
       window: { fL: sharedWin.fL, fR: sharedWin.fR },
+    };
+    lastLayoutSvgArgs = { strips, lanes: grp.lanes, cfg: svgCfg };
+    // 預覽與轉 PNG 僅輸出 href（省去雙倍 xlink:href Base64 字串記憶體）；匯出可編輯 SVG 時會自動補上 xlink:href
+    lastLayoutSvg = window.BlotLayout.buildLayoutSvg(strips, grp.lanes, {
+      ...svgCfg,
+      includeXlinkHref: false,
     });
     const notes = [];
     if (brokenImageNames.length) {
@@ -3668,7 +4278,7 @@
       if (grp.lanes.length > grp.laneCount) {
         grp.lanes = grp.lanes.slice(0, grp.laneCount);
       }
-      grp.blots = (Array.isArray(g?.blots) ? g.blots : []).filter((b) => b && b.dataUrl).map((b) => {
+      grp.blots = (Array.isArray(g?.blots) ? g.blots : []).filter((b) => hasBlotImageSource(b)).map((b) => {
         const merged = {
           role: "target",
           visibleInLayout: true,
@@ -3680,15 +4290,21 @@
           id: b.id || uid("blot"),
           adj: { brightness: 0, contrast: 0, rotate: 0, rotate90: 0, flipH: false, invert: false, ...(b.adj || {}) },
         };
+        if (merged.thumbDataUrl) {
+          merged.thumbDataUrl = sanitizeImageUrl(merged.thumbDataUrl);
+        }
         const raw16Ok = hasValidRaw16(merged);
         if (!raw16Ok) {
           merged.raw16 = null;
+          merged.hasRaw16 = false;
           delete merged.raw16AssetKey;
           if (merged.bitDepth === 16) {
             merged.bitDepth = 8;
             // 若 16-bit 原始陣列遺失而被迫降級為 8-bit，清空舊 16-bit 尺度定量以便自動以 8-bit 重算，避免跨圖混算 256× 尺度
             merged.quant = [];
           }
+        } else {
+          merged.hasRaw16 = true;
         }
         const allowedBitModes = ["16bit", "14bit", "12bit", "8bit"];
         merged.bitDepthMode =
@@ -3717,21 +4333,261 @@
   /**
    * 打包備份資料：自動去重跨圖組重複圖片，並將 16-bit 陣列緊湊編碼
    */
-  function packBackupPayload(srcState) {
-    const dataUrlMap = new Map();
-    const raw16Map = new Map();
-    const assets = {};
-    const raw16Assets = {};
-    let totalBlots = 0;
-    let uniqueImages = 0;
+  const _zipCrcTable = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
 
-    const packedGroups = (srcState.groups || []).map((g) => ({
-      ...g,
-      blots: (g.blots || []).map((b) => {
-        totalBlots++;
+  function crc32Update(crc, bytes) {
+    let c = crc ^ 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) {
+      c = _zipCrcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  async function crc32Blob(blob) {
+    const CHUNK = 4 * 1024 * 1024;
+    let crc = 0;
+    for (let off = 0; off < blob.size; off += CHUNK) {
+      const buf = await blob.slice(off, Math.min(blob.size, off + CHUNK)).arrayBuffer();
+      crc = crc32Update(crc, new Uint8Array(buf));
+    }
+    return crc >>> 0;
+  }
+
+  function createStreamingZipWriter() {
+    const encoder = new TextEncoder();
+    const parts = [];
+    const centralEntries = [];
+    let offset = 0;
+    const MAX_ZIP32 = 0xffffffff - 65536;
+
+    return {
+      async addEntry(name, data) {
+        const nameBytes = encoder.encode(name);
+        let blob;
+        let crc;
+        let size;
+        if (data instanceof Blob) {
+          blob = data;
+          size = blob.size;
+          crc = await crc32Blob(blob);
+        } else if (data instanceof Uint8Array) {
+          size = data.byteLength;
+          crc = crc32Update(0, data);
+          blob = new Blob([data]);
+        } else if (typeof data === "string") {
+          const u8 = encoder.encode(data);
+          size = u8.byteLength;
+          crc = crc32Update(0, u8);
+          blob = new Blob([u8]);
+        } else {
+          throw new Error("不支援的 ZIP 項目資料格式");
+        }
+        if (offset + 30 + nameBytes.length + size > MAX_ZIP32) {
+          throw new Error("備份檔總容量超過 4 GB 上限，建議分批匯出專案。");
+        }
+
+        const lh = new Uint8Array(30);
+        const lhv = new DataView(lh.buffer);
+        lhv.setUint32(0, 0x04034b50, true);
+        lhv.setUint16(4, 20, true);
+        lhv.setUint16(6, 0x0800, true); // UTF-8
+        lhv.setUint16(8, 0, true); // Store
+        lhv.setUint16(10, 0, true);
+        lhv.setUint16(12, 0x5421, true);
+        lhv.setUint32(14, crc, true);
+        lhv.setUint32(18, size, true);
+        lhv.setUint32(22, size, true);
+        lhv.setUint16(26, nameBytes.length, true);
+        lhv.setUint16(28, 0, true);
+
+        parts.push(lh, nameBytes, blob);
+        centralEntries.push({ nameBytes, crc, size, offset });
+        offset += 30 + nameBytes.length + size;
+      },
+      finalize() {
+        const cdOffset = offset;
+        let cdSize = 0;
+        for (const e of centralEntries) {
+          const ch = new Uint8Array(46);
+          const chv = new DataView(ch.buffer);
+          chv.setUint32(0, 0x02014b50, true);
+          chv.setUint16(4, 20, true);
+          chv.setUint16(6, 20, true);
+          chv.setUint16(8, 0x0800, true);
+          chv.setUint16(10, 0, true);
+          chv.setUint16(12, 0, true);
+          chv.setUint16(14, 0x5421, true);
+          chv.setUint32(16, e.crc, true);
+          chv.setUint32(20, e.size, true);
+          chv.setUint32(24, e.size, true);
+          chv.setUint16(28, e.nameBytes.length, true);
+          chv.setUint16(30, 0, true);
+          chv.setUint16(32, 0, true);
+          chv.setUint16(34, 0, true);
+          chv.setUint16(36, 0, true);
+          chv.setUint32(38, 0, true);
+          chv.setUint32(42, e.offset, true);
+          parts.push(ch, e.nameBytes);
+          cdSize += 46 + e.nameBytes.length;
+        }
+        const eocd = new Uint8Array(22);
+        const ev = new DataView(eocd.buffer);
+        ev.setUint32(0, 0x06054b50, true);
+        ev.setUint16(4, 0, true);
+        ev.setUint16(6, 0, true);
+        ev.setUint16(8, centralEntries.length, true);
+        ev.setUint16(10, centralEntries.length, true);
+        ev.setUint32(12, cdSize, true);
+        ev.setUint32(16, cdOffset, true);
+        ev.setUint16(20, 0, true);
+        parts.push(eocd);
+        return new Blob(parts, { type: "application/octet-stream" });
+      },
+    };
+  }
+
+  async function openStreamingZipFile(file) {
+    const tailLen = Math.min(file.size, 65557);
+    const tailStart = file.size - tailLen;
+    const tailBuf = await file.slice(tailStart, file.size).arrayBuffer();
+    const tailView = new DataView(tailBuf);
+    let eocdPos = -1;
+    for (let i = tailBuf.byteLength - 22; i >= 0; i--) {
+      if (tailView.getUint32(i, true) === 0x06054b50) {
+        const commentLen = tailView.getUint16(i + 20, true);
+        if (i + 22 + commentLen === tailBuf.byteLength) {
+          eocdPos = i;
+          break;
+        }
+      }
+    }
+    if (eocdPos < 0) throw new Error("ZIP 備份檔結構不完整（找不到中央目錄尾端）");
+    const totalEntries = tailView.getUint16(eocdPos + 10, true);
+    const cdSize = tailView.getUint32(eocdPos + 12, true);
+    const cdOffset = tailView.getUint32(eocdPos + 16, true);
+    if (cdOffset + cdSize > file.size) {
+      throw new Error("ZIP 備份檔中央目錄超出檔案大小");
+    }
+
+    const cdBuf = await file.slice(cdOffset, cdOffset + cdSize).arrayBuffer();
+    const cdView = new DataView(cdBuf);
+    const decoder = new TextDecoder("utf-8");
+    const entries = new Map();
+    let pos = 0;
+    for (let idx = 0; idx < totalEntries && pos + 46 <= cdBuf.byteLength; idx++) {
+      if (cdView.getUint32(pos, true) !== 0x02014b50) break;
+      const method = cdView.getUint16(pos + 10, true);
+      const compSize = cdView.getUint32(pos + 20, true);
+      const uncompSize = cdView.getUint32(pos + 24, true);
+      const nameLen = cdView.getUint16(pos + 28, true);
+      const extraLen = cdView.getUint16(pos + 30, true);
+      const commentLen = cdView.getUint16(pos + 32, true);
+      const localOffset = cdView.getUint32(pos + 42, true);
+      const name = decoder.decode(new Uint8Array(cdBuf, pos + 46, nameLen));
+      entries.set(name, { method, compSize, uncompSize, localOffset });
+      pos += 46 + nameLen + extraLen + commentLen;
+    }
+
+    async function getEntryBlob(name, mime = "application/octet-stream") {
+      const meta = entries.get(name);
+      if (!meta) return null;
+      const lhBuf = await file.slice(meta.localOffset, meta.localOffset + 30).arrayBuffer();
+      const lhv = new DataView(lhBuf);
+      if (lhv.getUint32(0, true) !== 0x04034b50) {
+        throw new Error(`ZIP 項目標頭損毀：${name}`);
+      }
+      const lNameLen = lhv.getUint16(26, true);
+      const lExtraLen = lhv.getUint16(28, true);
+      const dataStart = meta.localOffset + 30 + lNameLen + lExtraLen;
+      const slice = file.slice(dataStart, dataStart + meta.compSize, mime);
+      if (meta.method === 0) return slice;
+      if (meta.method === 8 && typeof DecompressionStream !== "undefined") {
+        const stream = slice.stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        const raw = await new Response(stream).arrayBuffer();
+        return new Blob([raw], { type: mime });
+      }
+      throw new Error(`不支援的 ZIP 項目壓縮格式（method=${meta.method}）`);
+    }
+
+    return {
+      entries,
+      getEntryBlob,
+      async getEntryText(name) {
+        const b = await getEntryBlob(name, "application/json");
+        if (!b) return null;
+        return await b.text();
+      },
+      async getEntryArrayBuffer(name) {
+        const b = await getEntryBlob(name);
+        if (!b) return null;
+        return await b.arrayBuffer();
+      },
+    };
+  }
+
+  async function gzipCompressBytes(u8) {
+    const stream = new Blob([u8]).stream().pipeThrough(new CompressionStream("gzip"));
+    return new Response(stream).blob();
+  }
+
+  async function gzipDecompressToArrayBuffer(blob) {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("目前瀏覽器不支援解壓縮 Gzip，請改用新版 Chrome / Edge / Safari / Firefox。");
+    }
+    const stream = blob.stream().pipeThrough(new DecompressionStream("gzip"));
+    return new Response(stream).arrayBuffer();
+  }
+
+  /**
+   * 串流二進位備份匯出（.wbcraft ZIP 容器）：
+   * 圖片與 16-bit 原始像素逐筆讀取、去重並以二進位封裝，完全避開 JSON.stringify 512MB 字串上限與尖峰記憶體爆炸。
+   */
+  async function exportStreamingBinaryBackup(srcState) {
+    const zip = createStreamingZipWriter();
+    const imgRefToId = new Map();
+    const raw16RefToId = new Map();
+    const manifestAssets = {};
+    const manifestRaw16Assets = {};
+
+    const allBlots = [];
+    for (const g of srcState.groups || []) {
+      for (const b of g.blots || []) allBlots.push(b);
+    }
+    const totalBlots = allBlots.length;
+    let exportedImgCount = 0;
+    let uniqueImages = 0;
+    let uniqueRaw16 = 0;
+    let processedBlots = 0;
+    const canGzip = typeof CompressionStream !== "undefined";
+
+    const packedGroups = [];
+    for (const g of srcState.groups || []) {
+      const packedBlots = [];
+      for (const b of g.blots || []) {
+        processedBlots++;
+        if (totalBlots >= 2) {
+          showTaskProgress(
+            `正在串流封裝專案備份（${processedBlots} / ${totalBlots}）`,
+            processedBlots - 1,
+            totalBlots,
+            b.name || "未命名蛋白"
+          );
+          await yieldToMain();
+        }
         const copy = { ...b };
         delete copy.imgAssetKey;
         delete copy.raw16AssetKey;
+        delete copy._imgBlob;
+        delete copy.dataUrl;
+        delete copy.raw16;
         if (Array.isArray(copy.quant)) {
           copy.quant = copy.quant.map((q) => {
             if (!q || !q.profile) return q;
@@ -3739,56 +4595,230 @@
             return rest;
           });
         }
-        if (copy.dataUrl) {
-          let aid = dataUrlMap.get(copy.dataUrl);
-          if (!aid) {
-            aid = `img_${++uniqueImages}`;
-            dataUrlMap.set(copy.dataUrl, aid);
-            assets[aid] = copy.dataUrl;
-          }
-          copy.assetId = aid;
-          delete copy.dataUrl;
-        }
-        if (copy.raw16 && copy.raw16.length) {
-          const b64 = copy.raw16 instanceof Uint16Array
-            ? uint16ToBase64(copy.raw16)
-            : uint16ToBase64(Uint16Array.from(Object.values(copy.raw16)));
-          let rid = raw16Map.get(b64);
-          if (!rid) {
-            rid = `raw16_${raw16Map.size + 1}`;
-            raw16Map.set(b64, rid);
-            raw16Assets[rid] = b64;
-          }
-          copy.raw16AssetId = rid;
-          delete copy.raw16;
-        } else {
-          delete copy.raw16;
-        }
-        return copy;
-      }),
-    }));
 
+        // 1. 圖片二進位資產去重與封裝
+        const imgRefKey =
+          b.imgAssetKey && window.BlotDB?.hasPersistedAsset?.(b.imgAssetKey)
+            ? `k:${b.imgAssetKey}`
+            : b._imgBlob instanceof Blob
+              ? b._imgBlob
+              : b.dataUrl || null;
+        let aid = imgRefKey ? imgRefToId.get(imgRefKey) : null;
+        if (!aid) {
+          const imgBlob = await getBlotImageBlob(b);
+          if (imgBlob) {
+            aid = `img_${++uniqueImages}`;
+            if (imgRefKey) imgRefToId.set(imgRefKey, aid);
+            const path = `assets/${aid}.bin`;
+            await zip.addEntry(path, imgBlob);
+            manifestAssets[aid] = { path, mime: imgBlob.type || "image/png" };
+          }
+        }
+        if (aid) {
+          copy.assetId = aid;
+          exportedImgCount++;
+        }
+
+        // 2. 16-bit 原始像素資產去重、單獨 Gzip 壓縮並封裝
+        if (b.bitDepth === 16 && hasValidRaw16(b)) {
+          const rawRefKey =
+            b.raw16AssetKey && window.BlotDB?.hasPersistedAsset?.(b.raw16AssetKey)
+              ? `k:${b.raw16AssetKey}`
+              : hasInlineRaw16(b)
+                ? b.raw16
+                : null;
+          let rid = rawRefKey ? raw16RefToId.get(rawRefKey) : null;
+          if (!rid) {
+            const raw16Arr = await ensureRaw16Loaded(b, false);
+            if (raw16Arr && raw16Arr.length === b.width * b.height) {
+              rid = `raw16_${++uniqueRaw16}`;
+              if (rawRefKey) raw16RefToId.set(rawRefKey, rid);
+              const u8 = new Uint8Array(raw16Arr.buffer, raw16Arr.byteOffset, raw16Arr.byteLength);
+              if (canGzip) {
+                const gzBlob = await gzipCompressBytes(u8);
+                const path = `assets/${rid}.u16.gz`;
+                await zip.addEntry(path, gzBlob);
+                manifestRaw16Assets[rid] = {
+                  path,
+                  compressed: "gzip",
+                  byteLength: raw16Arr.byteLength,
+                };
+              } else {
+                const path = `assets/${rid}.u16`;
+                await zip.addEntry(path, new Blob([u8]));
+                manifestRaw16Assets[rid] = {
+                  path,
+                  compressed: "none",
+                  byteLength: raw16Arr.byteLength,
+                };
+              }
+            }
+          }
+          if (rid) {
+            copy.raw16AssetId = rid;
+            copy.hasRaw16 = true;
+          } else {
+            copy.hasRaw16 = false;
+          }
+        } else {
+          copy.hasRaw16 = false;
+        }
+
+        packedBlots.push(copy);
+        if (totalBlots >= 2) {
+          showTaskProgress(
+            `正在串流封裝專案備份（${processedBlots} / ${totalBlots}）`,
+            processedBlots,
+            totalBlots,
+            b.name || "未命名蛋白"
+          );
+        }
+      }
+      packedGroups.push({ ...g, blots: packedBlots });
+    }
+
+    const manifest = {
+      format: "wbcraft-backup-v3-zip",
+      version: srcState.version || 2,
+      activeGroupId: srcState.activeGroupId,
+      activeBlotId: srcState.activeBlotId,
+      assets: manifestAssets,
+      raw16Assets: manifestRaw16Assets,
+      groups: packedGroups,
+    };
+    await zip.addEntry("manifest.json", JSON.stringify(manifest));
+    const blob = zip.finalize();
     return {
-      payload: {
-        format: "wbcraft-backup-v2",
-        version: srcState.version || 2,
-        activeGroupId: srcState.activeGroupId,
-        activeBlotId: srcState.activeBlotId,
-        assets,
-        raw16Assets,
-        groups: packedGroups,
-      },
-      dedupCount: Math.max(0, totalBlots - uniqueImages),
+      blob,
+      dedupCount: Math.max(0, exportedImgCount - uniqueImages),
     };
   }
 
   /**
-   * 還原備份資料（同時相容壓縮去重新版與舊版純 JSON 備份）
+   * 串流還原新版 .wbcraft ZIP 備份：逐筆解出資產並直接寫入 IndexedDB，不一次將所有原圖塞進 RAM
+   */
+  async function importStreamingBinaryBackup(file) {
+    const zip = await openStreamingZipFile(file);
+    const manifestText = await zip.getEntryText("manifest.json");
+    if (!manifestText) throw new Error("備份檔缺少 manifest.json");
+    const parsed = JSON.parse(manifestText);
+    if (!Array.isArray(parsed.groups) || !parsed.groups.length) {
+      throw new Error("備份檔格式不正確");
+    }
+
+    const assetEntries = Object.entries(parsed.assets || {});
+    const raw16Entries = Object.entries(parsed.raw16Assets || {});
+    const totalSteps = Math.max(1, assetEntries.length + raw16Entries.length);
+    let doneSteps = 0;
+
+    const stagedKeys = [];
+    const assetIdToKey = new Map();
+    const assetIdToFallbackBlob = new Map();
+    const raw16IdToKey = new Map();
+    const raw16IdToFallback = new Map();
+
+    try {
+      for (const [aid, meta] of assetEntries) {
+        doneSteps++;
+        if (totalSteps >= 2) {
+          showTaskProgress(`正在串流還原圖片資產（${doneSteps} / ${totalSteps}）`, doneSteps - 1, totalSteps, aid);
+          await yieldToMain();
+        }
+        const imgBlob = await zip.getEntryBlob(meta.path, meta.mime || "image/png");
+        if (!imgBlob) throw new Error(`備份檔缺少圖片資產：${meta.path}`);
+        const newKey = window.BlotDB.makeAssetKey("img");
+        const ok = await window.BlotDB.putAsset(newKey, imgBlob);
+        if (ok) {
+          stagedKeys.push(newKey);
+          assetIdToKey.set(aid, newKey);
+        } else {
+          assetIdToFallbackBlob.set(aid, imgBlob);
+        }
+      }
+
+      for (const [rid, meta] of raw16Entries) {
+        doneSteps++;
+        if (totalSteps >= 2) {
+          showTaskProgress(`正在串流還原 16-bit 原始像素（${doneSteps} / ${totalSteps}）`, doneSteps - 1, totalSteps, rid);
+          await yieldToMain();
+        }
+        const rawSlice = await zip.getEntryBlob(meta.path);
+        if (!rawSlice) throw new Error(`備份檔缺少 16-bit 像素資料：${meta.path}`);
+        const buf =
+          meta.compressed === "gzip"
+            ? await gzipDecompressToArrayBuffer(rawSlice)
+            : await rawSlice.arrayBuffer();
+        if (buf.byteLength % 2 !== 0 || (meta.byteLength && buf.byteLength !== meta.byteLength)) {
+          throw new Error(`備份檔 16-bit 像素資料長度異常：${meta.path}`);
+        }
+        const u16 = new Uint16Array(buf);
+        const newKey = window.BlotDB.makeAssetKey("raw16");
+        const ok = await window.BlotDB.putAsset(newKey, u16);
+        if (ok) {
+          stagedKeys.push(newKey);
+          raw16IdToKey.set(rid, newKey);
+        } else {
+          raw16IdToFallback.set(rid, u16);
+        }
+      }
+
+      const groups = (parsed.groups || []).map((g) => ({
+        ...g,
+        blots: (g.blots || []).map((b) => {
+          const copy = { ...b };
+          delete copy.imgAssetKey;
+          delete copy.raw16AssetKey;
+          delete copy.dataUrl;
+          delete copy._imgBlob;
+          delete copy.raw16;
+          if (copy.assetId) {
+            if (assetIdToKey.has(copy.assetId)) {
+              copy.imgAssetKey = assetIdToKey.get(copy.assetId);
+            } else if (assetIdToFallbackBlob.has(copy.assetId)) {
+              copy._imgBlob = assetIdToFallbackBlob.get(copy.assetId);
+            }
+            delete copy.assetId;
+          }
+          if (copy.raw16AssetId) {
+            if (raw16IdToKey.has(copy.raw16AssetId)) {
+              copy.raw16AssetKey = raw16IdToKey.get(copy.raw16AssetId);
+              copy.hasRaw16 = true;
+            } else if (raw16IdToFallback.has(copy.raw16AssetId)) {
+              copy.raw16 = raw16IdToFallback.get(copy.raw16AssetId);
+              copy.hasRaw16 = true;
+            } else {
+              copy.hasRaw16 = false;
+            }
+            delete copy.raw16AssetId;
+          }
+          return copy;
+        }),
+      }));
+
+      return {
+        rawState: {
+          version: parsed.version || 2,
+          activeGroupId: parsed.activeGroupId || groups[0]?.id || "",
+          activeBlotId: parsed.activeBlotId || "",
+          groups,
+        },
+        stagedKeys,
+      };
+    } catch (err) {
+      if (stagedKeys.length && window.BlotDB?.deleteAssets) {
+        await window.BlotDB.deleteAssets(stagedKeys);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * 還原舊版 JSON / .wbcraft.gz 備份資料（自動轉為二進位 Blob 去重參照以節省記憶體）
    */
   function unpackBackupPayload(parsed) {
     const assets = parsed.assets || {};
     const raw16Assets = parsed.raw16Assets || {};
-    // 快取已解碼的 raw16AssetId -> Uint16Array，確保跨圖組共用同一 16-bit 陣列參照以便 IndexedDB 去重儲存
+    const decodedImgBlobMap = new Map();
     const decodedRaw16Map = new Map();
     const groups = (parsed.groups || []).map((g) => ({
       ...g,
@@ -3797,10 +4827,27 @@
         delete copy.imgAssetKey;
         delete copy.raw16AssetKey;
         if (copy.assetId && assets[copy.assetId]) {
-          copy.dataUrl = sanitizeImageUrl(assets[copy.assetId]);
+          let sharedBlob = decodedImgBlobMap.get(copy.assetId);
+          if (!sharedBlob) {
+            const safeUrl = sanitizeImageUrl(assets[copy.assetId]);
+            sharedBlob = safeUrl && window.BlotDB?.dataUrlToBlob ? window.BlotDB.dataUrlToBlob(safeUrl) : null;
+            if (sharedBlob) decodedImgBlobMap.set(copy.assetId, sharedBlob);
+          }
+          if (sharedBlob) {
+            copy._imgBlob = sharedBlob;
+          } else {
+            copy.dataUrl = sanitizeImageUrl(assets[copy.assetId]);
+          }
           delete copy.assetId;
         } else if (copy.dataUrl) {
-          copy.dataUrl = sanitizeImageUrl(copy.dataUrl);
+          const safeUrl = sanitizeImageUrl(copy.dataUrl);
+          const blob = safeUrl && window.BlotDB?.dataUrlToBlob ? window.BlotDB.dataUrlToBlob(safeUrl) : null;
+          if (blob) {
+            copy._imgBlob = blob;
+            delete copy.dataUrl;
+          } else {
+            copy.dataUrl = safeUrl;
+          }
         }
         if (copy.raw16AssetId && raw16Assets[copy.raw16AssetId]) {
           let sharedRaw16 = decodedRaw16Map.get(copy.raw16AssetId);
@@ -3809,9 +4856,11 @@
             if (sharedRaw16) decodedRaw16Map.set(copy.raw16AssetId, sharedRaw16);
           }
           copy.raw16 = sharedRaw16;
+          copy.hasRaw16 = Boolean(sharedRaw16 && sharedRaw16.length);
           delete copy.raw16AssetId;
         } else if (copy.raw16 && !(copy.raw16 instanceof Uint16Array) && typeof copy.raw16 === "object") {
           copy.raw16 = Uint16Array.from(Object.values(copy.raw16));
+          copy.hasRaw16 = Boolean(copy.raw16.length);
         }
         return copy;
       }),
@@ -3822,13 +4871,6 @@
       activeBlotId: parsed.activeBlotId || "",
       groups,
     };
-  }
-
-  async function gzipCompressText(text) {
-    const stream = new Blob([text], { type: "application/json" })
-      .stream()
-      .pipeThrough(new CompressionStream("gzip"));
-    return new Response(stream).blob();
   }
 
   async function readBackupFileAsText(file) {
@@ -3904,20 +4946,25 @@
       await flushPendingRotateQuant();
       const grp = getActiveGroup();
       if (!grp) return;
-      const copy = typeof structuredClone === "function" ? structuredClone(grp) : JSON.parse(JSON.stringify(grp));
+      // 複製圖組時僅深拷貝輕量結構，圖片 Blob / 16-bit 原始像素與 IndexedDB 資產鍵直接共享參照，零額外記憶體與磁碟開銷
+      const idMap = new Map();
+      const clonedBlots = (grp.blots || []).map((b) => {
+        const { _imgBlob, raw16, ...meta } = b;
+        const bCopy =
+          typeof structuredClone === "function" ? structuredClone(meta) : JSON.parse(JSON.stringify(meta));
+        const newId = uid("blot");
+        idMap.set(b.id, newId);
+        bCopy.id = newId;
+        if (_imgBlob instanceof Blob) bCopy._imgBlob = _imgBlob;
+        if (raw16 instanceof Uint16Array) bCopy.raw16 = raw16;
+        return bCopy;
+      });
+      const { blots: _omitBlots, ...grpMeta } = grp;
+      const copy =
+        typeof structuredClone === "function" ? structuredClone(grpMeta) : JSON.parse(JSON.stringify(grpMeta));
       copy.id = uid("grp");
       copy.name = `${grp.name} (副本)`;
-      const idMap = new Map();
-      copy.blots.forEach((b, idx) => {
-        const oldId = b.id;
-        const newId = uid("blot");
-        b.id = newId;
-        idMap.set(oldId, newId);
-        // blot.raw16 僅唯讀定量使用，直接共享原 Uint16Array 參照以節省記憶體並確保 350ms 內快速複製仍能 IndexedDB 去重
-        if (grp.blots[idx]?.raw16 instanceof Uint16Array) {
-          b.raw16 = grp.blots[idx].raw16;
-        }
-      });
+      copy.blots = clonedBlots;
       if (copy.refBlotId && idMap.has(copy.refBlotId)) {
         copy.refBlotId = idMap.get(copy.refBlotId);
       }
@@ -3945,13 +4992,13 @@
         pendingRotateQuant = null;
       }
       clearPendingBoxAngleState();
-      const removedUrls = (grp.blots || []).map((b) => b.dataUrl).filter(Boolean);
-      (grp.blots || []).forEach((b) => {
-        imageCache.delete(b.id);
-        adjustedCache.delete(b.id);
-        rawGeoCache.delete(b.id);
-      });
+      const removedUrls = (grp.blots || []).flatMap((b) => [b.dataUrl, b.thumbDataUrl]).filter(Boolean);
+      const removedBlots = (grp.blots || []).slice();
       state.groups = state.groups.filter((g) => g.id !== grp.id);
+      removedBlots.forEach((b) => {
+        clearBlotCaches(b.id, b.raw16AssetKey);
+      });
+      layoutStripCache.clear();
       pruneVerifiedDataUrls(removedUrls);
       state.activeGroupId = state.groups[0].id;
       state.activeBlotId = "";
@@ -3960,59 +5007,94 @@
       showToast("已刪除圖組");
     });
 
-    // Backup Export / Import (自動去重圖片 + Gzip 壓縮)
+    // Backup Export / Import (自動去重圖片 + 二進位串流 ZIP 封裝，向下相容舊版 .wbcraft.gz 與 .json)
     document.getElementById("exportBackupBtn").addEventListener("click", async () => {
-      await flushPendingRotateQuant();
-      const dateStr = new Date().toISOString().slice(0, 10);
-      const { payload, dedupCount } = packBackupPayload(state);
-      const jsonText = JSON.stringify(payload);
-      const dedupNote = dedupCount > 0 ? `，已去重 ${dedupCount} 張重複圖片` : "";
-
-      if (typeof CompressionStream !== "undefined") {
-        try {
-          const gzBlob = await gzipCompressText(jsonText);
-          triggerDownload(gzBlob, `WBCraft_Backup_${dateStr}.wbcraft.gz`);
-          showToast(`已匯出壓縮備份（${formatBytes(gzBlob.size)}${dedupNote}）`);
-          return;
-        } catch (err) {
-          console.warn("Gzip 壓縮失敗，改匯出未壓縮 JSON：", err);
+      if (isBusyBackup || isUploadingFiles) return showToast("目前有其他匯入或備份作業正在執行，請稍候...");
+      isBusyBackup = true;
+      try {
+        await flushPendingRotateQuant();
+        const dateStr = new Date().toISOString().slice(0, 10);
+        const { blob, dedupCount } = await exportStreamingBinaryBackup(state);
+        const dedupNote = dedupCount > 0 ? `，已去重 ${dedupCount} 張重複圖片` : "";
+        triggerDownload(blob, `WBCraft_Backup_${dateStr}.wbcraft`);
+        showToast(`已匯出專案備份（${formatBytes(blob.size)}${dedupNote}）`);
+      } catch (err) {
+        showToast(`匯出備份失敗：${err.message}`);
+      } finally {
+        isBusyBackup = false;
+        hideTaskProgress();
+        if (pendingSaveAfterBusy) {
+          pendingSaveAfterBusy = false;
+          scheduleSave();
         }
       }
-      const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
-      triggerDownload(blob, `WBCraft_Backup_${dateStr}.json`);
-      showToast(`已匯出備份 JSON（${formatBytes(blob.size)}${dedupNote}）`);
     });
 
     const importInput = document.getElementById("importBackupInput");
-    document.getElementById("importBackupBtn").addEventListener("click", () => importInput.click());
+    document.getElementById("importBackupBtn").addEventListener("click", () => {
+      if (isBusyBackup || isUploadingFiles) return showToast("目前有其他匯入或備份作業正在執行，請稍候...");
+      importInput.click();
+    });
     importInput.addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      if (isBusyBackup || isUploadingFiles) {
+        importInput.value = "";
+        showToast("目前有其他匯入或備份作業正在執行，請稍候再試");
+        return;
+      }
+      // 立即取消所有尚未執行的自動存檔與延遲定量計時器，避免舊狀態的 GC 在串流寫入新資產中途誤刪剛解壓的備份圖片；
+      // 若原本有尚未落盤的變更，先標記 pendingSaveAfterBusy，萬一匯入失敗會於 finally 自動補存。
+      if (saveTimer) pendingSaveAfterBusy = true;
+      clearTimeout(saveTimer);
+      saveTimer = null;
+      clearTimeout(rotateQuantTimer);
+      rotateQuantTimer = null;
+      pendingRotateQuant = null;
+      clearPendingBoxAngleState();
+      thumbBackfillToken++;
+      isBusyBackup = true;
+      let stagedKeys = [];
       try {
-        const text = await readBackupFileAsText(file);
-        const parsed = JSON.parse(text);
-        if (!Array.isArray(parsed.groups) || !parsed.groups.length) {
-          throw new Error("備份檔格式不正確");
+        const sigBuf = await file.slice(0, 4).arrayBuffer();
+        const sig = new Uint8Array(sigBuf);
+        const isZip =
+          sig.length >= 4 && sig[0] === 0x50 && sig[1] === 0x4b && sig[2] === 0x03 && sig[3] === 0x04;
+
+        let rawRestoredState;
+        if (isZip) {
+          const res = await importStreamingBinaryBackup(file);
+          rawRestoredState = res.rawState;
+          stagedKeys = res.stagedKeys || [];
+        } else {
+          showTaskProgress("正在讀取備份檔案...", 1, 2, file.name);
+          await yieldToMain();
+          const text = await readBackupFileAsText(file);
+          const parsed = JSON.parse(text);
+          if (!Array.isArray(parsed.groups) || !parsed.groups.length) {
+            throw new Error("備份檔格式不正確");
+          }
+          rawRestoredState = unpackBackupPayload(parsed);
         }
-        const nextState = normalizeState(unpackBackupPayload(parsed));
+
+        const nextState = normalizeState(rawRestoredState);
         if (!nextState.groups.length) throw new Error("備份檔沒有可用圖組");
         clearTimeout(saveTimer);
         clearTimeout(rotateQuantTimer);
         rotateQuantTimer = null;
         pendingRotateQuant = null;
         clearPendingBoxAngleState();
+        thumbBackfillToken++;
         if (visualRafId) { cancelAnimationFrame(visualRafId); visualRafId = 0; }
         if (quantRafId) { cancelAnimationFrame(quantRafId); quantRafId = 0; }
         if (layoutRafId) { cancelAnimationFrame(layoutRafId); layoutRafId = 0; }
         if (laneMetaRafId) { cancelAnimationFrame(laneMetaRafId); laneMetaRafId = 0; }
         if (dragRenderRafId) { cancelAnimationFrame(dragRenderRafId); dragRenderRafId = 0; }
         state = nextState;
-        imageCache.clear();
-        adjustedCache.clear();
-        rawGeoCache.clear();
-        verifiedDataUrls.clear();
+        clearAllImageCaches();
         roiUndoStack.length = 0;
         lastLayoutSvg = null;
+        lastLayoutSvgArgs = null;
         lastStatsSvg = null;
         lastStatsExportData = null;
         autoSwitchedFromMethod = null;
@@ -4030,15 +5112,30 @@
         if (zoomVal) zoomVal.textContent = "1.0x";
         // 交由 saveWorkspace(state, true) 寫入成功後才自動解除保護鎖與隱藏警示條
         const savedOk = await window.BlotDB.saveWorkspace(state, true);
-        if (savedOk) hideWorkspaceAlert();
+        if (savedOk) {
+          pendingSaveAfterBusy = false;
+          releasePersistedMemory();
+          hideWorkspaceAlert();
+        }
+        stagedKeys = [];
         const badge = document.getElementById("saveStatusBadge");
         if (badge) badge.textContent = savedOk ? "已自動儲存於本機" : getLockedBadgeText() || "本機儲存受限";
-        switchView(activeView);
+        await switchView(activeView);
         showToast(savedOk ? "已成功還原專案備份" : "已載入備份，但本機資料庫寫入受限");
       } catch (err) {
+        if (stagedKeys.length && window.BlotDB?.deleteAssets) {
+          await window.BlotDB.deleteAssets(stagedKeys);
+        }
         showToast(`匯入失敗：${err.message}`);
+      } finally {
+        isBusyBackup = false;
+        hideTaskProgress();
+        importInput.value = "";
+        if (pendingSaveAfterBusy) {
+          pendingSaveAfterBusy = false;
+          scheduleSave();
+        }
       }
-      importInput.value = "";
     });
 
     document.getElementById("resetAllBtn").addEventListener("click", async () => {
@@ -4050,22 +5147,23 @@
         return;
       }
       clearTimeout(saveTimer);
+      saveTimer = null;
+      pendingSaveAfterBusy = false;
       clearTimeout(rotateQuantTimer);
       rotateQuantTimer = null;
       pendingRotateQuant = null;
       clearPendingBoxAngleState();
+      thumbBackfillToken++;
       if (visualRafId) { cancelAnimationFrame(visualRafId); visualRafId = 0; }
       if (quantRafId) { cancelAnimationFrame(quantRafId); quantRafId = 0; }
       if (layoutRafId) { cancelAnimationFrame(layoutRafId); layoutRafId = 0; }
       if (laneMetaRafId) { cancelAnimationFrame(laneMetaRafId); laneMetaRafId = 0; }
       if (dragRenderRafId) { cancelAnimationFrame(dragRenderRafId); dragRenderRafId = 0; }
       await window.BlotDB.clearWorkspace();
-      imageCache.clear();
-      adjustedCache.clear();
-      rawGeoCache.clear();
-      verifiedDataUrls.clear();
+      clearAllImageCaches();
       roiUndoStack.length = 0;
       lastLayoutSvg = null;
+      lastLayoutSvgArgs = null;
       lastStatsSvg = null;
       lastStatsExportData = null;
       autoSwitchedFromMethod = null;
@@ -4152,10 +5250,10 @@
         }
         clearPendingBoxAngleState();
         grp.blots = grp.blots.filter((b) => b.id !== bid);
-        imageCache.delete(bid);
-        adjustedCache.delete(bid);
-        rawGeoCache.delete(bid);
-        if (removedBlot?.dataUrl) pruneVerifiedDataUrls([removedBlot.dataUrl]);
+        clearBlotCaches(bid, removedBlot?.raw16AssetKey);
+        layoutStripCache.clear();
+        const removedUrls = [removedBlot?.dataUrl, removedBlot?.thumbDataUrl].filter(Boolean);
+        if (removedUrls.length) pruneVerifiedDataUrls(removedUrls);
         if (state.activeBlotId === bid) state.activeBlotId = grp.blots[0]?.id || "";
         scheduleSave();
         await renderAnalysisView();
@@ -4519,7 +5617,7 @@
           ? targetGrp
           : null;
       const validTargetBlot =
-        targetBlot && typeof targetBlot === "object" && "id" in targetBlot && "dataUrl" in targetBlot
+        targetBlot && typeof targetBlot === "object" && "id" in targetBlot && hasBlotImageSource(targetBlot)
           ? targetBlot
           : null;
       const grp = validTargetGrp || getActiveGroup();
@@ -4563,6 +5661,7 @@
       if (token !== quantParamToken || state.activeBlotId !== blot.id) return;
       await renderCanvas();
       await updatePolarityWarning(blot);
+      renderBlotList();
       renderQuantTable();
       await renderLaneProfilePreview();
     }
@@ -4575,8 +5674,128 @@
         if (bitSel && ["16bit", "14bit", "12bit", "8bit"].includes(nextBit)) {
           bitSel.value = nextBit;
           await onImageParamChange();
+          renderBlotList();
           const bitTxt = nextBit === "12bit" ? "12-bit (0–4095)" : nextBit === "14bit" ? "14-bit (0–16383)" : nextBit;
           showToast(`已切換定量位元為「${bitTxt}」並重新定量`);
+        }
+        return;
+      }
+      const suspectedBitAllBtn = e.target.closest("[data-switch-bitdepth-suspected]");
+      if (suspectedBitAllBtn) {
+        const targetBit = suspectedBitAllBtn.dataset.switchBitdepthSuspected;
+        const grp = getActiveGroup();
+        if (grp && ["14bit", "12bit"].includes(targetBit)) {
+          const matched = grp.blots.filter((b) => getBlotAlertState(b).suspectedBitMode === targetBit);
+          if (matched.length) {
+            matched.forEach((b) => {
+              b.bitDepthMode = targetBit;
+            });
+            try {
+              const showProg = matched.length >= 4;
+              for (let i = 0; i < matched.length; i++) {
+                if (showProg) {
+                  showTaskProgress(`切換定量位元並重算（${i + 1} / ${matched.length}）`, i + 1, matched.length, matched[i].name);
+                  await yieldToMain();
+                }
+                await recomputeBlotQuant(matched[i], grp);
+              }
+            } finally {
+              hideTaskProgress();
+            }
+            syncBlotControls();
+            renderBlotList();
+            await renderCanvas();
+            await updatePolarityWarning(getActiveBlot());
+            renderQuantTable();
+            await renderLaneProfilePreview();
+            scheduleSave();
+            showToast(`已將 ${matched.length} 張疑似圖片切換為「${targetBit}」並重新定量`);
+          }
+        }
+        return;
+      }
+      const fixAlertsBtn = e.target.closest("[data-fix-group-alerts]");
+      if (fixAlertsBtn) {
+        const grp = getActiveGroup();
+        if (!grp) return;
+        const targets = [];
+        for (const b of grp.blots) {
+          const a = getBlotAlertState(b);
+          let changed = false;
+          if (a.overflowBitMode) {
+            b.bitDepthMode = a.overflowBitMode;
+            changed = true;
+          } else if (a.suspectedBitMode) {
+            b.bitDepthMode = a.suspectedBitMode;
+            changed = true;
+          }
+          if (a.suggestPolarity) {
+            b.polarity = a.suggestPolarity;
+            changed = true;
+          }
+          if (changed) targets.push(b);
+        }
+        if (targets.length) {
+          try {
+            const showProg = targets.length >= 4;
+            for (let i = 0; i < targets.length; i++) {
+              if (showProg) {
+                showTaskProgress(`修正極性／位元並重算（${i + 1} / ${targets.length}）`, i + 1, targets.length, targets[i].name);
+                await yieldToMain();
+              }
+              await recomputeBlotQuant(targets[i], grp);
+            }
+          } finally {
+            hideTaskProgress();
+          }
+          syncBlotControls();
+          renderBlotList();
+          await renderCanvas();
+          await updatePolarityWarning(getActiveBlot());
+          renderQuantTable();
+          await renderLaneProfilePreview();
+          scheduleSave();
+          showToast(`已依原圖偵測結果修正 ${targets.length} 張條帶圖片的極性／位元設定並重新定量`);
+        }
+        return;
+      }
+      const polSuspectedBtn = e.target.closest("[data-switch-polarity-suspected]");
+      if (polSuspectedBtn) {
+        const nextPol = polSuspectedBtn.dataset.switchPolaritySuspected;
+        const grp = getActiveGroup();
+        const polSel = document.getElementById("bandPolaritySelect");
+        if (grp && (nextPol === "dark" || nextPol === "light")) {
+          const matched = grp.blots.filter((b) => getBlotAlertState(b).suggestPolarity === nextPol);
+          if (matched.length) {
+            matched.forEach((b) => {
+              b.polarity = nextPol;
+            });
+            const activeBlot = getActiveBlot();
+            if (polSel && activeBlot) polSel.value = activeBlot.polarity || "dark";
+            try {
+              const showProg = matched.length >= 4;
+              for (let i = 0; i < matched.length; i++) {
+                if (showProg) {
+                  showTaskProgress(`修正條帶極性並重算（${i + 1} / ${matched.length}）`, i + 1, matched.length, matched[i].name);
+                  await yieldToMain();
+                }
+                await recomputeBlotQuant(matched[i], grp);
+              }
+            } finally {
+              hideTaskProgress();
+            }
+            renderBlotList();
+            await renderCanvas();
+            await updatePolarityWarning(getActiveBlot());
+            renderQuantTable();
+            await renderLaneProfilePreview();
+            scheduleSave();
+            showToast(
+              nextPol === "light"
+                ? `已將 ${matched.length} 張疑似圖片切換為「淺色條帶（黑底白帶）」並重新定量`
+                : `已將 ${matched.length} 張疑似圖片切換為「深色條帶（白底黑帶）」並重新定量`
+            );
+          }
         }
         return;
       }
@@ -4590,7 +5809,17 @@
             b.polarity = nextPol;
           });
           if (polSel) polSel.value = nextPol;
-          await recomputeGroupQuant(grp);
+          try {
+            await recomputeGroupQuant(grp, {
+              showProgress: grp.blots.length >= 4,
+              label: "套用條帶極性並重算定量",
+              offset: 0,
+              grandTotal: grp.blots.length,
+            });
+          } finally {
+            if (grp.blots.length >= 4) hideTaskProgress();
+          }
+          renderBlotList();
           await renderCanvas();
           await updatePolarityWarning(getActiveBlot());
           renderQuantTable();
@@ -4611,6 +5840,7 @@
       if (polSel && (nextPol === "dark" || nextPol === "light")) {
         polSel.value = nextPol;
         await onImageParamChange();
+        renderBlotList();
         showToast(nextPol === "light" ? "已切換為「淺色條帶（黑底白帶）」並重新定量" : "已切換為「深色條帶（白底黑帶）」並重新定量");
       }
     });
@@ -4750,6 +5980,19 @@
       if (!grp || !blot) return;
       ensureBlotRoisMatchLaneCount(blot, grp);
       blot.adj.flipH = !blot.adj.flipH;
+      // 因正向變換為「先水平翻轉再順時針旋轉」，已旋轉影像進行畫面水平翻轉時需同步反號角度（S_x · R(θ) = R(-θ) · S_x），
+      // 確保畫面呈精準水平鏡像且後續旋轉方向維持順時針，同時與鏡射後的條帶框完全對齊。
+      if (blot.adj.rotate) {
+        const negRot = -Number(blot.adj.rotate || 0);
+        blot.adj.rotate = Object.is(negRot, -0) ? 0 : negRot;
+      }
+      if (blot.adj.rotate90) {
+        blot.adj.rotate90 = (360 - (((Number(blot.adj.rotate90) || 0) % 360) + 360) % 360) % 360;
+      }
+      if (Number.isFinite(blot.roiConfirmedRotate)) {
+        const negConf = -Number(blot.roiConfirmedRotate || 0);
+        blot.roiConfirmedRotate = Object.is(negConf, -0) ? 0 : negConf;
+      }
       // 水平翻轉：同步鏡射所有條帶框與泳道分隔線；對稱多框時同步反轉框順序，不對稱多框則標記待確認提醒檢查
       const keptOrder = mirrorBlotStripBoxes(blot, grp);
       clearRoiUndoForBlot(blot.id);
@@ -4885,7 +6128,17 @@
           syncRoisFromStripBoxes(b, grp);
         }
       });
-      await recomputeGroupQuant(grp);
+      try {
+        await recomputeGroupQuant(grp, {
+          showProgress: grp.blots.length >= 4,
+          label: "套用框選並重算定量",
+          offset: 0,
+          grandTotal: grp.blots.length,
+        });
+      } finally {
+        if (grp.blots.length >= 4) hideTaskProgress();
+      }
+      layoutStripCache.clear();
       renderBlotList();
       renderBoxConfigBar();
       renderQuantTable();
@@ -4933,10 +6186,22 @@
           showToast("目前沒有可套用的條帶圖片");
           return;
         }
-        for (const g of state.groups || []) {
-          if (Array.isArray(g.blots) && g.blots.length) {
-            await recomputeGroupQuant(g);
+        let processed = 0;
+        const showBgProgress = totalBlots >= 4;
+        try {
+          for (const g of state.groups || []) {
+            if (Array.isArray(g.blots) && g.blots.length) {
+              await recomputeGroupQuant(g, {
+                showProgress: showBgProgress,
+                label: "套用背景扣除並重算定量",
+                offset: processed,
+                grandTotal: totalBlots,
+              });
+              processed += g.blots.length;
+            }
           }
+        } finally {
+          if (showBgProgress) hideTaskProgress();
         }
         syncBlotControls();
         renderQuantTable();
@@ -5231,7 +6496,14 @@
     document.getElementById("exportLayoutSvgBtn").addEventListener("click", () => {
       const grp = getActiveGroup();
       if (!lastLayoutSvg) return showToast("尚無可匯出的排版圖");
-      const blob = new Blob([lastLayoutSvg.svg], { type: "image/svg+xml;charset=utf-8" });
+      // 匯出可編輯 SVG 時完整寫入 href + xlink:href 以相容舊版 Illustrator / PowerPoint
+      const exportSvgStr = lastLayoutSvgArgs
+        ? window.BlotLayout.buildLayoutSvg(lastLayoutSvgArgs.strips, lastLayoutSvgArgs.lanes, {
+            ...lastLayoutSvgArgs.cfg,
+            includeXlinkHref: true,
+          }).svg
+        : lastLayoutSvg.svg;
+      const blob = new Blob([exportSvgStr], { type: "image/svg+xml;charset=utf-8" });
       triggerDownload(blob, `${sanitizeFilename(grp.name, "WBCraft")}_WB排版.svg`);
       showToast("已匯出可編輯 SVG 向量檔");
     });

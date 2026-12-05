@@ -485,9 +485,15 @@
       }
     }
 
+    decodedStrips.length = 0;
     ctx.putImageData(imgData, 0, 0);
+    const thumbDataUrl = createThumbnailDataUrl(canvas, 160, 120);
+    const imgBlob = await canvasToBlob(canvas, "image/png");
+    canvas.width = 0;
+    canvas.height = 0;
     return {
-      dataUrl: canvas.toDataURL("image/png"),
+      imgBlob,
+      thumbDataUrl,
       width,
       height,
       bitDepth: hasRaw16 ? 16 : 8,
@@ -668,11 +674,16 @@
       }
     }
     ctx.putImageData(imgData, 0, 0);
+    const thumbDataUrl = createThumbnailDataUrl(canvas, 160, 120);
+    const imgBlob = await canvasToBlob(canvas, "image/png");
+    canvas.width = 0;
+    canvas.height = 0;
 
     return {
       is16BitPng: true,
       decoded: {
-        dataUrl: canvas.toDataURL("image/png"),
+        imgBlob,
+        thumbDataUrl,
         width,
         height,
         bitDepth: 16,
@@ -683,8 +694,59 @@
     };
   }
 
+  function canvasToBlob(canvas, mime = "image/png", quality) {
+    return new Promise((resolve, reject) => {
+      if (typeof canvas.toBlob === "function") {
+        canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error("影像編碼失敗"));
+        }, mime, quality);
+        return;
+      }
+      try {
+        const dataUrl = canvas.toDataURL(mime, quality);
+        const commaIdx = dataUrl.indexOf(",");
+        const b64 = dataUrl.slice(commaIdx + 1);
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        resolve(new Blob([bytes], { type: mime }));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  /**
+   * 產生輕量小縮圖（最大 160×120 px，約 2–6 KB）供左側清單顯示，避免 DOM 塞入數十 MB 原圖 Base64
+   */
+  function createThumbnailDataUrl(source, maxW = 160, maxH = 120) {
+    try {
+      const srcW = source?.naturalWidth || source?.width || 0;
+      const srcH = source?.naturalHeight || source?.height || 0;
+      if (!srcW || !srcH) return "";
+      const scale = Math.min(1, maxW / srcW, maxH / srcH);
+      const tw = Math.max(1, Math.round(srcW * scale));
+      const th = Math.max(1, Math.round(srcH * scale));
+      const c = document.createElement("canvas");
+      c.width = tw;
+      c.height = th;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, tw, th);
+      ctx.drawImage(source, 0, 0, tw, th);
+      const url = c.toDataURL("image/jpeg", 0.82);
+      c.width = 0;
+      c.height = 0;
+      return url;
+    } catch {
+      return "";
+    }
+  }
+
   /**
    * 讀取使用者上傳的圖片檔案（支援標準圖片、無損 16-bit PNG 與 8/16-bit 未壓縮／PackBits／LZW／Deflate TIFF）
+   * 全程回傳二進位 Blob 與迷你縮圖，避免將數十 MB 原圖編碼為 Base64 字串常駐記憶體
    */
   async function readImageFile(file) {
     const ext = (file.name.split(".").pop() || "").toLowerCase();
@@ -694,10 +756,11 @@
     }
 
     let downgraded16BitPng = false;
+    let fileBuf = null;
     if (ext === "png" || file.type === "image/png") {
       try {
-        const buf = await file.arrayBuffer();
-        const png16Res = await tryDecode16BitPng(buf);
+        fileBuf = await file.arrayBuffer();
+        const png16Res = await tryDecode16BitPng(fileBuf);
         if (png16Res && png16Res.is16BitPng) {
           if (png16Res.decoded) return png16Res.decoded;
           downgraded16BitPng = true;
@@ -707,41 +770,74 @@
       }
     }
 
-    const dataUrl = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new Error("讀取圖片失敗"));
-      reader.readAsDataURL(file);
-    });
-
-    const img = await loadImageElement(dataUrl);
-    let safeDataUrl = dataUrl;
-    if (!/^data:image\/(png|jpeg|jpg|webp|gif|bmp|avif);base64,/i.test(String(dataUrl))) {
-      const c = document.createElement("canvas");
-      c.width = img.naturalWidth || 1;
-      c.height = img.naturalHeight || 1;
-      const ctx = c.getContext("2d");
-      ctx.drawImage(img, 0, 0);
-      safeDataUrl = c.toDataURL("image/png");
-    }
-    return {
-      dataUrl: safeDataUrl,
-      width: img.naturalWidth,
-      height: img.naturalHeight,
-      bitDepth: 8,
-      raw16: null,
-      whiteIsZero: false,
-      downgraded16BitPng,
+    if (!fileBuf) fileBuf = await file.arrayBuffer();
+    const mimeByExt = {
+      png: "image/png",
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      webp: "image/webp",
+      gif: "image/gif",
+      bmp: "image/bmp",
+      avif: "image/avif",
     };
+    const rawMime =
+      /^image\/(png|jpeg|jpg|webp|gif|bmp|avif)$/i.test(file.type || "")
+        ? file.type.toLowerCase() === "image/jpg"
+          ? "image/jpeg"
+          : file.type.toLowerCase()
+        : mimeByExt[ext] || "image/png";
+    const rawBlob = new Blob([fileBuf], { type: rawMime });
+    const tempUrl = URL.createObjectURL(rawBlob);
+    let img;
+    try {
+      img = await loadImageElement(tempUrl);
+      const width = img.naturalWidth || 1;
+      const height = img.naturalHeight || 1;
+      const thumbDataUrl = createThumbnailDataUrl(img, 160, 120);
+      let finalBlob = rawBlob;
+      if (!/^image\/(png|jpeg|webp|gif|avif)$/i.test(rawMime)) {
+        const c = document.createElement("canvas");
+        c.width = width;
+        c.height = height;
+        const ctx = c.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        finalBlob = await canvasToBlob(c, "image/png");
+        c.width = 0;
+        c.height = 0;
+      }
+      return {
+        imgBlob: finalBlob,
+        thumbDataUrl,
+        width,
+        height,
+        bitDepth: 8,
+        raw16: null,
+        whiteIsZero: false,
+        downgraded16BitPng,
+      };
+    } finally {
+      URL.revokeObjectURL(tempUrl);
+    }
   }
 
-  function loadImageElement(dataUrl) {
+  function loadImageElement(srcUrl) {
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error("圖片解碼失敗"));
-      img.src = dataUrl;
+      img.src = srcUrl;
     });
+  }
+
+  async function loadImageFromBlob(blob) {
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const img = await loadImageElement(objectUrl);
+      return { img, objectUrl };
+    } catch (err) {
+      URL.revokeObjectURL(objectUrl);
+      throw err;
+    }
   }
 
   function computeRotatedDims(srcW, srcH, rotDeg) {
@@ -771,8 +867,10 @@
 
     ctx.save();
     ctx.translate(w / 2, h / 2);
-    if (adj?.flipH) ctx.scale(-1, 1);
+    // 先旋轉再水平翻轉（等效於先對原圖水平翻轉，再對畫面順時針旋轉 rotDeg），
+    // 確保啟用 flipH 後，旋轉滑桿與「↻ 90°」按鈕仍維持順時針視覺方向。
     if (rotDeg) ctx.rotate((rotDeg * Math.PI) / 180);
+    if (adj?.flipH) ctx.scale(-1, 1);
     ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
     ctx.restore();
 
@@ -842,13 +940,15 @@
 
     for (let y = 0; y < dstH; y++) {
       for (let x = 0; x < dstW; x++) {
-        // 使用像素中心座標 (+0.5 / -0.5) 與 HTML5 Canvas drawImage 完全對齊，
-        // 避免 flipH 或 180° 旋轉時最左/最上緣像素越界變成填補底色
-        let dx = x + 0.5 - cxDst;
+        // 使用像素中心座標 (+0.5 / -0.5) 與 HTML5 Canvas drawImage 完全對齊；
+        // 正向為「先水平翻轉原圖，再順時針旋轉 rotDeg」，故反變換為「先逆轉 -rotDeg，再還原水平翻轉」。
+        const dx = x + 0.5 - cxDst;
         const dy = y + 0.5 - cyDst;
-        if (flipH) dx = -dx;
-        const sx = dx * cos - dy * sin + cxSrc - 0.5;
-        const sy = dx * sin + dy * cos + cySrc - 0.5;
+        let rx = dx * cos - dy * sin;
+        const ry = dx * sin + dy * cos;
+        if (flipH) rx = -rx;
+        const sx = rx + cxSrc - 0.5;
+        const sy = ry + cySrc - 0.5;
         if (sx >= -1e-6 && sx <= srcW - 1 + 1e-6 && sy >= -1e-6 && sy <= srcH - 1 + 1e-6) {
           const csx = clamp(sx, 0, srcW - 1);
           const csy = clamp(sy, 0, srcH - 1);
@@ -1030,10 +1130,7 @@
 
     const satThreshold = useNative16 ? ceiling16.satThreshold : 254; // 接近有效滿量程視為飽和過曝
 
-    // 先收集各有效泳道的原始積分與剖面；滾球模式以「ROI 內條帶最高訊號」與「延伸剖面第 5 百分位背景底值」
-    // 計算統一曲率尺度，既能確保 12/14/16-bit 切換一致、保護 16-bit 弱訊號，又隔絕 ROI 外 ±rollingRadius 的強雜帶干擾。
-    let globalRoiMax = -Infinity;
-    const extBgSamples = [];
+    // 先收集各有效泳道的原始積分與剖面（滾球曲率改以全圖固定網格動態範圍計算，與 ROI 位置完全解耦）
     const preparedLanes = rois.map((roi) => {
       if (
         !roi ||
@@ -1115,7 +1212,6 @@
           if (validCnt > 0) {
             const rowMean = rowSum / validCnt;
             roiRowMeans[v] = rowMean;
-            if (rowMean > globalRoiMax) globalRoiMax = rowMean;
           }
         }
 
@@ -1163,15 +1259,12 @@
           extProfile = new Float64Array(extLen);
           for (let i = 0; i < topRows.length; i++) {
             extProfile[i] = topRows[i];
-            extBgSamples.push(topRows[i]);
           }
           for (let v = 0; v < roiH; v++) {
             extProfile[topRows.length + v] = roiRowMeans[v];
-            if (rowValidCounts[v] > 0) extBgSamples.push(roiRowMeans[v]);
           }
           for (let i = 0; i < botRows.length; i++) {
             extProfile[topRows.length + roiH + i] = botRows[i];
-            extBgSamples.push(botRows[i]);
           }
         }
 
@@ -1222,7 +1315,6 @@
         }
         const rowMean = rowSum / roiW;
         roiRowMeans[y - y0] = rowMean;
-        if (rowMean > globalRoiMax) globalRoiMax = rowMean;
       }
 
       let extTop = y0;
@@ -1243,18 +1335,32 @@
             val = rowSum / roiW;
           }
           extProfile[y - extTop] = val;
-          extBgSamples.push(val);
         }
       }
 
       return { isRotated: false, x0, y0, x1, y1, roiW, roiH, area, rawSum, saturatedPixels, roiRowMeans, extTop, extBot, extProfile };
     });
 
-    let rollingScale = maxLevel / 255;
-    if (bgMode === "rolling_ball" && Number.isFinite(globalRoiMax) && extBgSamples.length) {
-      extBgSamples.sort((a, b) => a - b);
-      const bgFloorP05 = extBgSamples[Math.floor((extBgSamples.length - 1) * 0.05)];
-      rollingScale = Math.max(1, globalRoiMax - bgFloorP05) / 255;
+    let rollingScale =
+      Number.isFinite(options.rollingScale) && options.rollingScale > 0
+        ? options.rollingScale
+        : maxLevel / 255;
+    if (bgMode === "rolling_ball" && !(Number.isFinite(options.rollingScale) && options.rollingScale > 0) && w > 0 && h > 0) {
+      // 後備：若未由呼叫端提供未旋轉原圖的 rollingScale，則以全圖固定網格動態範圍 (P99.8 − P05) 計算
+      const imgSamples = [];
+      const sxStep = Math.max(1, Math.floor(w / 80));
+      const syStep = Math.max(1, Math.floor(h / 48));
+      for (let sy = 0; sy < h; sy += syStep) {
+        for (let sx = 0; sx < w; sx += sxStep) {
+          imgSamples.push(pixelSignal(sx, sy));
+        }
+      }
+      if (imgSamples.length) {
+        imgSamples.sort((a, b) => a - b);
+        const p05 = imgSamples[Math.floor((imgSamples.length - 1) * 0.05)];
+        const p998 = imgSamples[Math.floor((imgSamples.length - 1) * 0.998)];
+        rollingScale = Math.max(1, maxLevel * 0.05, p998 - p05) / 255;
+      }
     }
 
     return preparedLanes.map((lane) => {
@@ -1787,7 +1893,88 @@
    * 估算原圖膜背景相對亮度（0 = 純黑底，1 = 純白底）與 12/14-bit 未移位原圖偵測，
    * 避免將 12/14-bit 白底黑帶相機 TIFF 在 16-bit 滿量程下誤判為黑底白帶。
    */
-  function detectImagePolarityMeta(rawGeoCanvas, raw16Info = null, bitDepthMode = "8bit") {
+  /**
+   * 將 8-bit 來源（HTMLImageElement 或 HTMLCanvasElement）輕量縮小取樣至約 80×48 像素，
+   * 用於未旋轉原圖的背景亮度與滾球動態範圍估算，避免旋轉填補角隅汙染且不配置全尺寸 Canvas。
+   */
+  function sample8BitSourceGrid(srcEl, targetW = 80, targetH = 48) {
+    if (!srcEl) return null;
+    const srcW = srcEl.naturalWidth || srcEl.width || 0;
+    const srcH = srcEl.naturalHeight || srcEl.height || 0;
+    if (!srcW || !srcH) return null;
+    const gw = Math.max(1, Math.min(srcW, targetW));
+    const gh = Math.max(1, Math.min(srcH, targetH));
+    const c = document.createElement("canvas");
+    c.width = gw;
+    c.height = gh;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(srcEl, 0, 0, gw, gh);
+    const data = ctx.getImageData(0, 0, gw, gh).data;
+    c.width = 0;
+    c.height = 0;
+    return { data, width: gw, height: gh };
+  }
+
+  /**
+   * 由「未旋轉原圖」計算 1D 滾球背景扣除之統一曲率尺度 (P99.8 − P05) / 255，
+   * 完全不受 ROI 位置與旋轉角隅填補像素影響。
+   */
+  function computeImageRollingScale(unrotatedImgOrCanvas, unrotatedRaw16Info = null, options = {}) {
+    const polarity = options.polarity || "dark";
+    const bitDepthMode = options.bitDepthMode || "8bit";
+    const wantsHighBit = bitDepthMode === "16bit" || bitDepthMode === "14bit" || bitDepthMode === "12bit";
+    const hasNative16 = Boolean(
+      unrotatedRaw16Info &&
+        unrotatedRaw16Info.data &&
+        unrotatedRaw16Info.width &&
+        unrotatedRaw16Info.height &&
+        unrotatedRaw16Info.data.length === unrotatedRaw16Info.width * unrotatedRaw16Info.height
+    );
+    const useNative16 = wantsHighBit && hasNative16;
+    const ceiling = hasNative16 ? getBitDepthCeiling(wantsHighBit ? bitDepthMode : "16bit") : null;
+    const maxLevel = useNative16 ? ceiling.maxLevel : 255;
+    const samples = [];
+
+    if (hasNative16) {
+      const w = unrotatedRaw16Info.width;
+      const h = unrotatedRaw16Info.height;
+      const isWiz = Boolean(unrotatedRaw16Info.whiteIsZero);
+      const sxStep = Math.max(1, Math.floor(w / 80));
+      const syStep = Math.max(1, Math.floor(h / 48));
+      for (let y = 0; y < h; y += syStep) {
+        const rowOff = y * w;
+        for (let x = 0; x < w; x += sxStep) {
+          const v16 = unrotatedRaw16Info.data[rowOff + x];
+          let g;
+          if (useNative16) {
+            const c = Math.min(v16, ceiling.maxLevel);
+            g = isWiz ? ceiling.maxLevel - c : c;
+          } else {
+            const sc = (v16 / 65535) * 255;
+            g = isWiz ? 255 - sc : sc;
+          }
+          samples.push(polarity === "light" ? g : maxLevel - g);
+        }
+      }
+    } else {
+      const grid = sample8BitSourceGrid(unrotatedImgOrCanvas, 80, 48);
+      if (grid) {
+        const rgba = grid.data;
+        for (let i = 0; i < rgba.length; i += 4) {
+          const g = 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
+          samples.push(polarity === "light" ? g : 255 - g);
+        }
+      }
+    }
+
+    if (!samples.length) return maxLevel / 255;
+    samples.sort((a, b) => a - b);
+    const p05 = samples[Math.floor((samples.length - 1) * 0.05)];
+    const p998 = samples[Math.floor((samples.length - 1) * 0.998)];
+    return Math.max(1, maxLevel * 0.05, p998 - p05) / 255;
+  }
+
+  function detectImagePolarityMeta(rawSourceCanvasOrImg, raw16Info = null, bitDepthMode = "8bit") {
     const wantsHighBit = bitDepthMode === "16bit" || bitDepthMode === "14bit" || bitDepthMode === "12bit";
     const hasNative16 = Boolean(
       raw16Info &&
@@ -1799,35 +1986,60 @@
     const useNative16 = wantsHighBit && hasNative16;
     const ceiling = hasNative16 ? getBitDepthCeiling(wantsHighBit ? bitDepthMode : "16bit") : null;
     const maxLevel = useNative16 ? ceiling.maxLevel : 255;
-    const w = hasNative16 ? raw16Info.width : rawGeoCanvas.width;
-    const h = hasNative16 ? raw16Info.height : rawGeoCanvas.height;
-    if (!w || !h) {
-      return { bgBrightness: 0.5, relativeBgBrightness: 0.5, raw16Max: 0, suspectedBitMode: "", overflowBitMode: "" };
+
+    let grid8 = null;
+    if (!hasNative16) {
+      grid8 = sample8BitSourceGrid(rawSourceCanvasOrImg, 40, 24);
+      if (!grid8) {
+        return {
+          bgBrightness: 0.5,
+          relativeBgBrightness: 0.5,
+          raw16Max: 0,
+          suspectedBitMode: "",
+          suspectedBitClipped: false,
+          isDarkBackground: false,
+          overflowBitMode: "",
+        };
+      }
     }
 
-    let rgba = null;
-    if (!hasNative16) {
-      rgba = rawGeoCanvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+    const w = hasNative16 ? raw16Info.width : grid8.width;
+    const h = hasNative16 ? raw16Info.height : grid8.height;
+    if (!w || !h) {
+      return {
+        bgBrightness: 0.5,
+        relativeBgBrightness: 0.5,
+        raw16Max: 0,
+        suspectedBitMode: "",
+        suspectedBitClipped: false,
+        isDarkBackground: false,
+        overflowBitMode: "",
+      };
     }
 
     let raw16Max = 0;
+    let near4095Count = 0;
+    let near16383Count = 0;
     if (hasNative16) {
       const data = raw16Info.data;
       for (let i = 0; i < data.length; i++) {
-        if (data[i] > raw16Max) raw16Max = data[i];
+        const v = data[i];
+        if (v > raw16Max) raw16Max = v;
+        if (v >= 4090 && v <= 4095) near4095Count++;
+        else if (v >= 16370 && v <= 16383) near16383Count++;
       }
     }
 
     const samples = [];
     const relSamples = [];
-    const stepX = Math.max(1, Math.floor(w / 40));
-    const stepY = Math.max(1, Math.floor(h / 24));
     const isWiz = Boolean(hasNative16 && raw16Info.whiteIsZero);
-    for (let y = 0; y < h; y += stepY) {
-      for (let x = 0; x < w; x += stepX) {
-        let g;
-        if (hasNative16) {
+    if (hasNative16) {
+      const stepX = Math.max(1, Math.floor(w / 40));
+      const stepY = Math.max(1, Math.floor(h / 24));
+      for (let y = 0; y < h; y += stepY) {
+        for (let x = 0; x < w; x += stepX) {
           const v16 = raw16Info.data[y * w + x];
+          let g;
           if (useNative16) {
             const c = Math.min(v16, ceiling.maxLevel);
             g = isWiz ? ceiling.maxLevel - c : c;
@@ -1841,17 +2053,21 @@
           } else {
             relSamples.push(isWiz ? 1 : 0);
           }
-        } else {
-          const idx = (y * w + x) * 4;
-          g = 0.299 * rgba[idx] + 0.587 * rgba[idx + 1] + 0.114 * rgba[idx + 2];
-          relSamples.push(g / 255);
+          samples.push(g / maxLevel);
         }
-        samples.push(g / maxLevel);
+      }
+    } else {
+      const rgba = grid8.data;
+      for (let i = 0; i < rgba.length; i += 4) {
+        const g = 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
+        relSamples.push(g / 255);
+        samples.push(g / 255);
       }
     }
 
     const bgBrightness = clamp(median(samples), 0, 1);
     const relativeBgBrightness = clamp(median(relSamples), 0, 1);
+    const isDarkBackground = Boolean(bgBrightness < 0.35 && relativeBgBrightness < 0.5);
 
     // 1. 反向截斷偵測：原圖實際像素超過目前所選 12/14-bit 滿量程，會導致條帶被削頂截毀
     let overflowBitMode = "";
@@ -1860,26 +2076,40 @@
     }
 
     // 2. 偵測 12/14-bit 未移位相機原圖：
-    //    - 非 WhiteIsZero：自身動態範圍呈現亮背景 (> 0.65)，但在目前較高滿量程下看起來偏暗 (< 0.35)
-    //    - WhiteIsZero：最高訊號緊貼 12-bit (3500–4095) 或 14-bit (14000–16383) 上限卻仍用 16-bit 滿量程
+    //    - 非 WhiteIsZero 白底（relativeBgBrightness > 0.65）：自身背景亮但套 16-bit 滿量程偏暗 (< 0.35)
+    //    - WhiteIsZero 或黑底（relativeBgBrightness <= 0.65）：有效訊號即原始 v16，未削頂時 16/14/12-bit 數值相同，
+    //      因此嚴格要求確有頂端削頂像素（≥3 像素達 4090–4095 或 16370–16383）才觸發，避免誤降 16-bit 短曝光弱帶標籤同時 100% 攔截過曝。
     let suspectedBitMode = "";
+    let suspectedBitClipped = false;
     if (!overflowBitMode && hasNative16 && raw16Max > 0) {
       if (!isWiz && relativeBgBrightness > 0.65 && bgBrightness < 0.35) {
         if (raw16Max <= 4095 && bitDepthMode !== "12bit") {
           suspectedBitMode = "12bit";
+          suspectedBitClipped = near4095Count >= 3;
         } else if (raw16Max > 4095 && raw16Max <= 16383 && bitDepthMode !== "14bit" && bitDepthMode !== "12bit") {
           suspectedBitMode = "14bit";
+          suspectedBitClipped = near16383Count >= 3;
         }
-      } else if (isWiz) {
-        if (raw16Max >= 3500 && raw16Max <= 4095 && bitDepthMode !== "12bit") {
+      } else if (isWiz || relativeBgBrightness <= 0.65) {
+        if (raw16Max <= 4095 && near4095Count >= 3 && bitDepthMode !== "12bit") {
           suspectedBitMode = "12bit";
-        } else if (raw16Max >= 14000 && raw16Max <= 16383 && bitDepthMode !== "14bit" && bitDepthMode !== "12bit") {
+          suspectedBitClipped = true;
+        } else if (raw16Max > 4095 && raw16Max <= 16383 && near16383Count >= 3 && bitDepthMode !== "14bit" && bitDepthMode !== "12bit") {
           suspectedBitMode = "14bit";
+          suspectedBitClipped = true;
         }
       }
     }
 
-    return { bgBrightness, relativeBgBrightness, raw16Max, suspectedBitMode, overflowBitMode };
+    return {
+      bgBrightness,
+      relativeBgBrightness,
+      raw16Max,
+      suspectedBitMode,
+      suspectedBitClipped,
+      isDarkBackground,
+      overflowBitMode,
+    };
   }
 
   global.BlotQuant = {
@@ -1888,11 +2118,16 @@
     decompressPackBits,
     decompressLzw,
     undoHorizontalDifferencing,
+    canvasToBlob,
+    createThumbnailDataUrl,
     loadImageElement,
+    loadImageFromBlob,
+    computeRotatedDims,
     renderRawGeometryCanvas,
     renderAdjustedCanvas,
     transformRaw16,
     rollingBall1D,
+    computeImageRollingScale,
     quantifyBlot,
     getBitDepthCeiling,
     renderLaneProfileSvg,

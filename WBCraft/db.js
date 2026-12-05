@@ -1,12 +1,13 @@
 /**
- * WBCraft IndexedDB Persistence Layer (v2 - Decoupled Assets Store)
+ * WBCraft IndexedDB Persistence Layer (v2.1 - Decoupled & Lazy Assets Store)
  *
  * 雙 ObjectStore 架構：
- * 1. `state`：僅儲存輕量專案結構、ROI、泳道標籤與定量摘要（數 KB），
+ * 1. `state`：僅儲存輕量專案結構、ROI、泳道標籤、迷你縮圖與定量摘要，
  *    每次調整參數寫入耗時極低，不再反覆序列化數十 MB 的原圖 Base64。
  * 2. `assets`：獨立儲存圖片二進位 Blob 與 16-bit Uint16Array 原始像素，
- *    採內容鍵值參考與自動垃圾回收（GC），跨圖組複製零重複寫入。
- * 3. 完全向下相容舊版 v1（單一 state store 內嵌 dataUrl），載入時無縫升級。
+ *    採「按需載入（Lazy Load）」、內容鍵值參考與自動垃圾回收（GC），
+ *    啟動時不將所有圖組原圖一次讀入 RAM，跨圖組複製零重複寫入。
+ * 3. 完全向下相容舊版 v1（單一 state store 內嵌 dataUrl）與 v2，載入時無縫升級。
  */
 (function (global) {
   "use strict";
@@ -202,65 +203,45 @@
       knownWriteId = typeof saved?.storageWriteId === "string" ? saved.storageWriteId : "";
       if (!saved || !Array.isArray(saved.groups)) return saved;
 
-      // 蒐集所有需要還原的獨立資產鍵值（去重後一次批次讀取）
-      const neededKeys = new Set();
+      // 按需載入（Lazy Load）：啟動時僅驗證資產鍵完整性，不將數十～數百張大圖與 raw16 一次全數讀入 RAM。
+      // 僅對舊版 v1（直接內嵌 dataUrl 而無 imgAssetKey）於記憶體中轉為較省空間的 Blob，待下次存檔自動升級。
       for (const g of saved.groups) {
         for (const b of g.blots || []) {
-          if (!b.dataUrl && b.imgAssetKey) neededKeys.add(b.imgAssetKey);
-          if (!b.raw16 && b.raw16AssetKey) neededKeys.add(b.raw16AssetKey);
-        }
-      }
-
-      if (neededKeys.size > 0 && hasAssetsStore) {
-        const loadedAssets = await new Promise((resolve, reject) => {
-          const tx = db.transaction(ASSETS_STORE, "readonly");
-          const store = tx.objectStore(ASSETS_STORE);
-          const map = new Map();
-          for (const key of neededKeys) {
-            const req = store.get(key);
-            req.onsuccess = () => {
-              if (req.result !== undefined) map.set(key, req.result);
-            };
-          }
-          tx.oncomplete = () => resolve(map);
-          tx.onerror = () => reject(tx.error || new Error("讀取圖片資產失敗"));
-          tx.onabort = () => reject(tx.error || new Error("讀取圖片資產中止"));
-        });
-
-        // 將相同的 Blob 僅轉換為 DataURL 一次（支援跨圖組共用圖片）
-        const dataUrlCache = new Map();
-        for (const [key, val] of loadedAssets.entries()) {
-          if (val instanceof Blob) {
-            dataUrlCache.set(key, await blobToDataUrl(val));
-          } else if (typeof val === "string") {
-            dataUrlCache.set(key, val);
-          }
-        }
-
-        for (const g of saved.groups) {
-          for (const b of g.blots || []) {
-            if (!b.dataUrl && b.imgAssetKey) {
-              if (dataUrlCache.has(b.imgAssetKey)) {
-                b.dataUrl = dataUrlCache.get(b.imgAssetKey);
-              } else {
-                lastMissingAssetCount += 1;
-              }
+          if (b.dataUrl && !b.imgAssetKey) {
+            const blob = dataUrlToBlob(b.dataUrl);
+            if (blob) {
+              b._imgBlob = blob;
+              delete b.dataUrl;
             }
-            if (!b.raw16 && b.raw16AssetKey) {
-              if (loadedAssets.has(b.raw16AssetKey)) {
-                const rawVal = loadedAssets.get(b.raw16AssetKey);
-                if (rawVal instanceof Uint16Array) {
-                  b.raw16 = rawVal;
-                } else if (rawVal instanceof ArrayBuffer) {
-                  b.raw16 = new Uint16Array(rawVal);
-                } else if (rawVal && rawVal.buffer instanceof ArrayBuffer) {
-                  b.raw16 = new Uint16Array(rawVal.buffer, rawVal.byteOffset || 0, Math.floor((rawVal.byteLength || 0) / 2));
-                } else {
-                  lastMissingRaw16Count += 1;
-                }
-              } else {
-                lastMissingRaw16Count += 1;
-              }
+          } else if (!b.dataUrl && !b._imgBlob && b.imgAssetKey) {
+            if (!hasAssetsStore || !persistedAssetKeys.has(b.imgAssetKey)) {
+              lastMissingAssetCount += 1;
+            }
+          }
+
+          if (b.raw16) {
+            if (b.raw16 instanceof Uint16Array) {
+              b.hasRaw16 = b.raw16.length > 0;
+            } else if (b.raw16 instanceof ArrayBuffer) {
+              b.raw16 = new Uint16Array(b.raw16);
+              b.hasRaw16 = b.raw16.length > 0;
+            } else if (b.raw16.buffer instanceof ArrayBuffer) {
+              b.raw16 = new Uint16Array(
+                b.raw16.buffer,
+                b.raw16.byteOffset || 0,
+                Math.floor((b.raw16.byteLength || 0) / 2)
+              );
+              b.hasRaw16 = b.raw16.length > 0;
+            } else if (typeof b.raw16 === "object") {
+              b.raw16 = Uint16Array.from(Object.values(b.raw16));
+              b.hasRaw16 = b.raw16.length > 0;
+            }
+          } else if (b.raw16AssetKey) {
+            if (hasAssetsStore && persistedAssetKeys.has(b.raw16AssetKey)) {
+              b.hasRaw16 = true;
+            } else {
+              b.hasRaw16 = false;
+              lastMissingRaw16Count += 1;
             }
           }
         }
@@ -275,17 +256,111 @@
   }
 
   /**
+   * 按需讀取單一資產（圖片回傳 Blob、16-bit 像素回傳 Uint16Array）
+   */
+  async function getAsset(key, kind = "auto") {
+    if (!key) return null;
+    try {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains(ASSETS_STORE)) return null;
+      const val = await new Promise((resolve, reject) => {
+        const tx = db.transaction(ASSETS_STORE, "readonly");
+        const req = tx.objectStore(ASSETS_STORE).get(key);
+        let res = undefined;
+        req.onsuccess = () => {
+          res = req.result;
+        };
+        tx.oncomplete = () => resolve(res);
+        tx.onerror = () => reject(tx.error || new Error("讀取單一資產失敗"));
+        tx.onabort = () => reject(tx.error || new Error("讀取單一資產中止"));
+      });
+      if (val === undefined || val === null) return null;
+
+      if (kind === "raw16" || String(key).startsWith("raw16_")) {
+        if (val instanceof Uint16Array) return val;
+        if (val instanceof ArrayBuffer) return new Uint16Array(val);
+        if (val && val.buffer instanceof ArrayBuffer) {
+          return new Uint16Array(val.buffer, val.byteOffset || 0, Math.floor((val.byteLength || 0) / 2));
+        }
+        return null;
+      }
+
+      if (val instanceof Blob) return val;
+      if (typeof val === "string") return dataUrlToBlob(val);
+      return null;
+    } catch (err) {
+      console.warn(`讀取 IndexedDB 資產 (${key}) 失敗：`, err);
+      return null;
+    }
+  }
+
+  /**
+   * 單筆串流寫入獨立資產（供大量檔案匯入或備份還原逐筆落盤以壓低記憶體尖峰）
+   */
+  async function putAsset(key, val) {
+    if (!key || val === undefined || val === null) return false;
+    return enqueueWrite(async () => {
+      try {
+        const db = await openDB();
+        if (!db.objectStoreNames.contains(ASSETS_STORE)) return false;
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(ASSETS_STORE, "readwrite");
+          tx.objectStore(ASSETS_STORE).put(val, key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error("寫入資產失敗"));
+          tx.onabort = () => reject(tx.error || new Error("寫入資產中止"));
+        });
+        persistedAssetKeys.add(key);
+        return true;
+      } catch (err) {
+        console.warn(`寫入 IndexedDB 資產 (${key}) 失敗：`, err);
+        return false;
+      }
+    });
+  }
+
+  /**
+   * 清除指定資產鍵（供串流匯入中途失敗時回滾清理）
+   */
+  async function deleteAssets(keys) {
+    if (!Array.isArray(keys) || !keys.length) return true;
+    return enqueueWrite(async () => {
+      try {
+        const db = await openDB();
+        if (!db.objectStoreNames.contains(ASSETS_STORE)) return true;
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(ASSETS_STORE, "readwrite");
+          const store = tx.objectStore(ASSETS_STORE);
+          for (const k of keys) store.delete(k);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error("刪除資產失敗"));
+          tx.onabort = () => reject(tx.error || new Error("刪除資產中止"));
+        });
+        for (const k of keys) persistedAssetKeys.delete(k);
+        return true;
+      } catch (err) {
+        console.warn("清理暫存 IndexedDB 資產失敗：", err);
+        return false;
+      }
+    });
+  }
+
+  /**
    * 剝離大圖與暫存剖面曲線，僅增量寫入新增的圖片 Blob / raw16，並自動回收已刪除的孤兒資產
    */
   function dehydrateStateForStorage(data) {
     const activeKeys = new Set();
     const newAssets = new Map();
+    const blobToKey = new Map();
     const dataUrlToKey = new Map();
     const raw16ToKey = new Map();
 
     // 先蒐集已存在且已經持久化的鍵值，供同圖去重
     for (const g of data.groups || []) {
       for (const b of g.blots || []) {
+        if (b._imgBlob instanceof Blob && b.imgAssetKey && persistedAssetKeys.has(b.imgAssetKey)) {
+          blobToKey.set(b._imgBlob, b.imgAssetKey);
+        }
         if (b.dataUrl && b.imgAssetKey && persistedAssetKeys.has(b.imgAssetKey)) {
           dataUrlToKey.set(b.dataUrl, b.imgAssetKey);
         }
@@ -308,7 +383,26 @@
           });
         }
 
-        if (b.dataUrl) {
+        // 圖片資產：支援 (1) 已落盤的按需載入鍵、(2) 二進位 Blob、(3) 舊版 dataUrl
+        if (b.imgAssetKey && persistedAssetKeys.has(b.imgAssetKey)) {
+          copy.imgAssetKey = b.imgAssetKey;
+          activeKeys.add(b.imgAssetKey);
+        } else if (b._imgBlob instanceof Blob) {
+          let imgKey = b.imgAssetKey;
+          if (!imgKey || !persistedAssetKeys.has(imgKey)) {
+            const reused = blobToKey.get(b._imgBlob);
+            if (reused) {
+              imgKey = reused;
+            } else {
+              imgKey = imgKey || makeAssetKey("img");
+              blobToKey.set(b._imgBlob, imgKey);
+              newAssets.set(imgKey, b._imgBlob);
+            }
+            b.imgAssetKey = imgKey;
+          }
+          copy.imgAssetKey = imgKey;
+          activeKeys.add(imgKey);
+        } else if (b.dataUrl) {
           let imgKey = b.imgAssetKey;
           if (!imgKey || !persistedAssetKeys.has(imgKey)) {
             const reused = dataUrlToKey.get(b.dataUrl);
@@ -324,12 +418,21 @@
           }
           copy.imgAssetKey = imgKey;
           activeKeys.add(imgKey);
-          delete copy.dataUrl;
+        } else if (b.imgAssetKey) {
+          copy.imgAssetKey = b.imgAssetKey;
+          activeKeys.add(b.imgAssetKey);
         } else {
           delete copy.imgAssetKey;
         }
+        delete copy._imgBlob;
+        delete copy.dataUrl;
 
-        if (b.raw16 && b.raw16.length) {
+        // 16-bit 原始像素陣列：支援已落盤按需載入鍵與記憶體 Uint16Array
+        if (b.raw16AssetKey && persistedAssetKeys.has(b.raw16AssetKey)) {
+          copy.raw16AssetKey = b.raw16AssetKey;
+          copy.hasRaw16 = true;
+          activeKeys.add(b.raw16AssetKey);
+        } else if (b.raw16 && b.raw16.length) {
           let rawKey = b.raw16AssetKey;
           if (!rawKey || !persistedAssetKeys.has(rawKey)) {
             const reusedRaw = raw16ToKey.get(b.raw16);
@@ -343,13 +446,18 @@
             }
             b.raw16AssetKey = rawKey;
           }
+          b.hasRaw16 = true;
           copy.raw16AssetKey = rawKey;
+          copy.hasRaw16 = true;
           activeKeys.add(rawKey);
-          delete copy.raw16;
+        } else if (b.raw16AssetKey) {
+          copy.raw16AssetKey = b.raw16AssetKey;
+          activeKeys.add(b.raw16AssetKey);
         } else {
-          delete copy.raw16;
           delete copy.raw16AssetKey;
+          copy.hasRaw16 = false;
         }
+        delete copy.raw16;
 
         return copy;
       }),
@@ -518,6 +626,13 @@
     loadWorkspace,
     saveWorkspace,
     clearWorkspace,
+    getAsset,
+    putAsset,
+    deleteAssets,
+    makeAssetKey,
+    dataUrlToBlob,
+    blobToDataUrl,
+    hasPersistedAsset: (key) => Boolean(key && persistedAssetKeys.has(key)),
     hasLoadError: () => Boolean(lastLoadError),
     getMissingAssetCount: () => lastMissingAssetCount,
     getMissingRaw16Count: () => lastMissingRaw16Count,

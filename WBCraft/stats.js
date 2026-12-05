@@ -1128,6 +1128,17 @@
         if (anova?.error && brownForsythe && hasZeroVarGroup) {
           anova = null;
         }
+        if (applyPerBatch) {
+          let validCtrlBatches = 0;
+          for (const bid of batchIds) {
+            if ((batchCtrlMean.get(bid) || 0) > 0) validCtrlBatches++;
+          }
+          if (validCtrlBatches >= 2) {
+            warnings.push(
+              `提示：已同時啟用「跨圖組逐批次歸一化」（${validCtrlBatches} 批次）與「不假設等變異數（Welch / Brown-Forsythe + Dunnett's T3）」。逐批次歸一化會將各批對照組均值釘為 1.0 而壓低對照組樣本變異數，異質變異檢定未對對照組額外扣除批次自由度，對照組相關 p 值可能略偏寬鬆；若各圖組屬配對重複實驗，建議優先改用「配對 RM-ANOVA + GG + Log2」。`
+            );
+          }
+        }
       } else {
         // Unpaired 跨批次逐批次歸一化固定了每個有效批次的對照組均值，扣除 (有效批次數 - 1) 個自由度
         let validCtrlBatches = 0;
@@ -1628,21 +1639,44 @@
       ? 32
       : Math.max(32, Math.ceil(effectiveLabelW / 2) - Math.floor(barW / 2) + 16);
 
-    // 篩選顯著的兩兩比較括號（依跨距由短到長排序以利分層堆疊）
+    // 篩選顯著的兩兩比較括號，並以貪心區間排層（水平不重疊之括號共用同一層，最多 6 層）最大化圖面呈現數量
     const sigPairs =
       showSig && isTukey
         ? pairwise
             .filter((p) => p.sig && p.sig !== "ns" && p.sig !== "—")
             .sort((a, b) => a.j - a.i - (b.j - b.i) || a.i - b.i)
         : [];
-    const omittedSigPairs = Math.max(0, sigPairs.length - 6);
+    const MAX_BRACKET_TIERS = 6;
+    const placedSigPairs = [];
+    const tierOccupied = [];
+    for (const pair of sigPairs) {
+      const pMin = Math.min(pair.i, pair.j);
+      const pMax = Math.max(pair.i, pair.j);
+      let assignedTier = -1;
+      for (let t = 0; t < MAX_BRACKET_TIERS; t++) {
+        const occ = tierOccupied[t] || [];
+        // 嚴格不重疊且不共端點（pMax < o.min || pMin > o.max），避免相鄰括號腳位重疊
+        const conflict = occ.some((o) => !(pMax < o.min || pMin > o.max));
+        if (!conflict) {
+          assignedTier = t;
+          if (!tierOccupied[t]) tierOccupied[t] = [];
+          tierOccupied[t].push({ min: pMin, max: pMax });
+          break;
+        }
+      }
+      if (assignedTier >= 0) {
+        placedSigPairs.push({ ...pair, tier: assignedTier });
+      }
+    }
+    const usedBracketTiers = tierOccupied.length;
+    const omittedSigPairs = Math.max(0, sigPairs.length - placedSigPairs.length);
     const rotatedLabelH = rotateXLabels
       ? Math.min(130, Math.ceil(maxLabelW * Math.sin((28 * Math.PI) / 180)) + 10)
       : 0;
     const extraFootH = rotatedLabelH + (omittedSigPairs > 0 ? 18 : 0);
     const padB = (rotateXLabels ? 56 : 64) + extraFootH;
 
-    const bracketBandH = sigPairs.length ? Math.min(sigPairs.length, 6) * 24 + 14 : 0;
+    const bracketBandH = usedBracketTiers ? usedBracketTiers * 24 + 14 : 0;
     const padT = 54 + bracketBandH;
     const contentW = summaries.length * (barW + gap) + gap;
     const minTitlePlotW = Math.ceil(estimateLabelWidth(title, 15)) + 48 - padL - padR;
@@ -1790,14 +1824,13 @@
       });
     }
 
-    // Tukey 兩兩比較顯著性括號（最多繪製 6 層避免畫面過密；超過時於圖底註明）
-    if (showSig && isTukey && sigPairs.length) {
-      const shownPairs = sigPairs.slice(0, 6);
-      shownPairs.forEach((pair, tier) => {
+    // Tukey / Dunnett's T3 兩兩比較顯著性括號（水平不重疊括號自動併排同層，最多 6 層；超出時於圖底註明）
+    if (showSig && isTukey && placedSigPairs.length) {
+      placedSigPairs.forEach((pair) => {
         const x1 = cxOf(pair.i);
         const x2 = cxOf(pair.j);
         const midX = (x1 + x2) / 2;
-        const yLine = padT - 12 - tier * 24;
+        const yLine = padT - 12 - pair.tier * 24;
         const tickLen = 6;
         parts.push(
           `<path d="M ${x1.toFixed(1)} ${(yLine + tickLen).toFixed(1)} L ${x1.toFixed(1)} ${yLine.toFixed(1)} L ${x2.toFixed(1)} ${yLine.toFixed(1)} L ${x2.toFixed(1)} ${(yLine + tickLen).toFixed(1)}" fill="none" stroke="#0f172a" stroke-width="1.3"/>`
@@ -1808,7 +1841,7 @@
       });
       if (omittedSigPairs > 0) {
         parts.push(
-          `<text x="${(padL + plotW / 2).toFixed(1)}" y="${totalH - 8}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="#64748b">註：圖上僅顯示前 6 組顯著配對（另有 ${omittedSigPairs} 組顯著比較請見下方兩兩比較表）</text>`
+          `<text x="${(padL + plotW / 2).toFixed(1)}" y="${totalH - 8}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="#64748b">註：圖上已顯示 ${placedSigPairs.length} 組顯著配對（另有 ${omittedSigPairs} 組顯著比較請見下方兩兩比較表）</text>`
         );
       }
     }

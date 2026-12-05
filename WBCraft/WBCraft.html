@@ -42,10 +42,10 @@
       </div>
 
       <div class="sidebar-footer">
-        <button type="button" id="exportBackupBtn" class="btn-ghost sm" title="去重重複圖片並以 Gzip 壓縮匯出所有專案資料">匯出備份</button>
-        <button type="button" id="importBackupBtn" class="btn-ghost sm" title="從 .wbcraft.gz 或 .json 備份檔還原專案">匯入備份</button>
+        <button type="button" id="exportBackupBtn" class="btn-ghost sm" title="去重重複圖片並以二進位串流封裝匯出所有專案資料（支援大量高解析 TIFF）">匯出備份</button>
+        <button type="button" id="importBackupBtn" class="btn-ghost sm" title="從 .wbcraft、.wbcraft.gz 或 .json 備份檔還原專案">匯入備份</button>
         <button type="button" id="resetAllBtn" class="btn-ghost sm danger full-col" title="清除瀏覽器內所有已儲存的圖組、圖片與設定，還原為全新狀態">重設 / 清空瀏覽器暫存資料</button>
-        <input type="file" id="importBackupInput" accept=".gz,.wbcraft.gz,.json" hidden>
+        <input type="file" id="importBackupInput" accept=".wbcraft,.zip,.gz,.wbcraft.gz,.json" hidden>
         <div class="sidebar-back-link full-col">
           Back to <a href="https://osla30.github.io/bio/toolbox" target="_blank" rel="noopener noreferrer">ToolBox</a>
         </div>
@@ -154,7 +154,7 @@
               <label class="ctrl-item">
                 <span>背景扣除</span>
                 <select id="bgModeSelect" class="input-compact">
-                  <option value="profile_baseline" selected>ROI 上下緣線性基線（仿 ImageJ）</option>
+                  <option value="profile_baseline" selected>ROI 上下緣線性基線（上下外緣 2px）</option>
                   <option value="rolling_ball">1D 滑動拋物面滾球（類似 Bio-Rad 原理）</option>
                   <option value="local_border">局部上下邊界中位數扣除</option>
                   <option value="none">不扣除背景 (Raw IntDen)</option>
@@ -603,12 +603,12 @@
             </thead>
             <tbody>
               <tr>
-                <td><b>ROI 上下緣線性基線（仿 ImageJ）</b>（預設）</td>
-                <td>連接 ROI 上下外緣 2 px 區域的中位數形成線性基線（若 ROI 貼近圖片邊緣則自動採用另一側外緣作為平坦基線），概念貼近 ImageJ Gel Analyzer。</td>
+                <td><b>ROI 上下緣線性基線（上下外緣 2px）</b>（預設）</td>
+                <td>連接各泳道 ROI 上下外緣各 2 px 區域的中位數形成線性基線（若 ROI 貼近圖片邊緣則自動採用另一側外緣作為平坦基線），對線性背景漸層為無偏估計；請確認上下外緣未壓到非特異性雜帶（可於下方輪廓曲線圖核對）。</td>
               </tr>
               <tr>
                 <td><b>1D 滑動拋物面滾球（類似 Bio-Rad 原理）</b></td>
-                <td>沿泳道垂直方向以 1D 拋物面形態學開運算估算背景包絡線（依各泳道 ROI 內實際訊號動態範圍歸一化，跨 12/14/16-bit 一致且抗框外雜帶干擾），適合背景漸層不均的膜；可自訂滾球半徑（10–500 px，預設 100 px）。</td>
+                <td>沿泳道垂直方向以 1D 拋物面形態學開運算估算背景包絡線（依整張影像固定網格動態範圍歸一化，跨 12/14/16-bit 一致且各泳道 ROI 彼此完全獨立解耦），適合背景漸層不均的膜；可自訂滾球半徑（10–500 px，預設 100 px）。</td>
               </tr>
               <tr>
                 <td><b>局部上下邊界中位數扣除</b></td>
@@ -710,8 +710,8 @@
         <div class="help-panel" data-help-panel="backup">
           <h4>專案備份、轉移與重置</h4>
           <ul class="help-list">
-            <li><b>匯出備份</b>：位於左側邊欄底部，會自動去重跨圖組重複的圖片並以 Gzip 壓縮成 <code>.wbcraft.gz</code> 檔（舊版瀏覽器則輸出 <code>.json</code>），方便封存或移至其他電腦繼續分析。</li>
-            <li><b>匯入備份</b>：選取先前匯出的 <code>.wbcraft.gz</code> 或 <code>.json</code> 即可完整還原所有圖組、圖片、框選與排版設定。</li>
+            <li><b>匯出備份</b>：位於左側邊欄底部，會自動去重跨圖組重複的圖片並以二進位串流 ZIP 容器（16-bit 像素獨立 Gzip 壓縮）輸出為 <code>.wbcraft</code> 檔，避開瀏覽器單一字串長度上限，可穩定封存數十至上百張高解析 TIFF。</li>
+            <li><b>匯入備份</b>：選取先前匯出的 <code>.wbcraft</code>（或舊版 <code>.wbcraft.gz</code> / <code>.json</code>）即可完整還原所有圖組、圖片、框選與排版設定。</li>
             <li><b>重設 / 清空瀏覽器暫存資料</b>：一鍵清空瀏覽器內所有暫存資料，執行前建議先匯出備份。</li>
           </ul>
 
@@ -728,6 +728,20 @@
         <span class="modal-footer-hint">提示：按 <kbd>Esc</kbd> 或點擊視窗外空白處即可關閉</span>
         <button type="button" id="closeHelpModalFooterBtn" class="btn-primary sm">我知道了</button>
       </div>
+    </div>
+  </div>
+
+  <!-- 批次任務進度條（大量匯入 / 批次定量 / 備份串流時顯示） -->
+  <div id="taskProgressHost" class="task-progress-host" role="status" aria-live="polite" hidden>
+    <div class="task-progress-card">
+      <div class="task-progress-head">
+        <span id="taskProgressLabel" class="task-progress-label">處理中...</span>
+        <span id="taskProgressPct" class="task-progress-pct">0%</span>
+      </div>
+      <div class="task-progress-track">
+        <div id="taskProgressFill" class="task-progress-fill" style="width:0%"></div>
+      </div>
+      <div id="taskProgressSub" class="task-progress-sub"></div>
     </div>
   </div>
 
