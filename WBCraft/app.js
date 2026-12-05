@@ -41,6 +41,11 @@
   let dragState = null;
   let hoverDivider = { boxIndex: -1, index: -1 };
   let hoverDeleteBoxIdx = -1;
+  let hoverRotateBoxIdx = -1;
+  let lastRotateHandleClick = { boxIndex: -1, time: 0 };
+  let boxAngleQuantTimer = null;
+  let pendingBoxAngleQuant = null;
+  let boxAngleFocusSnap = null;
   let lastMaxBoxToastAt = 0;
   let canvasZoom = 1.0;
   let canvasLayout = { imgX: 0, imgY: 0, imgW: 1, imgH: 1, canvasW: 1, canvasH: 1 };
@@ -367,20 +372,52 @@
     }
   }
 
+  function clearPendingBoxAngleState() {
+    clearTimeout(boxAngleQuantTimer);
+    boxAngleQuantTimer = null;
+    pendingBoxAngleQuant = null;
+    hoverRotateBoxIdx = -1;
+    lastRotateHandleClick = { boxIndex: -1, time: 0 };
+    boxAngleFocusSnap = null;
+  }
+
   async function flushPendingRotateQuant() {
     if (rotateFlushPromise) {
       await rotateFlushPromise;
     }
-    if (!rotateQuantTimer && !pendingRotateQuant) return;
-    clearTimeout(rotateQuantTimer);
-    rotateQuantTimer = null;
-    const pending = pendingRotateQuant;
-    pendingRotateQuant = null;
-    if (pending && pending.blot && pending.grp) {
-      const grp = state?.groups?.find((g) => g.id === pending.grp.id);
-      const blot = grp?.blots?.find((b) => b.id === pending.blot.id);
-      if (!grp || !blot) return;
-      const run = (async () => {
+    const hasCanvasRot = Boolean(rotateQuantTimer || pendingRotateQuant);
+    const hasBoxAngle = Boolean(boxAngleQuantTimer || pendingBoxAngleQuant);
+    if (!hasCanvasRot && !hasBoxAngle) return;
+
+    const tasks = [];
+    if (hasCanvasRot) {
+      clearTimeout(rotateQuantTimer);
+      rotateQuantTimer = null;
+      const pending = pendingRotateQuant;
+      pendingRotateQuant = null;
+      if (pending && pending.blot && pending.grp) tasks.push(pending);
+    }
+    if (hasBoxAngle) {
+      clearTimeout(boxAngleQuantTimer);
+      boxAngleQuantTimer = null;
+      const pendingBox = pendingBoxAngleQuant;
+      pendingBoxAngleQuant = null;
+      if (
+        pendingBox &&
+        pendingBox.blot &&
+        pendingBox.grp &&
+        !tasks.some((t) => t.blot.id === pendingBox.blot.id && t.grp.id === pendingBox.grp.id)
+      ) {
+        tasks.push(pendingBox);
+      }
+    }
+    if (!tasks.length) return;
+
+    const run = (async () => {
+      for (const pending of tasks) {
+        const grp = state?.groups?.find((g) => g.id === pending.grp.id);
+        const blot = grp?.blots?.find((b) => b.id === pending.blot.id);
+        if (!grp || !blot) continue;
         await recomputeBlotQuant(blot, grp);
         scheduleSave();
         if (grp.id === state?.activeGroupId) {
@@ -390,13 +427,13 @@
             await renderLaneProfilePreview();
           }
         }
-      })();
-      rotateFlushPromise = run;
-      try {
-        await run;
-      } finally {
-        if (rotateFlushPromise === run) rotateFlushPromise = null;
       }
+    })();
+    rotateFlushPromise = run;
+    try {
+      await run;
+    } finally {
+      if (rotateFlushPromise === run) rotateFlushPromise = null;
     }
   }
 
@@ -654,6 +691,51 @@
     }
   }
 
+  function normalizeBoxAngle(raw) {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return 0;
+    const clamped = Math.max(-90, Math.min(90, Math.round(n * 10) / 10));
+    return Object.is(clamped, -0) ? 0 : clamped;
+  }
+
+  function getBoxPixelGeom(box, layout) {
+    const bw = box.w * layout.imgW;
+    const bh = box.h * layout.imgH;
+    const cx = layout.imgX + (box.x + box.w / 2) * layout.imgW;
+    const cy = layout.imgY + (box.y + box.h / 2) * layout.imgH;
+    const angle = normalizeBoxAngle(box.angle);
+    const rad = (angle * Math.PI) / 180;
+    return { cx, cy, bw, bh, angle, rad, cos: Math.cos(rad), sin: Math.sin(rad) };
+  }
+
+  function canvasPtToBoxLocal(pxX, pxY, geom) {
+    const dx = pxX - geom.cx;
+    const dy = pxY - geom.cy;
+    return {
+      lx: dx * geom.cos + dy * geom.sin + geom.bw / 2,
+      ly: -dx * geom.sin + dy * geom.cos + geom.bh / 2,
+    };
+  }
+
+  function boxLocalToCanvasPt(lx, ly, geom) {
+    const rx = lx - geom.bw / 2;
+    const ry = ly - geom.bh / 2;
+    return {
+      pxX: geom.cx + rx * geom.cos - ry * geom.sin,
+      pxY: geom.cy + rx * geom.sin + ry * geom.cos,
+    };
+  }
+
+  function getRotatedResizeCursor(handle, angleDeg) {
+    const baseDegMap = { e: 0, w: 0, se: 45, nw: 45, s: 90, n: 90, sw: 135, ne: 135 };
+    const base = baseDegMap[handle] ?? 0;
+    const norm = (((base + angleDeg) % 180) + 180) % 180;
+    if (norm < 22.5 || norm >= 157.5) return "ew-resize";
+    if (norm < 67.5) return "nwse-resize";
+    if (norm < 112.5) return "ns-resize";
+    return "nesw-resize";
+  }
+
   function createEqualDividers(laneCount) {
     const n = Math.max(1, Math.min(30, Math.round(Number(laneCount) || 6)));
     const divs = [];
@@ -667,6 +749,7 @@
       y: 0.34,
       w: 0.8,
       h: 0.28,
+      angle: 0,
       dividers: createEqualDividers(laneCount),
     };
   }
@@ -686,6 +769,7 @@
         y: 0.34,
         w: Math.min(bw, 1 - curX - 0.02),
         h: 0.28,
+        angle: 0,
         dividers: createEqualDividers(cnt),
       };
       curX += box.w + gap;
@@ -773,6 +857,7 @@
       const box = blot.stripBoxes[bIdx];
       const bLanes = boxLaneCounts[bIdx];
       if (!box) continue;
+      box.angle = normalizeBoxAngle(box.angle);
       if (!Array.isArray(box.dividers) || box.dividers.length !== bLanes - 1) {
         box.dividers = createEqualDividers(bLanes);
       }
@@ -794,6 +879,9 @@
         continue;
       }
       const edges = [0, ...(box.dividers || []), 1];
+      const angle = normalizeBoxAngle(box.angle);
+      const boxCx = box.x + box.w / 2;
+      const boxCy = box.y + box.h / 2;
       for (let i = 0; i < bLanes; i++) {
         const f0 = edges[i];
         const f1 = edges[i + 1];
@@ -802,6 +890,13 @@
           y: box.y,
           w: Math.max(0.005, (f1 - f0) * box.w),
           h: box.h,
+          angle,
+          boxCx,
+          boxCy,
+          boxW: box.w,
+          boxH: box.h,
+          laneF0: f0,
+          laneF1: f1,
         });
       }
     }
@@ -980,20 +1075,53 @@
       }
     }
     if (!bar || !inputsWrap || !statusEl) return;
-    if (grp.boxCount <= 1) {
-      bar.hidden = true;
-      return;
-    }
-    bar.hidden = false;
     if (blot) ensureBlotRoisMatchLaneCount(blot, grp);
     const boxes = blot && Array.isArray(blot.stripBoxes) ? blot.stripBoxes : [];
+    const titleEl = bar.querySelector(".box-config-title");
+
+    if (grp.boxCount <= 1) {
+      const b0 = boxes[0];
+      const ang0 = b0 ? normalizeBoxAngle(b0.angle) : 0;
+      if (!b0 || Math.abs(ang0) < 1e-4) {
+        bar.hidden = true;
+        return;
+      }
+      bar.hidden = false;
+      if (titleEl) titleEl.textContent = "框選角度：";
+      const accent = getBoxAccent(0, 1, blot?.role || "target");
+      inputsWrap.innerHTML = `
+        <div class="box-lane-pill is-drawn">
+          <span class="box-lane-dot" style="background:${accent.stroke}"></span>
+          <span>測量框</span>
+          <label class="box-angle-wrap" title="框框獨立旋轉角度（-90° 至 90°，可輸入或拖曳畫布上 ↻ 把手微調）">
+            <span class="box-angle-icon">↻</span>
+            <input type="number" class="box-angle-input" min="-90" max="90" step="0.1" value="${ang0}" data-box-angle-idx="0" aria-label="測量框角度（度）">
+            <span>°</span>
+          </label>
+          <button type="button" class="box-lane-clear-btn" data-reset-box-angle="0" title="將框框角度歸零">歸零</button>
+        </div>`;
+      statusEl.textContent = "雙擊畫布 ↻ 把手或點「歸零」可恢復水平";
+      return;
+    }
+
+    bar.hidden = false;
+    if (titleEl) titleEl.textContent = "各框設定：";
     const maxForOne = Math.max(1, grp.laneCount - (grp.boxCount - 1));
 
     inputsWrap.innerHTML = grp.boxLaneCounts
       .map((cnt, i) => {
         const label = getBoxLabel(i);
         const accent = getBoxAccent(i, grp.boxCount, blot?.role || "target");
-        const isDrawn = Boolean(boxes[i]);
+        const box = boxes[i];
+        const isDrawn = Boolean(box);
+        const ang = isDrawn ? normalizeBoxAngle(box.angle) : 0;
+        const angleCtrl = isDrawn
+          ? `<label class="box-angle-wrap ${Math.abs(ang) > 0 ? "is-tilted" : ""}" title="框框 ${label} 獨立旋轉角度（-90° 至 90°，亦可拖曳畫布上 ↻ 把手旋轉，雙擊 ↻ 歸零）">
+              <span class="box-angle-icon">↻</span>
+              <input type="number" class="box-angle-input" min="-90" max="90" step="0.1" value="${ang}" data-box-angle-idx="${i}" aria-label="框框 ${label} 旋轉角度（度）">
+              <span>°</span>
+            </label>`
+          : "";
         const clearBtn = isDrawn
           ? `<button type="button" class="box-lane-clear-btn" data-clear-single-box="${i}" title="清除框框 ${label} 以便重新拖曳">✕</button>`
           : "";
@@ -1003,6 +1131,7 @@
           <span>框框 ${label}</span>
           <input type="number" min="1" max="${maxForOne}" value="${cnt}" data-box-lane-idx="${i}" aria-label="框框 ${label} 泳道數">
           <span>道</span>
+          ${angleCtrl}
           ${clearBtn}
         </div>`;
       })
@@ -1114,42 +1243,69 @@
     ctx.closePath();
   }
 
-  function getDividerPillRect(box, divFrac, layout) {
-    const dx = layout.imgX + (box.x + divFrac * box.w) * layout.imgW;
-    const by = layout.imgY + box.y * layout.imgH;
-    const bh = box.h * layout.imgH;
+  function getDividerPillLocalRect(box, divFrac, layout, geom = null) {
+    const g = geom || getBoxPixelGeom(box, layout);
+    const dx = divFrac * g.bw;
     const pw = 24;
     const ph = 18;
-    const isBelow = by < ph + 10;
-    const py = isBelow ? Math.min(layout.canvasH - ph - 2, by + bh + 6) : Math.max(2, by - ph - 6);
+    const aboveTopPt = boxLocalToCanvasPt(dx, -ph - 6, g);
+    const isBelow = aboveTopPt.pxY < 2;
+    const py = isBelow ? g.bh + 6 : -ph - 6;
     return { x: dx - pw / 2, y: py, w: pw, h: ph, cx: dx, cy: py + ph / 2, isBelow };
   }
 
-  function getBoxDeleteBtnRect(box, layout) {
-    const bx = layout.imgX + box.x * layout.imgW;
-    const by = layout.imgY + box.y * layout.imgH;
-    const bw = box.w * layout.imgW;
-    const bh = box.h * layout.imgH;
-    const canvasW = layout.canvasW;
-    const canvasH = layout.canvasH;
+  function getBoxRotateHandleLocal(box, layout, geom = null) {
+    const g = geom || getBoxPixelGeom(box, layout);
+    const r = 10;
+    const offset = 22;
+    const rightPt = boxLocalToCanvasPt(g.bw + offset, g.bh / 2, g);
+    const leftPt = boxLocalToCanvasPt(-offset, g.bh / 2, g);
+    const pad = r + 2;
+    const overflowOf = (pt) =>
+      Math.max(0, pad - pt.pxX) +
+      Math.max(0, pt.pxX - (layout.canvasW - pad)) +
+      Math.max(0, pad - pt.pxY) +
+      Math.max(0, pt.pxY - (layout.canvasH - pad));
+    const rightOver = overflowOf(rightPt);
+    const leftOver = overflowOf(leftPt);
+    const useLeft = rightOver > 0 && leftOver < rightOver;
+    const lx = useLeft ? -offset : g.bw + offset;
+    const ly = g.bh / 2;
+    const stemX1 = useLeft ? 0 : g.bw;
+    const stemX2 = useLeft ? -(offset - r) : g.bw + (offset - r);
+    return {
+      lx,
+      ly,
+      r,
+      side: useLeft ? "left" : "right",
+      stemX1,
+      stemX2,
+      stemY: ly,
+      canvasPt: useLeft ? leftPt : rightPt,
+    };
+  }
+
+  function getBoxDeleteBtnLocalRect(box, layout, geom = null) {
+    const g = geom || getBoxPixelGeom(box, layout);
     const size = 18;
     const divs = box.dividers || [];
-    const lastDivX = divs.length ? bx + divs[divs.length - 1] * bw : -Infinity;
-    const canPlaceAbove = by >= size + 8 && bx + bw - size - (lastDivX + 14) >= 2;
+    const lastDivX = divs.length ? divs[divs.length - 1] * g.bw : -Infinity;
+    const abovePt = boxLocalToCanvasPt(g.bw - size / 2, -size - 6, g);
+    const canPlaceAbove = abovePt.pxY >= 2 && g.bw - size - (lastDivX + 14) >= 2;
     let x;
     let y;
     if (canPlaceAbove) {
-      x = Math.max(2, Math.min(canvasW - size - 2, bx + bw - size));
-      y = by - size - 6;
-    } else if (bx + bw + 6 + size <= canvasW - 2) {
-      x = bx + bw + 6;
-      y = Math.max(2, Math.min(canvasH - size - 2, by));
-    } else if (by + bh + 6 + size <= canvasH - 2) {
-      x = Math.max(2, Math.min(canvasW - size - 2, bx + bw - size));
-      y = by + bh + 6;
+      x = g.bw - size;
+      y = -size - 6;
     } else {
-      x = Math.max(2, Math.min(canvasW - size - 2, bx + bw - size));
-      y = Math.max(2, by - size - 4);
+      const belowPt = boxLocalToCanvasPt(g.bw - size / 2, g.bh + 6 + size, g);
+      if (belowPt.pxY <= layout.canvasH - 2) {
+        x = g.bw - size;
+        y = g.bh + 6;
+      } else {
+        x = g.bw - size;
+        y = -size - 4;
+      }
     }
     return { x, y, w: size, h: size, cx: x + size / 2, cy: y + size / 2 };
   }
@@ -1199,10 +1355,10 @@
           : 1;
     const imgW = Math.max(1, Math.round(adjCanvas.width * baseScale));
     const imgH = Math.max(1, Math.round(adjCanvas.height * baseScale));
-    // 於圖片四周預留深色安全邊距，確保扁長裁切條帶（如 500×50px）的 ↔ 調整鈕、✕ 清除鈕與泳道標籤永不被畫布裁切
-    const padX = 16;
-    const padTop = 30;
-    const padBot = 26;
+    // 於圖片四周預留深色安全邊距，確保扁長裁切條帶（如 500×50px）的 ↔ 調整鈕、↻ 旋轉把手、✕ 清除鈕與泳道標籤永不被畫布裁切
+    const padX = 36;
+    const padTop = 32;
+    const padBot = 28;
     const cw = imgW + padX * 2;
     const ch = imgH + padTop + padBot;
     canvasLayout = { imgX: padX, imgY: padTop, imgW, imgH, canvasW: cw, canvasH: ch };
@@ -1227,46 +1383,49 @@
     const boxes = Array.isArray(blot.stripBoxes) ? blot.stripBoxes : [];
     const boxCount = grp.boxCount;
 
-    // 繪製每一個已拉出的框框（單框或多框 A、B、C...）
+    // 繪製每一個已拉出的框框（單框或多框 A、B、C...，支援各自獨立旋轉角度）
     for (let bIdx = 0; bIdx < boxCount; bIdx++) {
       const box = boxes[bIdx];
       if (!box) continue;
 
-      const bx = padX + box.x * imgW;
-      const by = padTop + box.y * imgH;
-      const bw = box.w * imgW;
-      const bh = box.h * imgH;
+      const geom = getBoxPixelGeom(box, canvasLayout);
+      const { bw, bh, angle } = geom;
       const { stroke: accent, fill: fillTint } = getBoxAccent(bIdx, boxCount, blot.role);
       const laneOffset = getBoxLaneOffset(grp.boxLaneCounts, bIdx);
 
       ctx.save();
+      ctx.translate(geom.cx, geom.cy);
+      ctx.rotate(geom.rad);
+      ctx.translate(-bw / 2, -bh / 2);
+
       // 1. 外框半透明底色
       ctx.fillStyle = fillTint;
-      ctx.fillRect(bx, by, bw, bh);
+      ctx.fillRect(0, 0, bw, bh);
 
       // 2. 內部泳道垂直分隔線
       const edges = [0, ...(box.dividers || []), 1];
       ctx.strokeStyle = accent;
       ctx.lineWidth = 1.4;
       for (let i = 1; i < edges.length - 1; i++) {
-        const lx = bx + edges[i] * bw;
+        const lx = edges[i] * bw;
         ctx.beginPath();
-        ctx.moveTo(lx, by);
-        ctx.lineTo(lx, by + bh);
+        ctx.moveTo(lx, 0);
+        ctx.lineTo(lx, bh);
         ctx.stroke();
       }
 
       // 每個泳道的樣本標籤（置於框下，預留底距確保扁長條帶也不重疊或裁切）
       const hasDividers = (box.dividers || []).length > 0;
-      const pillsBelow = hasDividers && by < 28;
+      const firstPillBelow = hasDividers && getDividerPillLocalRect(box, box.dividers[0], canvasLayout, geom).isBelow;
       ctx.font = "600 11px Arial, 'Microsoft JhengHei', sans-serif";
       ctx.textAlign = "center";
       for (let i = 0; i < edges.length - 1; i++) {
         const globalIdx = laneOffset + i;
-        const cellMidX = bx + ((edges[i] + edges[i + 1]) / 2) * bw;
+        const cellMidX = ((edges[i] + edges[i + 1]) / 2) * bw;
         const label = grp.lanes[globalIdx]?.name || `L${globalIdx + 1}`;
-        const labelTop = pillsBelow ? by + bh + 28 : by + bh + 4;
-        const drawTop = labelTop + 15 <= ch - 2 ? labelTop : Math.max(by + 2, by + bh - 17);
+        const labelTop = firstPillBelow ? bh + 28 : bh + 4;
+        const belowCheckPt = boxLocalToCanvasPt(cellMidX, labelTop + 15, geom);
+        const drawTop = belowCheckPt.pxY <= ch - 2 ? labelTop : Math.max(2, bh - 17);
         const tw = ctx.measureText(label).width + 8;
         ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
         drawRoundedRect(ctx, cellMidX - tw / 2, drawTop, tw, 15, 4);
@@ -1278,14 +1437,14 @@
       // 3. 外框主線
       ctx.strokeStyle = accent;
       ctx.lineWidth = 2.2;
-      ctx.strokeRect(bx, by, bw, bh);
+      ctx.strokeRect(0, 0, bw, bh);
 
       // 4. 外框四角縮放點
       const corners = [
-        [bx, by],
-        [bx + bw, by],
-        [bx, by + bh],
-        [bx + bw, by + bh],
+        [0, 0],
+        [bw, 0],
+        [0, bh],
+        [bw, bh],
       ];
       for (const [cx, cy] of corners) {
         ctx.fillStyle = "#ffffff";
@@ -1297,7 +1456,7 @@
 
       // 5. 各分隔線上方的 ↔ 可拖曳間距調整按鈕
       (box.dividers || []).forEach((divFrac, idx) => {
-        const pill = getDividerPillRect(box, divFrac, canvasLayout);
+        const pill = getDividerPillLocalRect(box, divFrac, canvasLayout, geom);
         const isHot =
           (hoverDivider.boxIndex === bIdx && hoverDivider.index === idx) ||
           (dragState?.mode === "divider" && dragState.boxIndex === bIdx && dragState.index === idx);
@@ -1307,11 +1466,11 @@
         ctx.lineWidth = 1;
         ctx.beginPath();
         if (pill.isBelow) {
-          ctx.moveTo(pill.cx, by + bh);
+          ctx.moveTo(pill.cx, bh);
           ctx.lineTo(pill.cx, pill.y);
         } else {
           ctx.moveTo(pill.cx, pill.y + pill.h);
-          ctx.lineTo(pill.cx, by);
+          ctx.lineTo(pill.cx, 0);
         }
         ctx.stroke();
 
@@ -1338,7 +1497,7 @@
 
       // 6. 多框模式：繪製個別框框清除按鈕 ✕（置於框外，不遮擋內部條帶；各框以顏色區分）
       if (boxCount > 1) {
-        const delRect = getBoxDeleteBtnRect(box, canvasLayout);
+        const delRect = getBoxDeleteBtnLocalRect(box, canvasLayout, geom);
         const delHot = hoverDeleteBoxIdx === bIdx;
         ctx.save();
         ctx.fillStyle = delHot ? "#dc2626" : "rgba(15, 23, 42, 0.78)";
@@ -1352,7 +1511,59 @@
         ctx.restore();
       }
 
+      // 7. 框框獨立旋轉把手 ↻（置於右側中點，若貼近畫布右緣自動翻至左側；拖曳旋轉、雙擊歸零）
+      const rotH = getBoxRotateHandleLocal(box, canvasLayout, geom);
+      const isRotDragging = dragState?.mode === "rotate-box" && dragState.boxIndex === bIdx;
+      const isRotHot = hoverRotateBoxIdx === bIdx || isRotDragging;
+      ctx.save();
+      ctx.strokeStyle = isRotHot ? accent : "rgba(37, 99, 235, 0.55)";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(rotH.stemX1, rotH.stemY);
+      ctx.lineTo(rotH.stemX2, rotH.stemY);
+      ctx.stroke();
+
+      ctx.shadowColor = "rgba(15, 23, 42, 0.24)";
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 1;
+      ctx.fillStyle = isRotHot ? accent : Math.abs(angle) > 0 ? "#eff6ff" : "#ffffff";
+      ctx.beginPath();
+      ctx.arc(rotH.lx, rotH.ly, rotH.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.fillStyle = isRotHot ? "#ffffff" : accent;
+      ctx.font = "700 12px Arial, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("↻", rotH.lx, rotH.ly + 0.5);
       ctx.restore();
+
+      ctx.restore();
+
+      // 8. 若正在旋轉或該框已有傾斜角度，於把手上方以水平正向標籤顯示角度值（便於精準對位）
+      if (isRotDragging || Math.abs(angle) > 0) {
+        const badgePt = rotH.canvasPt;
+        const angText = `${angle > 0 ? "+" : ""}${angle.toFixed(1)}°`;
+        ctx.save();
+        ctx.font = "700 10.5px ui-monospace, Consolas, monospace";
+        const tw = ctx.measureText(angText).width + 10;
+        const th = 16;
+        const bx = Math.max(2, Math.min(cw - tw - 2, badgePt.pxX - tw / 2));
+        const by = badgePt.pxY - rotH.r - th - 4 >= 2 ? badgePt.pxY - rotH.r - th - 4 : badgePt.pxY + rotH.r + 4;
+        ctx.fillStyle = isRotDragging ? accent : "rgba(15, 23, 42, 0.80)";
+        drawRoundedRect(ctx, bx, by, tw, th, 4);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(angText, bx + tw / 2, by + th / 2 + 0.5);
+        ctx.restore();
+      }
     }
 
     // 若仍有尚未拉出的框框，在頂部顯示清楚引導提示（扁長條帶置於頂部安全區，避免遮住條帶）
@@ -1559,18 +1770,24 @@
       const ratios = [];
 
       for (let i = 0; i < grp.laneCount; i++) {
-        // 缺少定量結果（例如已清除 ROI）時以 null 表示，絕不當作 0 進入統計
-        const hasQ = Boolean(qList[i]) && Number.isFinite(qList[i].netIntDen);
-        const q = qList[i] || {};
+        // 缺少定量結果（例如已清除 ROI）或旋轉泳道 100% 落在影像外（area === 0）時以 null 表示，絕不當作 0 進入統計
+        const qRaw = qList[i];
+        const isTotalOob = Boolean(qRaw && qRaw.area === 0 && qRaw.outOfBoundsWarning);
+        const hasQ = Boolean(qRaw) && (qRaw.area == null || qRaw.area > 0) && Number.isFinite(qRaw.netIntDen);
+        const q = qRaw || {};
         const net = hasQ ? q.netIntDen : null;
         const raw = hasQ ? q.rawIntDen ?? null : null;
         const bgMean = q.bgMean ?? 0;
         const satPixels = q.saturatedPixels ?? 0;
         const satPct = q.saturatedPct ?? 0;
+        const clippedPct = q.clippedPct ?? 0;
+        const outOfBoundsWarning = Boolean((hasQ || isTotalOob) && q.outOfBoundsWarning);
         const zeroNetWarning = Boolean(hasQ && q.zeroNetWarning);
-        const refNet = refBlot ? refQList[i]?.netIntDen ?? 0 : 0;
+        const refQ = refBlot ? refQList[i] : null;
+        const refValid = Boolean(refQ) && (refQ.area == null || refQ.area > 0) && Number.isFinite(refQ.netIntDen);
+        const refNet = refValid ? refQ.netIntDen : 0;
         const ratio = !hasQ || isSelfRef ? null : refBlot ? (refNet > 0 ? net / refNet : null) : net;
-        ratios.push({ laneIdx: i, net, raw, bgMean, satPixels, satPct, zeroNetWarning, ratio });
+        ratios.push({ laneIdx: i, net, raw, bgMean, satPixels, satPct, clippedPct, outOfBoundsWarning, isTotalOob, zeroNetWarning, ratio });
       }
 
       // 對照組均值歸一化（納入所有有限非空值再驗證均值 > 0，確保對照組歸一化均值 = 1.0）
@@ -1613,6 +1830,9 @@
           netIntDen: r.net,
           satPixels: r.satPixels,
           satPct: r.satPct,
+          clippedPct: r.clippedPct,
+          outOfBoundsWarning: r.outOfBoundsWarning,
+          isTotalOob: r.isTotalOob,
           zeroNetWarning: r.zeroNetWarning,
           ratio: refBlot && !isSelfRef ? r.ratio : null,
           normalized: !isSelfRef && ctrlMean > 0 && r.ratio != null ? r.ratio / ctrlMean : null,
@@ -1653,13 +1873,25 @@
         const hasData = r.netIntDen != null;
         const isSat = hasData && r.satPixels >= 3 && r.satPct >= 0.5;
         const isZeroNet = hasData && r.zeroNetWarning;
-        const satBadge = !hasData
-          ? `<span style="color:#94a3b8;">—</span>`
-          : isSat
-            ? `<span class="tag-pill tag-sat" title="偵測到 ${r.satPixels} 個飽和像素 (${r.satPct.toFixed(1)}%)，條帶可能過曝影響線性定量">⚠️ 過曝 ${r.satPct.toFixed(1)}%</span>`
-            : isZeroNet
-              ? `<span class="tag-pill tag-sat" title="扣除背景後淨值為 0（基線高於或等於 ROI 平均訊號），請檢查 ROI 上下緣是否切到條帶或確認條帶極性">⚠️ 無淨訊號</span>`
-              : `<span class="tag-pill tag-ok">正常</span>`;
+        const isOob = hasData && r.outOfBoundsWarning;
+        let satBadge;
+        if (!hasData) {
+          satBadge = r.isTotalOob
+            ? `<span class="tag-pill tag-sat" title="此泳道旋轉測量框完全落在圖片邊界之外（有效像素為 0），已自動排除於統計之外">⚠️ 完全超出邊界</span>`
+            : `<span style="color:#94a3b8;">—</span>`;
+        } else {
+          const badges = [];
+          if (isSat) {
+            badges.push(`<span class="tag-pill tag-sat" title="偵測到 ${r.satPixels} 個飽和像素 (${r.satPct.toFixed(1)}%)，條帶可能過曝影響線性定量">⚠️ 過曝 ${r.satPct.toFixed(1)}%</span>`);
+          }
+          if (isZeroNet) {
+            badges.push(`<span class="tag-pill tag-sat" title="扣除背景後淨值為 0（基線高於或等於 ROI 平均訊號），請檢查 ROI 上下緣是否切到條帶或確認條帶極性">⚠️ 無淨訊號</span>`);
+          }
+          if (isOob) {
+            badges.push(`<span class="tag-pill tag-sat" title="此泳道旋轉測量框有 ${r.clippedPct.toFixed(1)}% 區域超出圖片邊界（系統已自動排除越界像素，建議微調框框位置）">⚠️ 超出邊界 ${r.clippedPct.toFixed(0)}%</span>`);
+          }
+          satBadge = badges.length ? badges.join(" ") : `<span class="tag-pill tag-ok">正常</span>`;
+        }
         const depthBadge = r.native16Bit
           ? ` <span class="tag-pill tag-ref">${r.bitDepth}-bit 原圖</span>`
           : ' <span class="tag-pill" style="background:#f1f5f9;color:#475569;">8-bit</span>';
@@ -1810,17 +2042,22 @@
               <div style="height:78px;display:grid;place-items:center;font-size:11px;color:#94a3b8;background:#fff;border:1px dashed var(--border);border-radius:6px;">待拉出框框 ${getBoxLabel(boxIdx)}</div>
             </div>`;
           }
-          const isSat = q.saturatedPixels >= 3 && q.saturatedPct >= 0.5;
-          const isZeroNet = Boolean(q.zeroNetWarning);
+          const isTotalOob = Boolean(q.area === 0 && q.outOfBoundsWarning);
+          const isSat = !isTotalOob && q.saturatedPixels >= 3 && q.saturatedPct >= 0.5;
+          const isZeroNet = !isTotalOob && Boolean(q.zeroNetWarning);
+          const isOob = Boolean(q.outOfBoundsWarning);
           const svg = window.BlotQuant.renderLaneProfileSvg(q, {
             compact: true,
             yMax: useSharedY ? sharedYMax : 0,
           });
+          const volLabel = isTotalOob
+            ? "⚠️ 完全越界"
+            : `${isSat || isZeroNet || isOob ? "⚠️ " : ""}${q.netIntDen.toLocaleString()}`;
           return `
             <button type="button" class="profile-mini-card ${idx === selectedProfileLaneIdx ? "is-selected" : ""}" data-profile-lane="${idx}" title="點擊放大檢視泳道 ${idx + 1} 細部基線">
               <div class="profile-mini-head">
                 <span class="profile-mini-title">${escapeHtml(ln)}${lg ? ` · ${escapeHtml(lg)}` : ""}</span>
-                <span class="profile-mini-vol">${isSat || isZeroNet ? "⚠️ " : ""}${q.netIntDen.toLocaleString()}</span>
+                <span class="profile-mini-vol">${volLabel}</span>
               </div>
               ${svg}
             </button>`;
@@ -1832,13 +2069,19 @@
       const ln = (grp.lanes[selectedProfileLaneIdx]?.name || `L${selectedProfileLaneIdx + 1}`).trim();
       const lg = (grp.lanes[selectedProfileLaneIdx]?.group || "未分組").trim();
       const bgLabel = BG_MODE_LABELS[blot.bgMode || "profile_baseline"] || blot.bgMode;
-      const isSat = q.saturatedPixels >= 3 && q.saturatedPct >= 0.5;
-      const isZeroNet = Boolean(q.zeroNetWarning);
-      const statusText = isSat
-        ? `⚠️ 過曝 ${q.saturatedPct.toFixed(1)}% (${q.saturatedPixels}px)`
-        : isZeroNet
-          ? "⚠️ 扣除背景後淨值為 0（請檢查 ROI 上下緣是否切到條帶）"
-          : "正常";
+      const isTotalOob = Boolean(q.area === 0 && q.outOfBoundsWarning);
+      const isSat = !isTotalOob && q.saturatedPixels >= 3 && q.saturatedPct >= 0.5;
+      const isZeroNet = !isTotalOob && Boolean(q.zeroNetWarning);
+      const isOob = !isTotalOob && Boolean(q.outOfBoundsWarning);
+      const statusParts = [];
+      if (isTotalOob) {
+        statusParts.push("⚠️ 測量框完全超出圖片邊界（有效像素為 0，已排除統計）");
+      } else {
+        if (isSat) statusParts.push(`⚠️ 過曝 ${q.saturatedPct.toFixed(1)}% (${q.saturatedPixels}px)`);
+        if (isZeroNet) statusParts.push("⚠️ 扣除背景後淨值為 0（請檢查 ROI 上下緣是否切到條帶）");
+        if (isOob) statusParts.push(`⚠️ 測量框超出圖片邊界 ${(q.clippedPct || 0).toFixed(1)}%（已排除越界像素）`);
+      }
+      const statusText = statusParts.length ? statusParts.join("；") : "正常";
       if (metricsEl) {
         metricsEl.hidden = false;
         metricsEl.innerHTML = `
@@ -1944,7 +2187,7 @@
         showToast(`已保留 16-bit PNG 無損原圖精度（${native16PngFiles.join("、")}）`);
       }
       if (downgraded16PngFiles.length) {
-        showToast(`⚠️ 偵測到 16-bit PNG（${downgraded16PngFiles.join("、")}）無法原生無損解碼（可能為交錯格式），已降級為 8-bit；建議改存未壓縮 16-bit TIFF 以保留弱帶精度`);
+        showToast(`⚠️ 偵測到 16-bit PNG（${downgraded16PngFiles.join("、")}）無法原生無損解碼（可能為交錯格式），已降級為 8-bit；建議改存 16-bit TIFF（未壓縮 / LZW / PackBits / Deflate）以保留弱帶精度`);
       }
       if (multiPageFiles.length) {
         showToast(`⚠️ 偵測到多頁 TIFF（${multiPageFiles.join("、")}），目前僅載入第 1 頁影像`);
@@ -1974,24 +2217,30 @@
 
   function hitTestSingleBox(box, boxIdx, boxCount, pt, layout) {
     if (!box) return null;
-    const bx = layout.imgX + box.x * layout.imgW;
-    const by = layout.imgY + box.y * layout.imgH;
-    const bw = box.w * layout.imgW;
-    const bh = box.h * layout.imgH;
+    const geom = getBoxPixelGeom(box, layout);
+    const { bw, bh, angle } = geom;
+    const { lx, ly } = canvasPtToBoxLocal(pt.pxX, pt.pxY, geom);
     const hs = Number.isFinite(pt.hitScale) && pt.hitScale > 0 ? pt.hitScale : 1;
 
     // 0. 多框模式：優先檢測個別框框右上角 ✕ 清除按鈕
     if (boxCount > 1) {
-      const del = getBoxDeleteBtnRect(box, layout);
+      const del = getBoxDeleteBtnLocalRect(box, layout, geom);
       const delPad = 3 * hs;
       if (
-        pt.pxX >= del.x - delPad &&
-        pt.pxX <= del.x + del.w + delPad &&
-        pt.pxY >= del.y - delPad &&
-        pt.pxY <= del.y + del.h + delPad
+        lx >= del.x - delPad &&
+        lx <= del.x + del.w + delPad &&
+        ly >= del.y - delPad &&
+        ly <= del.y + del.h + delPad
       ) {
         return { hit: "delete-box", boxIndex: boxIdx, cursor: "pointer" };
       }
+    }
+
+    // 0.5 框框獨立旋轉把手 ↻
+    const rotH = getBoxRotateHandleLocal(box, layout, geom);
+    const rotHitR = (rotH.r + 3) * hs;
+    if (Math.hypot(lx - rotH.lx, ly - rotH.ly) <= rotHitR) {
+      return { hit: "rotate-box", boxIndex: boxIdx, cursor: "grab" };
     }
 
     // 1. 優先檢測 ↔ 分隔線按鈕與內部垂直分隔線（碰撞半徑依螢幕 CSS 像素換算，縮放不失準）
@@ -1999,41 +2248,41 @@
     const lineHit = 6 * hs;
     const divs = box.dividers || [];
     for (let i = 0; i < divs.length; i++) {
-      const pill = getDividerPillRect(box, divs[i], layout);
+      const pill = getDividerPillLocalRect(box, divs[i], layout, geom);
       if (
-        pt.pxX >= pill.x - pillPad &&
-        pt.pxX <= pill.x + pill.w + pillPad &&
-        pt.pxY >= pill.y - pillPad &&
-        pt.pxY <= pill.y + pill.h + pillPad
+        lx >= pill.x - pillPad &&
+        lx <= pill.x + pill.w + pillPad &&
+        ly >= pill.y - pillPad &&
+        ly <= pill.y + pill.h + pillPad
       ) {
-        return { hit: "divider", boxIndex: boxIdx, index: i, cursor: "ew-resize" };
+        return { hit: "divider", boxIndex: boxIdx, index: i, cursor: getRotatedResizeCursor("e", angle) };
       }
-      const lx = bx + divs[i] * bw;
-      if (Math.abs(pt.pxX - lx) <= lineHit && pt.pxY >= by && pt.pxY <= by + bh) {
-        return { hit: "divider", boxIndex: boxIdx, index: i, cursor: "ew-resize" };
+      const divX = divs[i] * bw;
+      if (Math.abs(lx - divX) <= lineHit && ly >= 0 && ly <= bh) {
+        return { hit: "divider", boxIndex: boxIdx, index: i, cursor: getRotatedResizeCursor("e", angle) };
       }
     }
 
     // 2. 四角縮放點
     const cornerHit = 9 * hs;
-    if (Math.hypot(pt.pxX - bx, pt.pxY - by) <= cornerHit) return { hit: "resize", boxIndex: boxIdx, handle: "nw", cursor: "nwse-resize" };
-    if (Math.hypot(pt.pxX - (bx + bw), pt.pxY - by) <= cornerHit) return { hit: "resize", boxIndex: boxIdx, handle: "ne", cursor: "nesw-resize" };
-    if (Math.hypot(pt.pxX - bx, pt.pxY - (by + bh)) <= cornerHit) return { hit: "resize", boxIndex: boxIdx, handle: "sw", cursor: "nesw-resize" };
-    if (Math.hypot(pt.pxX - (bx + bw), pt.pxY - (by + bh)) <= cornerHit) return { hit: "resize", boxIndex: boxIdx, handle: "se", cursor: "nwse-resize" };
+    if (Math.hypot(lx, ly) <= cornerHit) return { hit: "resize", boxIndex: boxIdx, handle: "nw", cursor: getRotatedResizeCursor("nw", angle) };
+    if (Math.hypot(lx - bw, ly) <= cornerHit) return { hit: "resize", boxIndex: boxIdx, handle: "ne", cursor: getRotatedResizeCursor("ne", angle) };
+    if (Math.hypot(lx, ly - bh) <= cornerHit) return { hit: "resize", boxIndex: boxIdx, handle: "sw", cursor: getRotatedResizeCursor("sw", angle) };
+    if (Math.hypot(lx - bw, ly - bh) <= cornerHit) return { hit: "resize", boxIndex: boxIdx, handle: "se", cursor: getRotatedResizeCursor("se", angle) };
 
     // 3. 四條外框邊
     const edgeHit = 6 * hs;
-    if (pt.pxY >= by && pt.pxY <= by + bh) {
-      if (Math.abs(pt.pxX - bx) <= edgeHit) return { hit: "resize", boxIndex: boxIdx, handle: "w", cursor: "ew-resize" };
-      if (Math.abs(pt.pxX - (bx + bw)) <= edgeHit) return { hit: "resize", boxIndex: boxIdx, handle: "e", cursor: "ew-resize" };
+    if (ly >= 0 && ly <= bh) {
+      if (Math.abs(lx) <= edgeHit) return { hit: "resize", boxIndex: boxIdx, handle: "w", cursor: getRotatedResizeCursor("w", angle) };
+      if (Math.abs(lx - bw) <= edgeHit) return { hit: "resize", boxIndex: boxIdx, handle: "e", cursor: getRotatedResizeCursor("e", angle) };
     }
-    if (pt.pxX >= bx && pt.pxX <= bx + bw) {
-      if (Math.abs(pt.pxY - by) <= edgeHit) return { hit: "resize", boxIndex: boxIdx, handle: "n", cursor: "ns-resize" };
-      if (Math.abs(pt.pxY - (by + bh)) <= edgeHit) return { hit: "resize", boxIndex: boxIdx, handle: "s", cursor: "ns-resize" };
+    if (lx >= 0 && lx <= bw) {
+      if (Math.abs(ly) <= edgeHit) return { hit: "resize", boxIndex: boxIdx, handle: "n", cursor: getRotatedResizeCursor("n", angle) };
+      if (Math.abs(ly - bh) <= edgeHit) return { hit: "resize", boxIndex: boxIdx, handle: "s", cursor: getRotatedResizeCursor("s", angle) };
     }
 
     // 4. 外框內部（整組移動）
-    if (pt.pxX >= bx && pt.pxX <= bx + bw && pt.pxY >= by && pt.pxY <= by + bh) {
+    if (lx >= 0 && lx <= bw && ly >= 0 && ly <= bh) {
       return { hit: "move", boxIndex: boxIdx, cursor: "move" };
     }
 
@@ -2052,6 +2301,7 @@
 
   async function clearSingleBoxOnBlot(grp, blot, boxIdx) {
     if (!grp || !blot) return;
+    clearPendingBoxAngleState();
     ensureBlotRoisMatchLaneCount(blot, grp);
     if (boxIdx < 0 || boxIdx >= grp.boxCount) return;
     pushRoiUndo(makeRoiSnapshot(grp, blot));
@@ -2088,7 +2338,45 @@
       }
 
       const undoSnap = makeRoiSnapshot(grp, blot);
-      if (test.hit === "divider") {
+      if (test.hit === "rotate-box") {
+        const now = Date.now();
+        const box = blot.stripBoxes[test.boxIndex];
+        if (
+          lastRotateHandleClick.boxIndex === test.boxIndex &&
+          now - lastRotateHandleClick.time < 340
+        ) {
+          lastRotateHandleClick = { boxIndex: -1, time: 0 };
+          if (box && Math.abs(normalizeBoxAngle(box.angle)) > 0) {
+            pushRoiUndo(undoSnap);
+            box.angle = 0;
+            syncRoisFromStripBoxes(blot, grp);
+            await recomputeBlotQuant(blot, grp);
+            renderBoxConfigBar();
+            await renderCanvas();
+            renderQuantTable();
+            await renderLaneProfilePreview();
+            scheduleSave();
+            const lbl = grp.boxCount > 1 ? `框框 ${getBoxLabel(test.boxIndex)}` : "測量框";
+            showToast(`已將${lbl}角度歸零（Ctrl+Z 可復原）`);
+          }
+          return;
+        }
+        lastRotateHandleClick = { boxIndex: test.boxIndex, time: now };
+        const geom = getBoxPixelGeom(box, canvasLayout);
+        const startPtrAngle = (Math.atan2(pt.pxY - geom.cy, pt.pxX - geom.cx) * 180) / Math.PI;
+        dragState = {
+          mode: "rotate-box",
+          boxIndex: test.boxIndex,
+          startPtrAngle,
+          startPxX: pt.pxX,
+          startPxY: pt.pxY,
+          origAngle: geom.angle,
+          origBox: JSON.parse(JSON.stringify(box)),
+          undoSnap,
+          moved: false,
+        };
+        canvas.style.cursor = "grabbing";
+      } else if (test.hit === "divider") {
         dragState = {
           mode: "divider",
           boxIndex: test.boxIndex,
@@ -2129,6 +2417,7 @@
             y: sy,
             w: 0.005,
             h: 0.005,
+            angle: 0,
             dividers: createEqualDividers(grp.boxLaneCounts[0]),
           };
           blot.stripBox = blot.stripBoxes[0];
@@ -2159,6 +2448,7 @@
             y: sy,
             w: 0.005,
             h: 0.005,
+            angle: 0,
             dividers: createEqualDividers(grp.boxLaneCounts[nextSlot]),
           };
           blot.stripBox = blot.stripBoxes[0] || null;
@@ -2191,13 +2481,16 @@
         const nextHoverBox = test.hit === "divider" ? test.boxIndex : -1;
         const nextHoverIdx = test.hit === "divider" ? test.index : -1;
         const nextDelIdx = test.hit === "delete-box" ? test.boxIndex : -1;
+        const nextRotIdx = test.hit === "rotate-box" ? test.boxIndex : -1;
         if (
           nextHoverBox !== hoverDivider.boxIndex ||
           nextHoverIdx !== hoverDivider.index ||
-          nextDelIdx !== hoverDeleteBoxIdx
+          nextDelIdx !== hoverDeleteBoxIdx ||
+          nextRotIdx !== hoverRotateBoxIdx
         ) {
           hoverDivider = { boxIndex: nextHoverBox, index: nextHoverIdx };
           hoverDeleteBoxIdx = nextDelIdx;
+          hoverRotateBoxIdx = nextRotIdx;
           renderCanvas();
         }
         return;
@@ -2219,12 +2512,34 @@
       const box = blot.stripBoxes[dragState.boxIndex];
       if (!box) return;
 
-      dragState.moved = true;
       const minResizeH = Math.min(0.025, Math.max(0.004, 8 / Math.max(1, canvasLayout.imgH)));
-      if (dragState.mode === "divider") {
+      if (dragState.mode === "rotate-box") {
+        const geom = getBoxPixelGeom(dragState.origBox, canvasLayout);
+        const curPtrAngle = (Math.atan2(pt.pxY - geom.cy, pt.pxX - geom.cx) * 180) / Math.PI;
+        let delta = curPtrAngle - dragState.startPtrAngle;
+        while (delta > 180) delta -= 360;
+        while (delta <= -180) delta += 360;
+        if (!dragState.moved) {
+          const moveDist = Math.hypot(pt.pxX - dragState.startPxX, pt.pxY - dragState.startPxY);
+          if (moveDist < 3 && Math.abs(delta) < 0.3) return;
+        }
+        dragState.moved = true;
+        lastRotateHandleClick = { boxIndex: -1, time: 0 };
+        let nextAngle = dragState.origAngle + delta;
+        if (e.shiftKey) nextAngle = Math.round(nextAngle);
+        box.angle = normalizeBoxAngle(nextAngle);
+        const angInput = document.querySelector(`[data-box-angle-idx="${dragState.boxIndex}"]`);
+        if (angInput && document.activeElement !== angInput) {
+          angInput.value = String(box.angle);
+        }
+      } else {
+        dragState.moved = true;
+        if (dragState.mode === "divider") {
         const idx = dragState.index;
         const divs = box.dividers;
-        const rawFrac = (pt.x - box.x) / Math.max(0.01, box.w);
+        const geom = getBoxPixelGeom(box, canvasLayout);
+        const { lx } = canvasPtToBoxLocal(pt.pxX, pt.pxY, geom);
+        const rawFrac = lx / Math.max(1, geom.bw);
         const minGap = Math.min(0.03, 0.35 / Math.max(2, divs.length + 1));
         const prevEdge = idx === 0 ? 0 : divs[idx - 1];
         const nextEdge = idx === divs.length - 1 ? 1 : divs[idx + 1];
@@ -2235,29 +2550,65 @@
       } else if (dragState.mode === "move") {
         const dx = pt.x - dragState.startX;
         const dy = pt.y - dragState.startY;
-        box.x = Math.max(0, Math.min(1 - dragState.origBox.w, dragState.origBox.x + dx));
-        box.y = Math.max(0, Math.min(1 - dragState.origBox.h, dragState.origBox.y + dy));
+        if (Math.abs(normalizeBoxAngle(box.angle)) > 1e-4) {
+          const halfW = dragState.origBox.w / 2;
+          const halfH = dragState.origBox.h / 2;
+          const nextCx = Math.max(0.01, Math.min(0.99, dragState.origBox.x + halfW + dx));
+          const nextCy = Math.max(0.01, Math.min(0.99, dragState.origBox.y + halfH + dy));
+          box.x = nextCx - halfW;
+          box.y = nextCy - halfH;
+        } else {
+          box.x = Math.max(0, Math.min(1 - dragState.origBox.w, dragState.origBox.x + dx));
+          box.y = Math.max(0, Math.min(1 - dragState.origBox.h, dragState.origBox.y + dy));
+        }
       } else if (dragState.mode === "resize") {
         const o = dragState.origBox;
         const h = dragState.handle;
-        let x1 = o.x;
-        let y1 = o.y;
-        let x2 = o.x + o.w;
-        let y2 = o.y + o.h;
-        const cx = Math.max(0, Math.min(1, pt.x));
-        const cy = Math.max(0, Math.min(1, pt.y));
         const minW = Math.min(
           (grp.boxLaneCounts[dragState.boxIndex] || 1) <= 2 ? 0.02 : 0.04,
           Math.max(0.008, 12 / Math.max(1, canvasLayout.imgW))
         );
-        if (h.includes("w")) x1 = Math.min(x2 - minW, cx);
-        if (h.includes("e")) x2 = Math.max(x1 + minW, cx);
-        if (h.includes("n")) y1 = Math.min(y2 - minResizeH, cy);
-        if (h.includes("s")) y2 = Math.max(y1 + minResizeH, cy);
-        box.x = x1;
-        box.y = y1;
-        box.w = x2 - x1;
-        box.h = y2 - y1;
+        const origAngle = normalizeBoxAngle(o.angle);
+        if (Math.abs(origAngle) > 1e-4) {
+          const origGeom = getBoxPixelGeom(o, canvasLayout);
+          const { lx, ly } = canvasPtToBoxLocal(pt.pxX, pt.pxY, origGeom);
+          const minWpx = minW * canvasLayout.imgW;
+          const minHpx = minResizeH * canvasLayout.imgH;
+          const maxWpx = canvasLayout.imgW * 1.4;
+          const maxHpx = canvasLayout.imgH * 1.4;
+          let l0 = 0;
+          let r0 = origGeom.bw;
+          let t0 = 0;
+          let b0 = origGeom.bh;
+          if (h.includes("w")) l0 = Math.max(r0 - maxWpx, Math.min(r0 - minWpx, lx));
+          if (h.includes("e")) r0 = Math.min(l0 + maxWpx, Math.max(l0 + minWpx, lx));
+          if (h.includes("n")) t0 = Math.max(b0 - maxHpx, Math.min(b0 - minHpx, ly));
+          if (h.includes("s")) b0 = Math.min(t0 + maxHpx, Math.max(t0 + minHpx, ly));
+          const newBw = r0 - l0;
+          const newBh = b0 - t0;
+          const newCenter = boxLocalToCanvasPt((l0 + r0) / 2, (t0 + b0) / 2, origGeom);
+          box.w = newBw / Math.max(1, canvasLayout.imgW);
+          box.h = newBh / Math.max(1, canvasLayout.imgH);
+          const normCx = Math.max(0.01, Math.min(0.99, (newCenter.pxX - canvasLayout.imgX) / Math.max(1, canvasLayout.imgW)));
+          const normCy = Math.max(0.01, Math.min(0.99, (newCenter.pxY - canvasLayout.imgY) / Math.max(1, canvasLayout.imgH)));
+          box.x = normCx - box.w / 2;
+          box.y = normCy - box.h / 2;
+        } else {
+          let x1 = o.x;
+          let y1 = o.y;
+          let x2 = o.x + o.w;
+          let y2 = o.y + o.h;
+          const cx = Math.max(0, Math.min(1, pt.x));
+          const cy = Math.max(0, Math.min(1, pt.y));
+          if (h.includes("w")) x1 = Math.min(x2 - minW, cx);
+          if (h.includes("e")) x2 = Math.max(x1 + minW, cx);
+          if (h.includes("n")) y1 = Math.min(y2 - minResizeH, cy);
+          if (h.includes("s")) y2 = Math.max(y1 + minResizeH, cy);
+          box.x = x1;
+          box.y = y1;
+          box.w = x2 - x1;
+          box.h = y2 - y1;
+        }
       } else if (dragState.mode === "draw") {
         const cx = Math.max(0, Math.min(1, pt.x));
         const cy = Math.max(0, Math.min(1, pt.y));
@@ -2267,6 +2618,7 @@
         box.h = Math.min(1, rawH);
         box.x = Math.max(0, Math.min(1 - box.w, Math.min(dragState.startX, cx)));
         box.y = Math.max(0, Math.min(1 - box.h, Math.min(dragState.startY, cy)));
+      }
       }
 
       syncRoisFromStripBoxes(blot, grp);
@@ -2290,7 +2642,15 @@
       const undoSnap = dragState.undoSnap;
       const wasMoved = Boolean(dragState.moved);
       dragState = null;
+      if (mode === "rotate-box") {
+        canvas.style.cursor = "grab";
+        if (wasMoved) lastRotateHandleClick = { boxIndex: -1, time: 0 };
+      }
       if (mode === "blocked") return;
+      if (mode === "rotate-box" && !wasMoved) {
+        renderCanvas();
+        return;
+      }
 
       const grp = getActiveGroup();
       const blot = getActiveBlot();
@@ -2349,6 +2709,7 @@
         syncRoisFromStripBoxes(blot, grp);
       }
       dragState = null;
+      canvas.style.cursor = "default";
       renderCanvas();
       renderBoxConfigBar();
     });
@@ -3087,7 +3448,11 @@
           }
           anovaBanner.textContent = parts.join(" | ");
         } else {
-          anovaBanner.textContent = `${anova.type}: F(${anova.df1}, ${anova.df2}) = ${fmtF(anova.F)}, p = ${fmtP(anova.pValue)} (${anova.sig})`;
+          const dfDeductNote =
+            anova.batchDfDeduct > 0
+              ? `（df2 已扣除跨批次對照組歸一化消耗之 ${anova.batchDfDeduct} 個自由度）`
+              : "";
+          anovaBanner.textContent = `${anova.type}: F(${anova.df1}, ${anova.df2}) = ${fmtF(anova.F)}, p = ${fmtP(anova.pValue)} (${anova.sig})${dfDeductNote}`;
         }
         anovaBanner.hidden = false;
       } else {
@@ -3146,6 +3511,7 @@
         useLog2: statsResult.useLog2,
         normalize,
         applyPerBatch: statsResult.applyPerBatch,
+        batchDfDeduct: statsResult.batchDfDeduct || 0,
         pairedCollapsedTechReps: statsResult.pairedCollapsedTechReps,
         pairMode: statsResult.pairMode,
         hasAnyPairId: records.some((r) => Boolean(r.pairEnabled)),
@@ -3493,9 +3859,11 @@
     });
 
     // Group Management
-    document.getElementById("groupList").addEventListener("click", (e) => {
+    document.getElementById("groupList").addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-group-id]");
       if (!btn) return;
+      await flushPendingRotateQuant();
+      clearPendingBoxAngleState();
       state.activeGroupId = btn.dataset.groupId;
       state.activeBlotId = "";
       scheduleSave();
@@ -3576,6 +3944,7 @@
         rotateQuantTimer = null;
         pendingRotateQuant = null;
       }
+      clearPendingBoxAngleState();
       const removedUrls = (grp.blots || []).map((b) => b.dataUrl).filter(Boolean);
       (grp.blots || []).forEach((b) => {
         imageCache.delete(b.id);
@@ -3631,6 +4000,7 @@
         clearTimeout(rotateQuantTimer);
         rotateQuantTimer = null;
         pendingRotateQuant = null;
+        clearPendingBoxAngleState();
         if (visualRafId) { cancelAnimationFrame(visualRafId); visualRafId = 0; }
         if (quantRafId) { cancelAnimationFrame(quantRafId); quantRafId = 0; }
         if (layoutRafId) { cancelAnimationFrame(layoutRafId); layoutRafId = 0; }
@@ -3683,6 +4053,7 @@
       clearTimeout(rotateQuantTimer);
       rotateQuantTimer = null;
       pendingRotateQuant = null;
+      clearPendingBoxAngleState();
       if (visualRafId) { cancelAnimationFrame(visualRafId); visualRafId = 0; }
       if (quantRafId) { cancelAnimationFrame(quantRafId); quantRafId = 0; }
       if (layoutRafId) { cancelAnimationFrame(layoutRafId); layoutRafId = 0; }
@@ -3747,6 +4118,7 @@
     // Blot List Selection, Reordering & Deletion
     document.getElementById("blotList").addEventListener("click", async (e) => {
       await flushPendingRotateQuant();
+      clearPendingBoxAngleState();
       const grp = getActiveGroup();
       if (!grp) return;
 
@@ -3778,6 +4150,7 @@
           rotateQuantTimer = null;
           pendingRotateQuant = null;
         }
+        clearPendingBoxAngleState();
         grp.blots = grp.blots.filter((b) => b.id !== bid);
         imageCache.delete(bid);
         adjustedCache.delete(bid);
@@ -3874,6 +4247,7 @@
     document.getElementById("laneCountInput").addEventListener("change", async (e) => {
       const grp = getActiveGroup();
       if (!grp) return;
+      clearPendingBoxAngleState();
       normalizeGroupBoxConfig(grp);
       const prevCounts = grp.boxLaneCounts.slice();
       const prevLaneCount = grp.laneCount;
@@ -3904,6 +4278,7 @@
     document.getElementById("boxCountInput")?.addEventListener("change", async (e) => {
       const grp = getActiveGroup();
       if (!grp) return;
+      clearPendingBoxAngleState();
       normalizeGroupBoxConfig(grp);
       const prevBoxCount = grp.boxCount;
       const prevBoxLaneCounts = grp.boxLaneCounts.slice();
@@ -3956,7 +4331,103 @@
     });
 
     const boxLaneInputsWrap = document.getElementById("boxLaneInputsWrap");
+    boxLaneInputsWrap?.addEventListener("focusin", (e) => {
+      const angInput = e.target.closest("[data-box-angle-idx]");
+      if (!angInput) return;
+      const grp = getActiveGroup();
+      const blot = getActiveBlot();
+      if (!grp || !blot) return;
+      const boxIdx = Number(angInput.dataset.boxAngleIdx);
+      const box = blot.stripBoxes?.[boxIdx];
+      if (!box) return;
+      boxAngleFocusSnap = {
+        blotId: blot.id,
+        boxIdx,
+        origAngle: normalizeBoxAngle(box.angle),
+        snap: makeRoiSnapshot(grp, blot),
+      };
+    });
+
+    boxLaneInputsWrap?.addEventListener("input", (e) => {
+      const angInput = e.target.closest("[data-box-angle-idx]");
+      if (!angInput) return;
+      if (angInput.value === "" || angInput.value === "-") return;
+      const grp = getActiveGroup();
+      const blot = getActiveBlot();
+      if (!grp || !blot) return;
+      const boxIdx = Number(angInput.dataset.boxAngleIdx);
+      const box = blot.stripBoxes?.[boxIdx];
+      if (!box) return;
+      const parsed = Number(angInput.value);
+      if (!Number.isFinite(parsed)) return;
+      box.angle = normalizeBoxAngle(parsed);
+      syncRoisFromStripBoxes(blot, grp);
+      if (visualRafId) cancelAnimationFrame(visualRafId);
+      visualRafId = requestAnimationFrame(() => {
+        visualRafId = 0;
+        renderCanvas();
+      });
+      clearTimeout(boxAngleQuantTimer);
+      pendingBoxAngleQuant = { blot, grp };
+      boxAngleQuantTimer = setTimeout(async () => {
+        boxAngleQuantTimer = null;
+        pendingBoxAngleQuant = null;
+        const liveGrp = state?.groups?.find((g) => g.id === grp.id);
+        if (!liveGrp || !liveGrp.blots.some((b) => b.id === blot.id)) return;
+        await recomputeBlotQuant(blot, grp);
+        if (state.activeGroupId === grp.id) renderQuantTable();
+        if (state.activeBlotId === blot.id) await renderLaneProfilePreview();
+        scheduleSave();
+      }, 200);
+    });
+
     boxLaneInputsWrap?.addEventListener("change", async (e) => {
+      const angInput = e.target.closest("[data-box-angle-idx]");
+      if (angInput) {
+        clearTimeout(boxAngleQuantTimer);
+        boxAngleQuantTimer = null;
+        pendingBoxAngleQuant = null;
+        const grp = getActiveGroup();
+        const blot = getActiveBlot();
+        if (!grp || !blot) return;
+        const boxIdx = Number(angInput.dataset.boxAngleIdx);
+        const box = blot.stripBoxes?.[boxIdx];
+        if (!box) return;
+        const nextAngle = normalizeBoxAngle(angInput.value);
+        if (
+          boxAngleFocusSnap &&
+          boxAngleFocusSnap.blotId === blot.id &&
+          boxAngleFocusSnap.boxIdx === boxIdx &&
+          Math.abs(nextAngle - boxAngleFocusSnap.origAngle) > 1e-4
+        ) {
+          pushRoiUndo(boxAngleFocusSnap.snap);
+        }
+        angInput.value = String(nextAngle);
+        box.angle = nextAngle;
+        const wrapEl = angInput.closest(".box-angle-wrap");
+        if (wrapEl) wrapEl.classList.toggle("is-tilted", Math.abs(nextAngle) > 0);
+        if (document.activeElement === angInput) {
+          boxAngleFocusSnap = {
+            blotId: blot.id,
+            boxIdx,
+            origAngle: nextAngle,
+            snap: makeRoiSnapshot(grp, blot),
+          };
+        } else {
+          boxAngleFocusSnap = null;
+        }
+        syncRoisFromStripBoxes(blot, grp);
+        await recomputeBlotQuant(blot, grp);
+        if (grp.boxCount <= 1 && Math.abs(nextAngle) < 1e-4) {
+          renderBoxConfigBar();
+        }
+        await renderCanvas();
+        renderQuantTable();
+        await renderLaneProfilePreview();
+        scheduleSave();
+        return;
+      }
+
       const input = e.target.closest("[data-box-lane-idx]");
       const grp = getActiveGroup();
       if (!input || !grp) return;
@@ -3984,6 +4455,26 @@
     });
 
     boxLaneInputsWrap?.addEventListener("click", async (e) => {
+      const resetAngBtn = e.target.closest("[data-reset-box-angle]");
+      if (resetAngBtn) {
+        const grp = getActiveGroup();
+        const blot = getActiveBlot();
+        if (!grp || !blot) return;
+        const boxIdx = Number(resetAngBtn.dataset.resetBoxAngle);
+        const box = blot.stripBoxes?.[boxIdx];
+        if (!box) return;
+        pushRoiUndo(makeRoiSnapshot(grp, blot));
+        box.angle = 0;
+        syncRoisFromStripBoxes(blot, grp);
+        await recomputeBlotQuant(blot, grp);
+        renderBoxConfigBar();
+        await renderCanvas();
+        renderQuantTable();
+        await renderLaneProfilePreview();
+        scheduleSave();
+        showToast("已將測量框角度歸零（Ctrl+Z 可復原）");
+        return;
+      }
       const btn = e.target.closest("[data-clear-single-box]");
       const grp = getActiveGroup();
       const blot = getActiveBlot();
@@ -4232,7 +4723,13 @@
     function mirrorBlotStripBoxes(blot, grp) {
       for (const b of blot.stripBoxes || []) {
         if (!b) continue;
-        b.x = Math.max(0, Math.min(1 - b.w, 1 - b.x - b.w));
+        if (Math.abs(normalizeBoxAngle(b.angle)) > 1e-4) {
+          const nextCx = Math.max(0.01, Math.min(0.99, 1 - (b.x + b.w / 2)));
+          b.x = nextCx - b.w / 2;
+          b.angle = normalizeBoxAngle(-b.angle);
+        } else {
+          b.x = Math.max(0, Math.min(1 - b.w, 1 - b.x - b.w));
+        }
         b.dividers = (b.dividers || []).map((d) => 1 - d).reverse();
       }
       if (grp.boxCount > 1) {
@@ -4272,6 +4769,7 @@
       clearTimeout(rotateQuantTimer);
       rotateQuantTimer = null;
       pendingRotateQuant = null;
+      clearPendingBoxAngleState();
       ensureBlotRoisMatchLaneCount(blot, grp);
       const wasFlipped = Boolean(blot.adj?.flipH);
       const wasRotated = Boolean(blot.adj?.rotate90) || Math.abs(Number(blot.adj?.rotate || 0)) >= 0.5;
@@ -4331,6 +4829,7 @@
       const grp = getActiveGroup();
       const blot = getActiveBlot();
       if (!grp || !blot) return;
+      clearPendingBoxAngleState();
       normalizeGroupBoxConfig(grp);
       ensureBlotRoisMatchLaneCount(blot, grp);
       pushRoiUndo(makeRoiSnapshot(grp, blot));
@@ -4361,6 +4860,7 @@
         rotateQuantTimer = null;
         pendingRotateQuant = null;
       }
+      clearPendingBoxAngleState();
       normalizeGroupBoxConfig(grp);
       ensureBlotRoisMatchLaneCount(blot, grp);
       if (!(blot.stripBoxes || []).some(Boolean)) return showToast("請先在目前圖片拉出測量框");
@@ -4579,13 +5079,16 @@
         ...(includePairCol ? [r.pairId || ""] : []),
         r.rawIntDen ?? "",
         r.netIntDen ?? "",
-        r.netIntDen == null
-          ? ""
-          : r.satPixels >= 3 && r.satPct >= 0.5
-            ? `過曝 (${r.satPct.toFixed(1)}%)`
-            : r.zeroNetWarning
-              ? "無淨訊號（請檢查 ROI 與基線）"
-              : "正常",
+        (() => {
+          if (r.netIntDen == null) {
+            return r.isTotalOob ? "完全超出邊界（無有效像素，已排除）" : "";
+          }
+          const flags = [];
+          if (r.satPixels >= 3 && r.satPct >= 0.5) flags.push(`過曝 (${r.satPct.toFixed(1)}%)`);
+          if (r.zeroNetWarning) flags.push("無淨訊號（請檢查 ROI 與基線）");
+          if (r.outOfBoundsWarning) flags.push(`超出邊界 (${r.clippedPct.toFixed(1)}%)`);
+          return flags.length ? flags.join("；") : "正常";
+        })(),
         r.isSelfRef ? "" : r.ratio != null ? r.ratio.toFixed(6) : "",
         r.isSelfRef ? "" : r.normalized != null ? r.normalized.toFixed(4) : "",
       ]);
@@ -4867,6 +5370,9 @@
         rows.push(["統計轉換尺度", statScaleLabel]);
         rows.push(["圖表歸一化", meta.normalize ? (meta.applyPerBatch ? "跨圖組逐批次歸一化 (Control=1.0)" : "依總對照組均值歸一化 (Control=1.0)") : "未歸一化"]);
         rows.push(["對照組", meta.controlGroup || ""]);
+        if (meta.batchDfDeduct > 0) {
+          rows.push(["批次自由度扣除", `Unpaired 跨批次逐批次對照組歸一化已於 ANOVA 組內自由度 df2 扣除 ${meta.batchDfDeduct}（有效批次數 − 1）`]);
+        }
         if (meta.pairedCollapsedTechReps) {
           rows.push(["技術重複處理", "已先對各配對單位內同組技術重複取均值後再執行配對檢定"]);
         }

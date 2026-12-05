@@ -1113,6 +1113,7 @@
     // 計算 ANOVA / RM-ANOVA / Welch & Brown-Forsythe ANOVA
     let anova = null;
     let brownForsythe = null;
+    let batchDfDeduct = 0;
     if (effectiveTestMethod === "anova_dunnett" || effectiveTestMethod === "anova_tukey") {
       if (isPaired) {
         anova = pairedError ? null : rmOneWayAnova(statGroups, useGG);
@@ -1135,13 +1136,19 @@
             if ((batchCtrlMean.get(bid) || 0) > 0) validCtrlBatches++;
           }
         }
-        const batchDfDeduct = !isPaired && applyPerBatch ? Math.max(0, validCtrlBatches - 1) : 0;
+        batchDfDeduct = !isPaired && applyPerBatch ? Math.max(0, validCtrlBatches - 1) : 0;
         anova = oneWayAnova(statGroups, batchDfDeduct);
+        if (anova && batchDfDeduct > 0) {
+          anova.batchDfDeduct = batchDfDeduct;
+        }
         if (!anova && batchDfDeduct > 0) {
           warnings.push("扣除跨批次歸一化所消耗的批次自由度後，組內剩餘自由度不足，無法執行 One-way ANOVA；請增加每組重複數或改用配對 RM-ANOVA 模式。");
         }
       }
       if (anova?.error) {
+        if (isPaired && !pairedError) {
+          pairedError = anova.error;
+        }
         warnings.push(anova.error);
         anova = null;
       }
@@ -1264,9 +1271,9 @@
           if (isPaired && pairedError) {
             pValue = null;
           } else if (isPaired && stVals.length !== ctrlStatVals.length) {
-            warnings.push(
-              `配對 t 檢定要求比較組別樣本數必須相等（${group} n=${stVals.length}，${controlGroupName} n=${ctrlStatVals.length}），已略過該組配對計算。`
-            );
+            const msg = `配對 t 檢定要求比較組別樣本數必須相等（${group} n=${stVals.length}，${controlGroupName} n=${ctrlStatVals.length}），已略過該組配對計算。`;
+            if (!pairedError) pairedError = msg;
+            warnings.push(msg);
             pValue = null;
           } else {
             const res = isPaired ? pairedTTestDetail(stVals, ctrlStatVals) : welchTTestDetail(stVals, ctrlStatVals);
@@ -1505,6 +1512,7 @@
       useWelchAnova: useT3PostHoc,
       useLog2,
       applyPerBatch,
+      batchDfDeduct: anova?.batchDfDeduct || 0,
       pairedCollapsedTechReps,
       pairMode,
       pairLabels,

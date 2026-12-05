@@ -44,38 +44,109 @@
   }
 
   /**
-   * 估算膜背景色（取 ROI 上下外緣附近像素的中位數，避免僅取 (0,0) 單一角落像素造成黑邊/色塊）
+   * 估算膜背景色（取 ROI 上下外緣附近像素的中位數，避免僅取 (0,0) 單一角落像素造成黑邊/色塊；支援旋轉框框）
    */
-  function sampleLocalMembraneBg(adjustedCanvas, minX, maxX, minY, maxY) {
+  function sampleLocalMembraneBg(adjustedCanvas, minX, maxX, minY, maxY, angle = 0) {
     const w = adjustedCanvas.width;
     const h = adjustedCanvas.height;
     const ctx = adjustedCanvas.getContext("2d", { willReadFrequently: true });
-    const x0 = Math.max(0, Math.floor(minX * w));
-    const x1 = Math.min(w, Math.ceil(maxX * w));
-    const yTop = Math.max(0, Math.floor(minY * h) - 2);
-    const yBot = Math.min(h - 1, Math.ceil(maxY * h) + 1);
     const rs = [];
     const gs = [];
     const bs = [];
-    const sampleRow = (ry) => {
-      if (ry < 0 || ry >= h || x1 <= x0) return;
-      const rowW = x1 - x0;
-      const data = ctx.getImageData(x0, ry, rowW, 1).data;
-      const step = Math.max(1, Math.floor(rowW / 48));
-      for (let i = 0; i < rowW; i += step) {
-        const idx = i * 4;
-        rs.push(data[idx]);
-        gs.push(data[idx + 1]);
-        bs.push(data[idx + 2]);
+
+    if (Math.abs(Number(angle) || 0) > 1e-4) {
+      const cx = ((minX + maxX) / 2) * w;
+      const cy = ((minY + maxY) / 2) * h;
+      const bw = Math.max(1, (maxX - minX) * w);
+      const bh = Math.max(1, (maxY - minY) * h);
+      const rad = (Number(angle) * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const steps = Math.max(8, Math.min(48, Math.round(bw / 4)));
+      const pts = [];
+      let bMinX = w;
+      let bMaxX = 0;
+      let bMinY = h;
+      let bMaxY = 0;
+      for (const ly of [-bh / 2 - 2, bh / 2 + 2]) {
+        for (let i = 0; i <= steps; i++) {
+          const lx = -bw / 2 + (bw * i) / steps;
+          const px = Math.round(cx + lx * cos - ly * sin);
+          const py = Math.round(cy + lx * sin + ly * cos);
+          if (px >= 0 && px < w && py >= 0 && py < h) {
+            pts.push([px, py]);
+            if (px < bMinX) bMinX = px;
+            if (px > bMaxX) bMaxX = px;
+            if (py < bMinY) bMinY = py;
+            if (py > bMaxY) bMaxY = py;
+          }
+        }
       }
-    };
-    sampleRow(yTop);
-    sampleRow(yBot);
+      if (pts.length && bMaxX >= bMinX && bMaxY >= bMinY) {
+        const bwBox = bMaxX - bMinX + 1;
+        const bhBox = bMaxY - bMinY + 1;
+        const data = ctx.getImageData(bMinX, bMinY, bwBox, bhBox).data;
+        for (const [px, py] of pts) {
+          const idx = ((py - bMinY) * bwBox + (px - bMinX)) * 4;
+          rs.push(data[idx]);
+          gs.push(data[idx + 1]);
+          bs.push(data[idx + 2]);
+        }
+      }
+    } else {
+      const x0 = Math.max(0, Math.floor(minX * w));
+      const x1 = Math.min(w, Math.ceil(maxX * w));
+      const yTop = Math.max(0, Math.floor(minY * h) - 2);
+      const yBot = Math.min(h - 1, Math.ceil(maxY * h) + 1);
+      const sampleRow = (ry) => {
+        if (ry < 0 || ry >= h || x1 <= x0) return;
+        const rowW = x1 - x0;
+        const data = ctx.getImageData(x0, ry, rowW, 1).data;
+        const step = Math.max(1, Math.floor(rowW / 48));
+        for (let i = 0; i < rowW; i += step) {
+          const idx = i * 4;
+          rs.push(data[idx]);
+          gs.push(data[idx + 1]);
+          bs.push(data[idx + 2]);
+        }
+      };
+      sampleRow(yTop);
+      sampleRow(yBot);
+    }
+
     if (!rs.length) {
       const p = ctx.getImageData(0, 0, 1, 1).data;
       return `rgb(${p[0]},${p[1]},${p[2]})`;
     }
     return `rgb(${medianNum(rs)},${medianNum(gs)},${medianNum(bs)})`;
+  }
+
+  /**
+   * 將單一旋轉框框（含左右延展留白 extraL/extraR 與垂直視窗 winH）轉正裁切並繪製到目標區段 [dstX0, dstX0+dstW] × [0, winH]
+   */
+  function drawRotatedBoxSegment(ctx, adjustedCanvas, pb, extraL, extraR, winH, dstX0, dstW) {
+    const cx = pb.x + pb.w / 2;
+    const cy = pb.y + pb.h / 2;
+    const srcWinW = Math.max(1e-4, pb.w + extraL + extraR);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(dstX0, 0, dstW, winH);
+    ctx.clip();
+    ctx.fillStyle = sampleLocalMembraneBg(
+      adjustedCanvas,
+      pb.norm.x,
+      pb.norm.x + pb.norm.w,
+      pb.norm.y,
+      pb.norm.y + pb.norm.h,
+      pb.angle
+    );
+    ctx.fillRect(dstX0, 0, dstW, winH);
+    ctx.translate(dstX0, 0);
+    ctx.scale(dstW / srcWinW, 1);
+    ctx.translate(pb.w / 2 + extraL, winH / 2);
+    ctx.rotate((-pb.angle * Math.PI) / 180);
+    ctx.drawImage(adjustedCanvas, -cx, -cy);
+    ctx.restore();
   }
 
   function getRoiBounds(rois) {
@@ -225,6 +296,7 @@
         y: b.y * h,
         w: Math.max(1e-4, b.w) * w,
         h: Math.max(1e-4, b.h) * h,
+        angle: Number.isFinite(b.angle) ? b.angle : 0,
         norm: b,
       }));
       const totalRoiWpx = pixBoxes.reduce((s, p) => s + p.w, 0);
@@ -261,6 +333,11 @@
         const dstX1 = isLast ? winW : Math.round((accSrcX / totalSrcSpan) * winW);
         const dstW = Math.max(1, dstX1 - dstX0);
 
+        if (Math.abs(pb.angle) > 1e-4) {
+          drawRotatedBoxSegment(ctx, adjustedCanvas, pb, extraL, extraR, winH, dstX0, dstW);
+          continue;
+        }
+
         const needsBgFill =
           srcWinX < 0 || srcWinY < 0 || srcWinX + srcWinW > w || srcWinY + winH > h;
         if (needsBgFill) {
@@ -294,13 +371,15 @@
       };
     }
 
+    const singleBox = validBoxes.length === 1 ? validBoxes[0] : null;
+    const singleAngle = singleBox && Number.isFinite(singleBox.angle) ? singleBox.angle : 0;
     const { minX, maxX, minY, maxY } =
-      validBoxes.length === 1
+      singleBox
         ? {
-            minX: validBoxes[0].x,
-            maxX: validBoxes[0].x + validBoxes[0].w,
-            minY: validBoxes[0].y,
-            maxY: validBoxes[0].y + validBoxes[0].h,
+            minX: singleBox.x,
+            maxX: singleBox.x + singleBox.w,
+            minY: singleBox.y,
+            maxY: singleBox.y + singleBox.h,
           }
         : getRoiBounds(rois);
 
@@ -326,6 +405,33 @@
     cropCanvas.width = winW;
     cropCanvas.height = winH;
     const ctx = cropCanvas.getContext("2d");
+
+    if (singleBox && Math.abs(singleAngle) > 1e-4) {
+      const padSidePx = ((spanX - 1) / 2) * roiWpx;
+      drawRotatedBoxSegment(
+        ctx,
+        adjustedCanvas,
+        {
+          x: minX * w,
+          y: minY * h,
+          w: roiWpx,
+          h: roiHpx,
+          angle: singleAngle,
+          norm: singleBox,
+        },
+        padSidePx,
+        padSidePx,
+        winH,
+        0,
+        winW
+      );
+      return {
+        dataUrl: cropCanvas.toDataURL("image/png"),
+        fL: 0.5 - spanX / 2,
+        fR: 0.5 + spanX / 2,
+      };
+    }
+
     const needsBgFill = winX < 0 || winY < 0 || winX + winW > w || winY + winH > h;
     if (needsBgFill) {
       ctx.fillStyle = sampleLocalMembraneBg(adjustedCanvas, minX, maxX, minY, maxY);

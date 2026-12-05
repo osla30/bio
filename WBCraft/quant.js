@@ -4,7 +4,7 @@
  * 符合嚴格學術期刊規範（Nature / Cell / JBC）與 ImageJ / Bio-Rad Image Lab 標準：
  * 1. 「視覺顯示」與「灰階定量」完全分離：亮度、對比與顯示反相僅影響預覽與排版，
  *    灰階定量永遠鎖定未調色原圖像素（僅套用幾何旋轉/翻轉）。
- * 2. 支援未壓縮 16-bit TIFF 與 16-bit PNG 原圖（保留 16-bit 線性精度定量，不經 8-bit 壓縮失真）。
+ * 2. 支援未壓縮與壓縮（PackBits / LZW / Deflate，含 Horizontal Differencing Predictor = 2）8-bit / 16-bit TIFF 與 16-bit PNG 原圖（保留 16-bit 線性精度定量，不經 8-bit 壓縮失真）。
  * 3. 內建四種標準背景扣除法：
  *    - profile_baseline：ROI 上下緣線性基線扣除（ROI-Edge Linear Baseline，預設）
  *    - rolling_ball：1D 泳道剖面滾球背景扣除（Bio-Rad Image Lab Rolling Disk 1D 原理，依各泳道 ROI 內訊號與延伸底值歸一化）
@@ -20,10 +20,218 @@
   }
 
   /**
-   * 簡易未壓縮 8-bit / 16-bit 灰階或 RGB TIFF 解析器
+   * TIFF 6.0 Section 9: PackBits 解壓縮（Compression = 32773）
+   * 參照 TIFF 6.0 規範與 ImageJ ImageReader.unPackBits 邏輯
+   */
+  function decompressPackBits(src, expectedBytes) {
+    const out = new Uint8Array(expectedBytes);
+    let srcPos = 0;
+    let outPos = 0;
+    const srcLen = src.length;
+    while (outPos < expectedBytes && srcPos < srcLen) {
+      const b = src[srcPos++];
+      const n = b > 127 ? b - 256 : b;
+      if (n >= 0) {
+        // 0..127：原樣複製接下來的 n + 1 個位元組
+        const count = n + 1;
+        const copyLen = Math.min(count, srcLen - srcPos, expectedBytes - outPos);
+        for (let i = 0; i < copyLen; i++) {
+          out[outPos++] = src[srcPos++];
+        }
+      } else if (n !== -128) {
+        // -127..-1：重複下一個位元組 1 - n 次
+        if (srcPos >= srcLen) break;
+        const val = src[srcPos++];
+        const rep = Math.min(1 - n, expectedBytes - outPos);
+        for (let i = 0; i < rep; i++) {
+          out[outPos++] = val;
+        }
+      }
+      // n === -128 (0x80)：No-op，略過
+    }
+    if (outPos < expectedBytes) {
+      throw new Error("TIFF PackBits 壓縮資料區段不完整（檔案可能已截斷或損毀）");
+    }
+    return out;
+  }
+
+  /**
+   * TIFF 6.0 Section 13: LZW 解壓縮（Compression = 5）
+   * 嚴格遵循 MSB-first 位元流與 511 / 1023 / 2047 Early Change 切碼規則（對齊 ImageJ ImageReader.lzwUncompress）
+   */
+  function decompressLzw(src, expectedBytes) {
+    if (!src || !src.length) {
+      throw new Error("TIFF LZW 壓縮資料為空或已損毀");
+    }
+    // 偵測極罕見的舊版 LSB-first LZW（TIFF 5.0 遺留格式）
+    if (src.length >= 2 && src[0] === 0x00 && (src[1] & 0x01) === 0x01) {
+      throw new Error("不支援舊版 LSB-first LZW 壓縮 TIFF，請先轉存為標準 TIFF 6.0 或 PNG 後上傳。");
+    }
+
+    const CLEAR_CODE = 256;
+    const EOI_CODE = 257;
+    const prefix = new Int32Array(4096);
+    const suffix = new Uint8Array(4096);
+    const firstByte = new Uint8Array(4096);
+    const stack = new Uint8Array(4096);
+    for (let i = 0; i < 256; i++) {
+      prefix[i] = -1;
+      suffix[i] = i;
+      firstByte[i] = i;
+    }
+
+    const out = new Uint8Array(expectedBytes);
+    let outPos = 0;
+    let nextCode = 258;
+    let codeLen = 9;
+    let oldCode = -1;
+
+    let bytePos = 0;
+    let bitBuf = 0;
+    let bitsInBuf = 0;
+    const srcLen = src.length;
+
+    function readCode() {
+      while (bitsInBuf < codeLen) {
+        if (bytePos >= srcLen) return -1;
+        bitBuf = (bitBuf << 8) | src[bytePos++];
+        bitsInBuf += 8;
+      }
+      bitsInBuf -= codeLen;
+      const code = (bitBuf >>> bitsInBuf) & ((1 << codeLen) - 1);
+      bitBuf &= (1 << bitsInBuf) - 1;
+      return code;
+    }
+
+    while (outPos < expectedBytes) {
+      const code = readCode();
+      if (code === -1 || code === EOI_CODE) break;
+
+      if (code === CLEAR_CODE) {
+        nextCode = 258;
+        codeLen = 9;
+        oldCode = -1;
+        let first = readCode();
+        while (first === CLEAR_CODE) first = readCode();
+        if (first === -1 || first === EOI_CODE) break;
+        if (first >= 256) {
+          throw new Error("TIFF LZW 壓縮資料格式異常（ClearCode 後出現無效字元碼）");
+        }
+        out[outPos++] = first;
+        oldCode = first;
+        continue;
+      }
+
+      if (oldCode === -1) {
+        if (code >= 256) {
+          throw new Error("TIFF LZW 壓縮資料格式異常（起始碼超出位元組範圍）");
+        }
+        out[outPos++] = code;
+        oldCode = code;
+        continue;
+      }
+
+      let firstChar;
+      let sp = 0;
+      if (code < nextCode) {
+        firstChar = firstByte[code];
+        let cur = code;
+        while (cur >= 0) {
+          if (sp >= 4096) throw new Error("TIFF LZW 壓縮資料異常（字典鏈結過長或迴圈）");
+          stack[sp++] = suffix[cur];
+          cur = prefix[cur];
+        }
+      } else if (code === nextCode) {
+        firstChar = firstByte[oldCode];
+        stack[sp++] = firstChar;
+        let cur = oldCode;
+        while (cur >= 0) {
+          if (sp >= 4096) throw new Error("TIFF LZW 壓縮資料異常（字典鏈結過長或迴圈）");
+          stack[sp++] = suffix[cur];
+          cur = prefix[cur];
+        }
+      } else {
+        throw new Error(`TIFF LZW 壓縮資料損毀（無效編碼 ${code}，字典上限 ${nextCode}）`);
+      }
+
+      while (sp > 0 && outPos < expectedBytes) {
+        out[outPos++] = stack[--sp];
+      }
+
+      if (nextCode < 4096) {
+        prefix[nextCode] = oldCode;
+        suffix[nextCode] = firstChar;
+        firstByte[nextCode] = firstByte[oldCode];
+        nextCode++;
+        // TIFF 6.0 Section 13 Early Change 切碼規則（與 ImageJ ImageReader.java 一致）
+        if (nextCode === 511) codeLen = 10;
+        else if (nextCode === 1023) codeLen = 11;
+        else if (nextCode === 2047) codeLen = 12;
+      }
+      oldCode = code;
+    }
+
+    if (outPos < expectedBytes) {
+      throw new Error("TIFF LZW 壓縮資料區段不完整（檔案可能已截斷或損毀）");
+    }
+    return out;
+  }
+
+  /**
+   * TIFF Deflate / Adobe Deflate 解壓縮（Compression = 8 / 32946）
+   */
+  async function decompressTiffDeflate(src, expectedBytes) {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("目前瀏覽器不支援 Deflate 解壓縮，請將此 TIFF 轉存為 LZW / PackBits / 未壓縮 TIFF 或 PNG。");
+    }
+    const stream = new Blob([src]).stream().pipeThrough(new DecompressionStream("deflate"));
+    const buf = new Uint8Array(await new Response(stream).arrayBuffer());
+    if (buf.length < expectedBytes) {
+      throw new Error("TIFF Deflate 壓縮資料區段不完整（檔案可能已截斷或損毀）");
+    }
+    return buf.length === expectedBytes ? buf : buf.subarray(0, expectedBytes);
+  }
+
+  /**
+   * TIFF 6.0 Section 14: 水平差分預測還原（Predictor = 2，支援 8-bit 與 16-bit 灰階/多通道）
+   * 參照 TIFF 6.0 規範與 ImageJ ImageReader.java：16-bit 以樣本（16-bit 整數、依 TIFF 位元組序）為單位累加還原
+   */
+  function undoHorizontalDifferencing(buf, width, rows, samplesPerPixel, bps, littleEndian) {
+    if (bps === 8) {
+      const rowStride = width * samplesPerPixel;
+      for (let r = 0; r < rows; r++) {
+        const rowStart = r * rowStride;
+        for (let i = samplesPerPixel; i < rowStride; i++) {
+          const idx = rowStart + i;
+          buf[idx] = (buf[idx] + buf[idx - samplesPerPixel]) & 0xff;
+        }
+      }
+    } else if (bps === 16) {
+      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      const rowStride = width * samplesPerPixel * 2;
+      const pxStride = samplesPerPixel * 2;
+      for (let r = 0; r < rows; r++) {
+        const rowStart = r * rowStride;
+        for (let x = 1; x < width; x++) {
+          const off = rowStart + x * pxStride;
+          const prevOff = off - pxStride;
+          for (let ch = 0; ch < samplesPerPixel; ch++) {
+            const cOff = off + ch * 2;
+            const prev = dv.getUint16(prevOff + ch * 2, littleEndian);
+            const diff = dv.getUint16(cOff, littleEndian);
+            dv.setUint16(cOff, (prev + diff) & 0xffff, littleEndian);
+          }
+        }
+      }
+    }
+    return buf;
+  }
+
+  /**
+   * 8-bit / 16-bit 灰階或 RGB TIFF 解析器（支援未壓縮、PackBits、LZW、Deflate 與 Predictor=2 水平差分還原）
    * 若為 16-bit 灰階顯影儀原圖，額外保留 raw16 (Uint16Array) 供無損線性定量使用
    */
-  function decodeBasicTiffToDataUrl(arrayBuffer) {
+  async function decodeBasicTiffToDataUrl(arrayBuffer) {
     if (!arrayBuffer || arrayBuffer.byteLength < 8) {
       throw new Error("TIFF 檔案內容不完整");
     }
@@ -52,12 +260,14 @@
     let compression = 1;
     let photometric = 1;
     let stripOffsets = [];
+    let stripByteCounts = [];
     let tileOffsets = [];
     let rowsPerStrip = 0;
     let samplesPerPixel = 1;
     let sampleFormat = [1]; // 1 = unsigned integer, 2 = signed int, 3 = IEEE float
     let planar = 1;
     let orientation = 1;
+    let predictor = 1;
 
     function readValues(type, count, valOffset) {
       const typeSizes = { 1: 1, 3: 2, 4: 4 };
@@ -92,8 +302,10 @@
       else if (tag === 273) stripOffsets = readValues(type, count, valPos);
       else if (tag === 274) orientation = readValues(type, count, valPos)[0] || 1;
       else if (tag === 277) samplesPerPixel = readValues(type, count, valPos)[0];
-      else if (tag === 284) planar = readValues(type, count, valPos)[0];
       else if (tag === 278) rowsPerStrip = readValues(type, count, valPos)[0];
+      else if (tag === 279) stripByteCounts = readValues(type, count, valPos);
+      else if (tag === 284) planar = readValues(type, count, valPos)[0];
+      else if (tag === 317) predictor = readValues(type, count, valPos)[0] || 1;
       else if (tag === 324) tileOffsets = readValues(type, count, valPos);
       else if (tag === 339) sampleFormat = readValues(type, count, valPos);
     }
@@ -102,11 +314,17 @@
     const nextIfdOffset = nextIfdPos + 4 <= view.byteLength ? view.getUint32(nextIfdPos, littleEndian) : 0;
     const isMultiPage = nextIfdOffset !== 0;
 
-    if (compression !== 1) {
-      throw new Error("此 TIFF 使用壓縮編碼，請先另存為 PNG / JPG 或未壓縮 TIFF 後上傳。");
+    const supportedCompressions = [1, 5, 8, 32773, 32946];
+    if (!supportedCompressions.includes(compression)) {
+      throw new Error(
+        `不支援此 TIFF 壓縮編碼（Compression=${compression}）；目前支援未壓縮、LZW、PackBits 與 Deflate，請先轉存為支援格式或 PNG 後上傳。`
+      );
+    }
+    if (predictor !== 1 && predictor !== 2) {
+      throw new Error(`不支援此 TIFF 預測器（Predictor=${predictor}）；目前僅支援無預測（1）與水平差分（2）。`);
     }
     if (tileOffsets.length && !stripOffsets.length) {
-      throw new Error("不支援分塊儲存（Tiled）TIFF，請先轉存為標準條帶式未壓縮 TIFF 或 PNG。");
+      throw new Error("不支援分塊儲存（Tiled）TIFF，請先轉存為標準條帶式 TIFF 或 PNG。");
     }
     if (!width || !height || !stripOffsets.length) {
       throw new Error("TIFF 影像資訊不完整");
@@ -127,8 +345,8 @@
     if (fmt !== 1) {
       throw new Error(`不支援此 TIFF 像素資料格式（SampleFormat=${fmt}，例如浮點或有號整數）；請先轉存為 8-bit 或 16-bit 無號整數 TIFF / PNG。`);
     }
-    if (bps !== 8 && bps !== 16) {
-      throw new Error(`不支援 ${bps}-bit TIFF 格式；內建解碼器僅支援未壓縮 8-bit 或 16-bit 整數 TIFF，請先轉存後再上傳。`);
+    if ((bps !== 8 && bps !== 16) || bitsPerSample.some((b) => b !== bps)) {
+      throw new Error(`不支援 ${bitsPerSample.join("/")}-bit TIFF 格式；內建解碼器僅支援 8-bit 或 16-bit 均一位元深度整數 TIFF，請先轉存後再上傳。`);
     }
     // 支援 16-bit 灰階、16-bit 灰階+Alpha 與 16-bit RGB 皆保留未拉伸、未反轉之原始 16-bit 陣列
     const hasRaw16 = bps === 16;
@@ -143,30 +361,70 @@
     const dst = imgData.data;
 
     const bytesPerPixel = samplesPerPixel * (bps === 16 ? 2 : 1);
+    const rawFileBytes = new Uint8Array(arrayBuffer);
     let maxVal = bps === 16 ? 0 : 255;
     let coveredRows = 0;
+    const decodedStrips = [];
+
     for (let s = 0; s < stripOffsets.length; s++) {
       const startRow = s * rowsPerStrip;
       if (startRow >= height) break;
       const rows = Math.min(rowsPerStrip, height - startRow);
       coveredRows = Math.max(coveredRows, startRow + rows);
       const needBytes = rows * width * bytesPerPixel;
-      if (stripOffsets[s] + needBytes > view.byteLength) {
-        throw new Error("TIFF 像素資料區段不完整（檔案可能已截斷或損毀）");
+      const stripOff = stripOffsets[s];
+      if (stripOff >= view.byteLength) {
+        throw new Error("TIFF 像素條帶位移超出檔案長度（檔案可能已截斷或損毀）");
       }
+
+      let stripBytes;
+      if (compression === 1) {
+        if (stripOff + needBytes > view.byteLength) {
+          throw new Error("TIFF 像素資料區段不完整（檔案可能已截斷或損毀）");
+        }
+        // 若需套用水平差分預測，先複製避免修改原 ArrayBuffer
+        stripBytes =
+          predictor === 2
+            ? rawFileBytes.slice(stripOff, stripOff + needBytes)
+            : rawFileBytes.subarray(stripOff, stripOff + needBytes);
+      } else {
+        const nextOff = s + 1 < stripOffsets.length && stripOffsets[s + 1] > stripOff ? stripOffsets[s + 1] : view.byteLength;
+        const compLen =
+          s < stripByteCounts.length && stripByteCounts[s] > 0
+            ? stripByteCounts[s]
+            : Math.max(0, nextOff - stripOff);
+        if (stripOff + compLen > view.byteLength) {
+          throw new Error("TIFF 壓縮像素資料區段不完整（檔案可能已截斷或損毀）");
+        }
+        const compSlice = rawFileBytes.subarray(stripOff, stripOff + compLen);
+        if (compression === 32773) {
+          stripBytes = decompressPackBits(compSlice, needBytes);
+        } else if (compression === 5) {
+          stripBytes = decompressLzw(compSlice, needBytes);
+        } else {
+          stripBytes = await decompressTiffDeflate(compSlice, needBytes);
+        }
+      }
+
+      if (predictor === 2) {
+        undoHorizontalDifferencing(stripBytes, width, rows, samplesPerPixel, bps, littleEndian);
+      }
+
       if (bps === 16) {
-        let ptr = stripOffsets[s];
+        const stripView = new DataView(stripBytes.buffer, stripBytes.byteOffset, stripBytes.byteLength);
+        let ptr = 0;
         const colorChannels = samplesPerPixel >= 3 ? 3 : 1;
         for (let r = 0; r < rows; r++) {
           for (let x = 0; x < width; x++) {
             for (let ch = 0; ch < colorChannels; ch++) {
-              const v = view.getUint16(ptr + ch * 2, littleEndian);
+              const v = stripView.getUint16(ptr + ch * 2, littleEndian);
               if (v > maxVal) maxVal = v;
             }
             ptr += samplesPerPixel * 2;
           }
         }
       }
+      decodedStrips.push({ startRow, rows, bytes: stripBytes });
     }
     if (coveredRows < height) {
       throw new Error("TIFF 像素條帶（Strip）數量不足，檔案可能已截斷或損毀");
@@ -177,11 +435,10 @@
     const previewCeiling =
       bps === 16 ? (maxVal <= 4095 ? 4095 : maxVal <= 16383 ? 16383 : 65535) : 255;
 
-    for (let s = 0; s < stripOffsets.length; s++) {
-      const startRow = s * rowsPerStrip;
-      if (startRow >= height) break;
-      const rows = Math.min(rowsPerStrip, height - startRow);
-      let ptr = stripOffsets[s];
+    for (let s = 0; s < decodedStrips.length; s++) {
+      const { startRow, rows, bytes: stripBytes } = decodedStrips[s];
+      const stripView = new DataView(stripBytes.buffer, stripBytes.byteOffset, stripBytes.byteLength);
+      let ptr = 0;
       for (let r = 0; r < rows; r++) {
         const y = startRow + r;
         for (let x = 0; x < width; x++) {
@@ -189,24 +446,24 @@
           let rVal, gVal, bVal;
           if (samplesPerPixel >= 3) {
             if (bps === 16) {
-              const r16 = view.getUint16(ptr, littleEndian);
-              const g16 = view.getUint16(ptr + 2, littleEndian);
-              const b16 = view.getUint16(ptr + 4, littleEndian);
+              const r16 = stripView.getUint16(ptr, littleEndian);
+              const g16 = stripView.getUint16(ptr + 2, littleEndian);
+              const b16 = stripView.getUint16(ptr + 4, littleEndian);
               if (raw16) raw16[y * width + x] = clamp(Math.round(0.299 * r16 + 0.587 * g16 + 0.114 * b16), 0, 65535);
               rVal = clamp(Math.round((r16 / previewCeiling) * 255), 0, 255);
               gVal = clamp(Math.round((g16 / previewCeiling) * 255), 0, 255);
               bVal = clamp(Math.round((b16 / previewCeiling) * 255), 0, 255);
               ptr += samplesPerPixel * 2;
             } else {
-              rVal = view.getUint8(ptr);
-              gVal = view.getUint8(ptr + 1);
-              bVal = view.getUint8(ptr + 2);
+              rVal = stripBytes[ptr];
+              gVal = stripBytes[ptr + 1];
+              bVal = stripBytes[ptr + 2];
               ptr += samplesPerPixel;
             }
           } else {
             let gray8;
             if (bps === 16) {
-              const v16 = view.getUint16(ptr, littleEndian);
+              const v16 = stripView.getUint16(ptr, littleEndian);
               ptr += samplesPerPixel * 2;
               if (raw16) raw16[y * width + x] = v16;
               // WhiteIsZero (photometric=0) 時 0 為白、previewCeiling 為黑，保留原始 raw16 以便 12/14/16-bit 皆正確定量與預覽
@@ -214,7 +471,7 @@
                 ? clamp(Math.round(((previewCeiling - Math.min(v16, previewCeiling)) / previewCeiling) * 255), 0, 255)
                 : clamp(Math.round((Math.min(v16, previewCeiling) / previewCeiling) * 255), 0, 255);
             } else {
-              gray8 = view.getUint8(ptr);
+              gray8 = stripBytes[ptr];
               ptr += samplesPerPixel;
               if (photometric === 0) gray8 = 255 - gray8;
             }
@@ -427,13 +684,13 @@
   }
 
   /**
-   * 讀取使用者上傳的圖片檔案（支援標準圖片、無損 16-bit PNG 與未壓縮 8/16-bit TIFF）
+   * 讀取使用者上傳的圖片檔案（支援標準圖片、無損 16-bit PNG 與 8/16-bit 未壓縮／PackBits／LZW／Deflate TIFF）
    */
   async function readImageFile(file) {
     const ext = (file.name.split(".").pop() || "").toLowerCase();
     if (ext === "tif" || ext === "tiff" || file.type === "image/tiff") {
       const buf = await file.arrayBuffer();
-      return decodeBasicTiffToDataUrl(buf);
+      return await decodeBasicTiffToDataUrl(buf);
     }
 
     let downgraded16BitPng = false;
@@ -753,6 +1010,24 @@
       return polarity === "light" ? g : maxLevel - g;
     }
 
+    function sampleSignalBilinear(sx, sy) {
+      if (sx < -1e-6 || sx > w - 1 + 1e-6 || sy < -1e-6 || sy > h - 1 + 1e-6) return null;
+      const csx = clamp(sx, 0, w - 1);
+      const csy = clamp(sy, 0, h - 1);
+      const x0 = Math.floor(csx);
+      const y0 = Math.floor(csy);
+      const x1 = Math.min(w - 1, x0 + 1);
+      const y1 = Math.min(h - 1, y0 + 1);
+      const fx = csx - x0;
+      const fy = csy - y0;
+      const g00 = pixelGray(x0, y0);
+      const g10 = pixelGray(x1, y0);
+      const g01 = pixelGray(x0, y1);
+      const g11 = pixelGray(x1, y1);
+      const g = (g00 * (1 - fx) + g10 * fx) * (1 - fy) + (g01 * (1 - fx) + g11 * fx) * fy;
+      return polarity === "light" ? g : maxLevel - g;
+    }
+
     const satThreshold = useNative16 ? ceiling16.satThreshold : 254; // 接近有效滿量程視為飽和過曝
 
     // 先收集各有效泳道的原始積分與剖面；滾球模式以「ROI 內條帶最高訊號」與「延伸剖面第 5 百分位背景底值」
@@ -769,6 +1044,163 @@
       ) {
         return null;
       }
+
+      const angle = Number.isFinite(roi.angle) ? roi.angle : 0;
+      const isRotated = Math.abs(angle) > 1e-4;
+
+      if (isRotated) {
+        const hasBoxMeta =
+          Number.isFinite(roi.boxCx) &&
+          Number.isFinite(roi.boxCy) &&
+          Number.isFinite(roi.boxW) &&
+          roi.boxW > 0 &&
+          Number.isFinite(roi.boxH) &&
+          roi.boxH > 0;
+        const bxC = (hasBoxMeta ? roi.boxCx : roi.x + roi.w / 2) * w;
+        const byC = (hasBoxMeta ? roi.boxCy : roi.y + roi.h / 2) * h;
+        const bwPx = (hasBoxMeta ? roi.boxW : roi.w) * w;
+        const bhPx = (hasBoxMeta ? roi.boxH : roi.h) * h;
+        const f0 = hasBoxMeta && Number.isFinite(roi.laneF0) ? roi.laneF0 : 0;
+        const f1 = hasBoxMeta && Number.isFinite(roi.laneF1) ? roi.laneF1 : 1;
+        const roiW = Math.max(1, Math.round((f1 - f0) * bwPx));
+        const roiH = Math.max(1, Math.round(bhPx));
+        const uStart = ((f0 + f1) / 2 - 0.5) * bwPx - roiW / 2;
+        const vStart = -roiH / 2;
+        const totalGridPixels = roiW * roiH;
+        const rad = (angle * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+
+        // 嚴格僅採樣落在影像範圍 [0, w-1] × [0, h-1] 內的像素，越界回傳 null，絕不複製邊緣像素進入積分
+        const sampleAt = (uIdx, vIdx) => {
+          const lx = uStart + uIdx + 0.5;
+          const ly = vStart + vIdx + 0.5;
+          const sx = bxC + lx * cos - ly * sin - 0.5;
+          const sy = byC + lx * sin + ly * cos - 0.5;
+          return sampleSignalBilinear(sx, sy);
+        };
+
+        const rowMeanAt = (vIdx) => {
+          let sum = 0;
+          let cnt = 0;
+          for (let u = 0; u < roiW; u++) {
+            const v = sampleAt(u, vIdx);
+            if (v !== null) {
+              sum += v;
+              cnt++;
+            }
+          }
+          return cnt > 0 ? sum / cnt : null;
+        };
+
+        let rawSum = 0;
+        let saturatedPixels = 0;
+        let area = 0;
+        const rowValidCounts = new Int32Array(roiH);
+        const roiRowMeans = new Float64Array(roiH);
+        for (let v = 0; v < roiH; v++) {
+          let rowSum = 0;
+          let validCnt = 0;
+          for (let u = 0; u < roiW; u++) {
+            const sig = sampleAt(u, v);
+            if (sig !== null) {
+              rawSum += sig;
+              rowSum += sig;
+              validCnt += 1;
+              if (sig >= satThreshold) saturatedPixels += 1;
+            }
+          }
+          rowValidCounts[v] = validCnt;
+          area += validCnt;
+          if (validCnt > 0) {
+            const rowMean = rowSum / validCnt;
+            roiRowMeans[v] = rowMean;
+            if (rowMean > globalRoiMax) globalRoiMax = rowMean;
+          }
+        }
+
+        // 若旋轉框端點有整列完全越界，以鄰近有效列填補 1D 剖面曲線避免 0 值懸崖拉偏滾球，
+        // 實際積分與面積仍嚴格以 rowValidCounts[v] 加權（越界列權重為 0）
+        if (area > 0 && area < totalGridPixels) {
+          let firstValid = -1;
+          for (let v = 0; v < roiH; v++) {
+            if (rowValidCounts[v] > 0) {
+              firstValid = v;
+              break;
+            }
+          }
+          if (firstValid > 0) {
+            for (let v = 0; v < firstValid; v++) roiRowMeans[v] = roiRowMeans[firstValid];
+          }
+          for (let v = Math.max(1, firstValid + 1); v < roiH; v++) {
+            if (rowValidCounts[v] === 0) roiRowMeans[v] = roiRowMeans[v - 1];
+          }
+        }
+
+        const clippedPixels = Math.max(0, totalGridPixels - area);
+        const clippedPct = totalGridPixels > 0 ? (clippedPixels / totalGridPixels) * 100 : 0;
+
+        let extMinRel = 0;
+        let extMaxRel = roiH;
+        let extProfile = null;
+        if (bgMode === "rolling_ball") {
+          const topRows = [];
+          for (let dy = 1; dy <= rollingRadius; dy++) {
+            const m = rowMeanAt(-dy);
+            if (m === null) break;
+            topRows.push(m);
+          }
+          topRows.reverse();
+          const botRows = [];
+          for (let dy = 0; dy < rollingRadius; dy++) {
+            const m = rowMeanAt(roiH + dy);
+            if (m === null) break;
+            botRows.push(m);
+          }
+          extMinRel = -topRows.length;
+          extMaxRel = roiH + botRows.length;
+          const extLen = extMaxRel - extMinRel;
+          extProfile = new Float64Array(extLen);
+          for (let i = 0; i < topRows.length; i++) {
+            extProfile[i] = topRows[i];
+            extBgSamples.push(topRows[i]);
+          }
+          for (let v = 0; v < roiH; v++) {
+            extProfile[topRows.length + v] = roiRowMeans[v];
+            if (rowValidCounts[v] > 0) extBgSamples.push(roiRowMeans[v]);
+          }
+          for (let i = 0; i < botRows.length; i++) {
+            extProfile[topRows.length + roiH + i] = botRows[i];
+            extBgSamples.push(botRows[i]);
+          }
+        }
+
+        const laneMidLx = ((f0 + f1) / 2 - 0.5) * bwPx;
+        const laneCy = byC + laneMidLx * sin;
+        const y0Approx = clamp(Math.round(laneCy - bhPx / 2), 0, Math.max(0, h - 1));
+        const y1Approx = clamp(y0Approx + roiH, y0Approx + 1, h);
+        return {
+          isRotated: true,
+          angle,
+          y0: y0Approx,
+          y1: y1Approx,
+          roiW,
+          roiH,
+          area,
+          clippedPixels,
+          clippedPct,
+          rowValidCounts,
+          rawSum,
+          saturatedPixels,
+          roiRowMeans,
+          extMinRel,
+          extMaxRel,
+          extProfile,
+          sampleAt,
+          rowMeanAt,
+        };
+      }
+
       const x0 = clamp(Math.round(roi.x * w), 0, w - 1);
       const y0 = clamp(Math.round(roi.y * h), 0, h - 1);
       const x1 = clamp(Math.round((roi.x + roi.w) * w), x0 + 1, w);
@@ -815,7 +1247,7 @@
         }
       }
 
-      return { x0, y0, x1, y1, roiW, roiH, area, rawSum, saturatedPixels, roiRowMeans, extTop, extBot, extProfile };
+      return { isRotated: false, x0, y0, x1, y1, roiW, roiH, area, rawSum, saturatedPixels, roiRowMeans, extTop, extBot, extProfile };
     });
 
     let rollingScale = maxLevel / 255;
@@ -827,6 +1259,211 @@
 
     return preparedLanes.map((lane) => {
       if (!lane) return null;
+
+      if (lane.isRotated) {
+        const {
+          y0,
+          y1,
+          roiW,
+          roiH,
+          area,
+          clippedPixels,
+          clippedPct,
+          rowValidCounts,
+          rawSum,
+          saturatedPixels,
+          roiRowMeans,
+          extMinRel,
+          extMaxRel,
+          extProfile,
+          sampleAt,
+          rowMeanAt,
+        } = lane;
+        const saturatedPct = area > 0 ? (saturatedPixels / area) * 100 : 0;
+        const outOfBoundsWarning = clippedPct >= 5;
+        const ctxPad =
+          bgMode === "rolling_ball"
+            ? Math.min(rollingRadius, Math.max(12, Math.round(roiH * 0.55)))
+            : Math.max(8, Math.round(roiH * 0.35));
+
+        let viewMinRel = 0;
+        let viewMaxRel = roiH;
+        let viewSignal;
+        const roiBaseline = new Array(roiH);
+        let viewBaseline = null;
+        let netSum = rawSum;
+        let bgMean = 0;
+
+        if (bgMode === "rolling_ball") {
+          const bgCurve = rollingBall1D(extProfile, rollingRadius, rollingScale);
+          let bgAcc = 0;
+          let netAcc = 0;
+          for (let v = 0; v < roiH; v++) {
+            const idx = v - extMinRel;
+            const cnt = rowValidCounts[v];
+            roiBaseline[v] = bgCurve[idx];
+            if (cnt > 0) {
+              bgAcc += bgCurve[idx] * cnt;
+              netAcc += Math.max(0, extProfile[idx] - bgCurve[idx]) * cnt;
+            }
+          }
+          viewMinRel = Math.max(extMinRel, -ctxPad);
+          viewMaxRel = Math.min(extMaxRel, roiH + ctxPad);
+          const viewLen = viewMaxRel - viewMinRel;
+          viewSignal = new Array(viewLen);
+          viewBaseline = new Array(viewLen);
+          for (let v = viewMinRel; v < viewMaxRel; v++) {
+            const idx = v - extMinRel;
+            viewSignal[v - viewMinRel] = extProfile[idx];
+            viewBaseline[v - viewMinRel] = bgCurve[idx];
+          }
+          bgMean = area > 0 ? bgAcc / area : 0;
+          netSum = netAcc;
+        } else {
+          const topCtx = [];
+          for (let dy = 1; dy <= ctxPad; dy++) {
+            const m = rowMeanAt(-dy);
+            if (m === null) break;
+            topCtx.push(m);
+          }
+          topCtx.reverse();
+          const botCtx = [];
+          for (let dy = 0; dy < ctxPad; dy++) {
+            const m = rowMeanAt(roiH + dy);
+            if (m === null) break;
+            botCtx.push(m);
+          }
+          viewMinRel = -topCtx.length;
+          viewMaxRel = roiH + botCtx.length;
+          viewSignal = [...topCtx, ...Array.from(roiRowMeans), ...botCtx];
+
+          if (bgMode === "profile_baseline") {
+            const topEdge = [];
+            const botEdge = [];
+            const edgeBand = 2;
+            for (let u = 0; u < roiW; u++) {
+              for (let dy = 1; dy <= edgeBand; dy++) {
+                const tv = sampleAt(u, -dy);
+                if (tv !== null) topEdge.push(tv);
+                const bv = sampleAt(u, roiH - 1 + dy);
+                if (bv !== null) botEdge.push(bv);
+              }
+            }
+            let topBg;
+            let botBg;
+            if (topEdge.length && botEdge.length) {
+              topBg = median(topEdge);
+              botBg = median(botEdge);
+            } else if (topEdge.length) {
+              topBg = botBg = median(topEdge);
+            } else if (botEdge.length) {
+              topBg = botBg = median(botEdge);
+            } else {
+              const inner = [];
+              for (let v = 0; v < roiH; v++) {
+                for (let u = 0; u < roiW; u++) {
+                  const sv = sampleAt(u, v);
+                  if (sv !== null) inner.push(sv);
+                }
+              }
+              if (inner.length) {
+                inner.sort((a, b) => a - b);
+                topBg = botBg = median(inner.slice(0, Math.max(1, Math.floor(inner.length * 0.1))));
+              } else {
+                topBg = botBg = 0;
+              }
+            }
+            let bgAcc = 0;
+            let netAcc = 0;
+            for (let v = 0; v < roiH; v++) {
+              const frac = roiH > 1 ? v / (roiH - 1) : 0.5;
+              const base = topBg + (botBg - topBg) * frac;
+              roiBaseline[v] = base;
+              const cnt = rowValidCounts[v];
+              if (cnt > 0) {
+                bgAcc += base * cnt;
+                netAcc += (roiRowMeans[v] - base) * cnt;
+              }
+            }
+            bgMean = area > 0 ? bgAcc / area : 0;
+            netSum = Math.max(0, netAcc);
+          } else if (bgMode === "local_border" || bgMode === "border") {
+            const bgSamples = [];
+            const pad = 3;
+            for (let u = 0; u < roiW; u++) {
+              for (let dy = 1; dy <= pad; dy++) {
+                const tv = sampleAt(u, -dy);
+                if (tv !== null) bgSamples.push(tv);
+                const bv = sampleAt(u, roiH - 1 + dy);
+                if (bv !== null) bgSamples.push(bv);
+              }
+            }
+            if (!bgSamples.length) {
+              const inner = [];
+              for (let v = 0; v < roiH; v++) {
+                for (let u = 0; u < roiW; u++) {
+                  const sv = sampleAt(u, v);
+                  if (sv !== null) inner.push(sv);
+                }
+              }
+              if (inner.length) {
+                inner.sort((a, b) => a - b);
+                bgMean = median(inner.slice(0, Math.max(1, Math.floor(inner.length * 0.1))));
+              } else {
+                bgMean = 0;
+              }
+            } else {
+              bgMean = median(bgSamples);
+            }
+            for (let i = 0; i < roiH; i++) roiBaseline[i] = bgMean;
+            netSum = Math.max(0, rawSum - bgMean * area);
+          } else {
+            for (let i = 0; i < roiH; i++) roiBaseline[i] = 0;
+          }
+        }
+
+        let peakSignal = 0;
+        for (let i = 0; i < roiH; i++) {
+          if (rowValidCounts[i] > 0 && roiRowMeans[i] > peakSignal) peakSignal = roiRowMeans[i];
+        }
+
+        const roundedRaw = Math.round(rawSum);
+        const roundedNet = Math.round(netSum);
+        const zeroNetWarning = Boolean(bgMode !== "none" && roundedNet === 0 && roundedRaw > 0);
+        const roiOffset = -viewMinRel;
+        const viewTop = Math.max(0, y0 + viewMinRel);
+
+        return {
+          area,
+          clippedPixels,
+          clippedPct,
+          outOfBoundsWarning,
+          bitDepth: useNative16 ? ceiling16.effectiveBits : 8,
+          native16Bit: useNative16,
+          bgMean,
+          rawIntDen: roundedRaw,
+          netIntDen: roundedNet,
+          meanSignal: area ? netSum / area : 0,
+          saturatedPixels,
+          saturatedPct,
+          zeroNetWarning,
+          profile: {
+            signal: viewSignal,
+            baseline: roiBaseline,
+            extBaseline: viewBaseline,
+            roiOffset,
+            roiLen: roiH,
+            viewTop,
+            y0,
+            y1,
+            peakSignal,
+            maxLevel,
+            satThreshold,
+            bgMode,
+          },
+        };
+      }
+
       const { x0, y0, x1, y1, roiW, roiH, area, rawSum, saturatedPixels, roiRowMeans, extTop, extProfile } = lane;
       const saturatedPct = area > 0 ? (saturatedPixels / area) * 100 : 0;
 
@@ -953,6 +1590,9 @@
 
       return {
         area,
+        clippedPixels: 0,
+        clippedPct: 0,
+        outOfBoundsWarning: false,
         bitDepth: useNative16 ? ceiling16.effectiveBits : 8,
         native16Bit: useNative16,
         bgMean,
@@ -1244,6 +1884,10 @@
 
   global.BlotQuant = {
     readImageFile,
+    decodeBasicTiffToDataUrl,
+    decompressPackBits,
+    decompressLzw,
+    undoHorizontalDifferencing,
     loadImageElement,
     renderRawGeometryCanvas,
     renderAdjustedCanvas,

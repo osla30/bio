@@ -955,6 +955,38 @@ button {
   box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.14);
 }
 
+.box-angle-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: 6px;
+  margin-left: 2px;
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.box-angle-wrap.is-tilted {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.box-angle-icon {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.box-lane-pill input.box-angle-input {
+  width: 54px;
+  padding: 2px 4px;
+}
+
+.box-angle-wrap.is-tilted input.box-angle-input {
+  border-color: #14b8a6;
+  background: #f0fdfa;
+  color: #0f766e;
+}
+
 .box-lane-clear-btn {
   border: 0;
   background: transparent;
