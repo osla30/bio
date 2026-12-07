@@ -113,6 +113,10 @@
   let thumbBackfillToken = 0;
   let statsGroupsInitialized = false;
   const knownStatsGroupIds = new Set();
+  let statsProteinsInitialized = false;
+  let statsProteinExplicitEmpty = false;
+  const selectedStatsProteins = new Set();
+  let statsProteinOrder = [];
   const verifiedDataUrls = new Set();
   const roiUndoStack = [];
   const MAX_ROI_UNDO = 30;
@@ -310,14 +314,43 @@
     return Boolean(blot && (blot._imgBlob instanceof Blob || blot.dataUrl || blot.imgAssetKey));
   }
 
+  function isBlotImageMissing(blot) {
+    if (!blot) return false;
+    if (blot._imgBlob instanceof Blob || blot.dataUrl) return false;
+    if (blot.assetMissing) return true;
+    if (blot.imgAssetKey && window.BlotDB?.hasPersistedAsset) {
+      return !window.BlotDB.hasPersistedAsset(blot.imgAssetKey);
+    }
+    return false;
+  }
+
+  function isBlotRaw16Missing(blot) {
+    if (!blot || hasInlineRaw16(blot)) return false;
+    if (blot.raw16Missing) return true;
+    if (blot.raw16AssetKey && window.BlotDB?.hasPersistedAsset) {
+      return !window.BlotDB.hasPersistedAsset(blot.raw16AssetKey);
+    }
+    return false;
+  }
+
+  function getBlotRaw16Channels(blot) {
+    if (!blot) return 1;
+    if (blot.raw16Channels === 3) return 3;
+    if (blot.raw16 && blot.width > 0 && blot.height > 0 && blot.raw16.length === blot.width * blot.height * 3) {
+      return 3;
+    }
+    return 1;
+  }
+
   function hasInlineRaw16(blot) {
+    const ch = getBlotRaw16Channels(blot);
     return Boolean(
       blot &&
         blot.raw16 &&
         blot.raw16.length &&
         blot.width > 0 &&
         blot.height > 0 &&
-        blot.raw16.length === blot.width * blot.height
+        blot.raw16.length === blot.width * blot.height * ch
     );
   }
 
@@ -373,6 +406,13 @@
   function hideTaskProgress() {
     const host = document.getElementById("taskProgressHost");
     if (host) host.hidden = true;
+  }
+
+  function syncBusyLockUi() {
+    const busy = Boolean(isBusyBackup || isUploadingFiles);
+    const backdrop = document.getElementById("busyLockBackdrop");
+    if (backdrop) backdrop.hidden = !busy;
+    document.body.classList.toggle("is-busy-locked", busy);
   }
 
   function clearBlotCaches(blotId, raw16AssetKey = "") {
@@ -488,6 +528,7 @@
         showGroupLabels: true,
         groupBrackets: true,
         showSpliceLine: false,
+        spliceLineStyle: "white",
       },
     };
   }
@@ -753,11 +794,20 @@
     if (!blot) return null;
     if (hasInlineRaw16(blot)) return blot.raw16;
     if (!blot.raw16AssetKey || !blot.width || !blot.height) return null;
+    const expectedCh = getBlotRaw16Channels(blot);
+    const pxCount = blot.width * blot.height;
+    const validLen = (arr) =>
+      arr && (arr.length === pxCount * expectedCh || arr.length === pxCount || arr.length === pxCount * 3);
     const cached = raw16Cache.get(blot.raw16AssetKey);
-    if (cached && cached.length === blot.width * blot.height) return cached;
+    if (validLen(cached)) {
+      if (cached.length === pxCount * 3) blot.raw16Channels = 3;
+      return cached;
+    }
     if (!window.BlotDB.getAsset) return null;
     const loaded = await window.BlotDB.getAsset(blot.raw16AssetKey, "raw16");
-    if (loaded instanceof Uint16Array && loaded.length === blot.width * blot.height) {
+    if (loaded instanceof Uint16Array && validLen(loaded)) {
+      if (loaded.length === pxCount * 3) blot.raw16Channels = 3;
+      else if (loaded.length === pxCount) blot.raw16Channels = 1;
       if (cacheInLru) raw16Cache.set(blot.raw16AssetKey, loaded);
       return loaded;
     }
@@ -781,13 +831,69 @@
     throw new Error("找不到圖片資產（可能尚未載入或本機快取遺失）");
   }
 
+  function getBlotEffectiveBitDepth(blot) {
+    if (!blot) return 8;
+    const has16 = Boolean(blot.bitDepth === 16 && hasValidRaw16(blot));
+    if (!has16 || blot.bitDepthMode === "8bit") return 8;
+    if (blot.bitDepthMode === "12bit") return 12;
+    if (blot.bitDepthMode === "14bit") return 14;
+    return 16;
+  }
+
+  function canUseRaw16Preview(blot) {
+    if (!blot || blot.bitDepth !== 16 || !hasValidRaw16(blot)) return false;
+    return !blot.isColor16 || getBlotRaw16Channels(blot) === 3;
+  }
+
+  function formatQuantChannelLabel(channel, isColor = false) {
+    if (channel === "r") return "R 通道";
+    if (channel === "g") return "G 通道";
+    if (channel === "b") return "B 通道";
+    return isColor ? "綜合灰階 (Rec.601)" : "單通道灰階";
+  }
+
   async function getAdjustedCanvas(blot) {
     const polarity = blot.polarity || "dark";
-    const adjKey = JSON.stringify({ adj: blot.adj || {}, polarity });
+    const useRaw16Preview = Boolean(
+      canUseRaw16Preview(blot) &&
+        blot.bitDepthMode !== "8bit" &&
+        typeof window.BlotQuant.renderRaw16PreviewCanvas === "function"
+    );
+    const effectiveBitMode = useRaw16Preview ? blot.bitDepthMode || "16bit" : "8bit";
+    const adjKey = JSON.stringify({
+      adj: blot.adj || {},
+      polarity,
+      bitDepthMode: effectiveBitMode,
+      whiteIsZero: Boolean(blot.whiteIsZero),
+      raw16Ch: useRaw16Preview ? getBlotRaw16Channels(blot) : 0,
+    });
     const cached = adjustedCache.get(blot.id);
     if (cached && cached.key === adjKey) return cached.canvas;
-    const img = await ensureImageLoaded(blot);
-    const canvas = window.BlotQuant.renderAdjustedCanvas(img, blot.adj || {}, polarity);
+    let canvas;
+    if (useRaw16Preview) {
+      const raw16 = await ensureRaw16Loaded(blot);
+      const rawCh = getBlotRaw16Channels(blot);
+      if (raw16 && blot.width > 0 && blot.height > 0 && (!blot.isColor16 || rawCh === 3)) {
+        const rawPreviewCanvas = window.BlotQuant.renderRaw16PreviewCanvas(
+          raw16,
+          blot.width,
+          blot.height,
+          effectiveBitMode,
+          Boolean(blot.whiteIsZero),
+          rawCh
+        );
+        try {
+          canvas = window.BlotQuant.renderAdjustedCanvas(rawPreviewCanvas, blot.adj || {}, polarity);
+        } finally {
+          rawPreviewCanvas.width = 0;
+          rawPreviewCanvas.height = 0;
+        }
+      }
+    }
+    if (!canvas) {
+      const img = await ensureImageLoaded(blot);
+      canvas = window.BlotQuant.renderAdjustedCanvas(img, blot.adj || {}, polarity);
+    }
     adjustedCache.set(blot.id, { key: adjKey, canvas });
     return canvas;
   }
@@ -798,6 +904,10 @@
    */
   async function getRawGeoForQuant(blot) {
     const polarity = blot.polarity || "dark";
+    const quantChannel =
+      blot.quantChannel === "r" || blot.quantChannel === "g" || blot.quantChannel === "b"
+        ? blot.quantChannel
+        : "luma";
     const wants16Bit = Boolean(blot.bitDepth === 16 && hasValidRaw16(blot));
     const allowedModes = ["16bit", "14bit", "12bit", "8bit"];
     const bitDepthMode = wants16Bit
@@ -813,6 +923,7 @@
       polarity,
       bitDepthMode,
       whiteIsZero,
+      quantChannel,
     });
     const cached = rawGeoCache.get(blot.id);
     if (cached && cached.key === geoKey) return cached;
@@ -821,16 +932,37 @@
     let unrotatedRaw16Info = null;
     if (wants16Bit) {
       const raw16Arr = await ensureRaw16Loaded(blot);
-      if (raw16Arr && raw16Arr.length === blot.width * blot.height) {
+      const pxCount = blot.width * blot.height;
+      const isRgb3 = Boolean(raw16Arr && raw16Arr.length === pxCount * 3);
+      if (raw16Arr && (raw16Arr.length === pxCount || isRgb3)) {
+        const extracted = window.BlotQuant.extractRaw16Channel
+          ? window.BlotQuant.extractRaw16Channel(raw16Arr, blot.width, blot.height, quantChannel, isRgb3 ? 3 : 1, polarity)
+          : { data: raw16Arr, satData: null };
+        let satMaxData = null;
+        if (isRgb3 && quantChannel === "luma") {
+          satMaxData =
+            polarity === "light"
+              ? extracted.satData
+              : (() => {
+                  const mx = new Uint16Array(pxCount);
+                  for (let i = 0; i < pxCount; i++) {
+                    const o = i * 3;
+                    mx[i] = Math.max(raw16Arr[o], raw16Arr[o + 1], raw16Arr[o + 2]);
+                  }
+                  return mx;
+                })();
+        }
         unrotatedRaw16Info = {
-          data: raw16Arr,
+          data: extracted.data,
+          satData: extracted.satData,
+          satMaxData,
           width: blot.width,
           height: blot.height,
           whiteIsZero,
         };
         const ceiling = window.BlotQuant.getBitDepthCeiling(bitDepthMode);
         raw16Info = window.BlotQuant.transformRaw16(
-          raw16Arr,
+          extracted.data,
           blot.width,
           blot.height,
           blot.adj || {},
@@ -838,6 +970,18 @@
           ceiling.maxLevel,
           whiteIsZero
         );
+        if (extracted.satData) {
+          const satTransformed = window.BlotQuant.transformRaw16(
+            extracted.satData,
+            blot.width,
+            blot.height,
+            blot.adj || {},
+            polarity,
+            ceiling.maxLevel,
+            whiteIsZero
+          );
+          raw16Info.satData = satTransformed.data;
+        }
       }
     }
 
@@ -854,7 +998,8 @@
       ? window.BlotQuant.detectImagePolarityMeta(
           raw16Info ? null : unrotatedImg || canvas,
           unrotatedRaw16Info,
-          effectiveMode
+          effectiveMode,
+          quantChannel
         )
       : {
           bgBrightness: 0.5,
@@ -864,12 +1009,16 @@
           suspectedBitClipped: false,
           isDarkBackground: false,
           overflowBitMode: "",
+          isColor: false,
         };
+    if (!raw16Info && polarityMeta.isColor && !blot.isColor) {
+      blot.isColor = true;
+    }
     const rollingScale = window.BlotQuant.computeImageRollingScale
       ? window.BlotQuant.computeImageRollingScale(
           raw16Info ? null : unrotatedImg || canvas,
           unrotatedRaw16Info,
-          { polarity, bitDepthMode: effectiveMode }
+          { polarity, bitDepthMode: effectiveMode, channel: quantChannel }
         )
       : undefined;
     const entry = {
@@ -1036,6 +1185,18 @@
     if (!Number.isFinite(n)) return 0;
     const clamped = Math.max(-90, Math.min(90, Math.round(n * 10) / 10));
     return Object.is(clamped, -0) ? 0 : clamped;
+  }
+
+  function clampUnrotatedStripBox(box) {
+    if (!box || Math.abs(normalizeBoxAngle(box.angle)) > 1e-4) return;
+    const w = Math.max(0.004, Math.min(1, Number.isFinite(box.w) ? box.w : 0.8));
+    const h = Math.max(0.003, Math.min(1, Number.isFinite(box.h) ? box.h : 0.28));
+    const x = Math.max(0, Math.min(1 - w, Number.isFinite(box.x) ? box.x : 0));
+    const y = Math.max(0, Math.min(1 - h, Number.isFinite(box.y) ? box.y : 0));
+    box.w = w;
+    box.h = h;
+    box.x = x;
+    box.y = y;
   }
 
   function getBoxPixelGeom(box, layout) {
@@ -1272,6 +1433,7 @@
         rollingRadius: blot.rollingRadius || 100,
         rollingScale,
         bitDepthMode,
+        channel: blot.quantChannel || "luma",
         raw16Info: is16BitSource ? raw16Info : null,
       });
     } catch (err) {
@@ -1370,6 +1532,58 @@
   }
 
   // ── Analysis View ──
+  async function refreshBlotThumbnailForBitDepth(blot) {
+    if (!canUseRaw16Preview(blot)) return false;
+    if (
+      typeof window.BlotQuant.renderRaw16PreviewCanvas !== "function" ||
+      typeof window.BlotQuant.createThumbnailDataUrl !== "function"
+    ) {
+      return false;
+    }
+    try {
+      const raw16 = await ensureRaw16Loaded(blot);
+      const rawCh = getBlotRaw16Channels(blot);
+      if (!raw16 || !(blot.width > 0) || !(blot.height > 0) || (blot.isColor16 && rawCh !== 3)) return false;
+      const mode = blot.bitDepthMode && blot.bitDepthMode !== "8bit" ? blot.bitDepthMode : "16bit";
+      const previewCanvas = window.BlotQuant.renderRaw16PreviewCanvas(
+        raw16,
+        blot.width,
+        blot.height,
+        mode,
+        Boolean(blot.whiteIsZero),
+        rawCh
+      );
+      try {
+        const defOri = blot.defaultOrientationAdj;
+        const hasOri = Boolean(defOri && (Number(defOri.rotate90 || 0) % 360 !== 0 || defOri.flipH));
+        let thumbSource = previewCanvas;
+        let oriCanvas = null;
+        if (hasOri && typeof window.BlotQuant.renderRawGeometryCanvas === "function") {
+          oriCanvas = window.BlotQuant.renderRawGeometryCanvas(previewCanvas, defOri, blot.polarity || "dark");
+          thumbSource = oriCanvas;
+        }
+        try {
+          const thumb = window.BlotQuant.createThumbnailDataUrl(thumbSource, 160, 120);
+          if (thumb) {
+            blot.thumbDataUrl = thumb;
+            return true;
+          }
+        } finally {
+          if (oriCanvas) {
+            oriCanvas.width = 0;
+            oriCanvas.height = 0;
+          }
+        }
+      } finally {
+        previewCanvas.width = 0;
+        previewCanvas.height = 0;
+      }
+    } catch {
+      // 忽略單張縮圖重繪失敗
+    }
+    return false;
+  }
+
   function scheduleBackfillThumbnails(grp) {
     if (!grp || !grp.blots.length) return;
     const missing = grp.blots.filter((b) => !b.thumbDataUrl && hasBlotImageSource(b));
@@ -1382,32 +1596,47 @@
         if (token !== thumbBackfillToken || state?.activeGroupId !== grpId) return;
         if (b.thumbDataUrl) continue;
         try {
-          const blob = await getBlotImageBlob(b);
-          if (!blob) continue;
-          const loaded = await window.BlotQuant.loadImageFromBlob(blob);
-          try {
-            const thumb = window.BlotQuant.createThumbnailDataUrl(loaded.img, 160, 120);
-            if (thumb) {
-              b.thumbDataUrl = thumb;
-              generatedAny = true;
-              const safeThumb = sanitizeImageUrl(thumb);
-              if (safeThumb) {
-                const ph = document.querySelector(`[data-lazy-thumb="${CSS.escape(b.id)}"]`);
-                if (ph && ph.parentNode) {
-                  const imgEl = document.createElement("img");
-                  imgEl.className = "blot-thumb";
-                  imgEl.src = safeThumb;
-                  imgEl.alt = b.name || "";
-                  ph.replaceWith(imgEl);
+          let thumb = "";
+          if (canUseRaw16Preview(b) && b.bitDepthMode && b.bitDepthMode !== "8bit" && b.bitDepthMode !== "16bit") {
+            if (await refreshBlotThumbnailForBitDepth(b)) {
+              thumb = b.thumbDataUrl;
+            }
+          }
+          if (!thumb) {
+            const blob = await getBlotImageBlob(b);
+            if (!blob) continue;
+            const defOri = b.defaultOrientationAdj;
+            const hasOri = Boolean(defOri && (Number(defOri.rotate90 || 0) % 360 !== 0 || defOri.flipH));
+            if (hasOri) {
+              thumb = await createOrientedThumbFromBlob(blob, defOri, b.polarity || "dark");
+              if (thumb) b.thumbDataUrl = thumb;
+            } else {
+              const loaded = await window.BlotQuant.loadImageFromBlob(blob);
+              try {
+                thumb = window.BlotQuant.createThumbnailDataUrl(loaded.img, 160, 120);
+                if (thumb) b.thumbDataUrl = thumb;
+              } finally {
+                if (loaded.objectUrl) {
+                  try { URL.revokeObjectURL(loaded.objectUrl); } catch {}
+                }
+                if (loaded.img) {
+                  try { loaded.img.src = ""; } catch {}
                 }
               }
             }
-          } finally {
-            if (loaded.objectUrl) {
-              try { URL.revokeObjectURL(loaded.objectUrl); } catch {}
-            }
-            if (loaded.img) {
-              try { loaded.img.src = ""; } catch {}
+          }
+          if (thumb) {
+            generatedAny = true;
+            const safeThumb = sanitizeImageUrl(thumb);
+            if (safeThumb) {
+              const ph = document.querySelector(`[data-lazy-thumb="${CSS.escape(b.id)}"]`);
+              if (ph && ph.parentNode) {
+                const imgEl = document.createElement("img");
+                imgEl.className = "blot-thumb";
+                imgEl.src = safeThumb;
+                imgEl.alt = b.name || "";
+                ph.replaceWith(imgEl);
+              }
             }
           }
         } catch {
@@ -1454,8 +1683,14 @@
           roiTag = `<span class="tag-pill tag-sat" title="目前為預設測量框，請在畫布拖曳確認條帶位置">待確認 ROI</span>`;
         }
         const alert = getBlotAlertState(b);
+        const imgMissing = isBlotImageMissing(b);
+        const raw16Missing = !imgMissing && isBlotRaw16Missing(b);
         let warnTag = "";
-        if (alert.overflowBitMode) {
+        if (imgMissing) {
+          warnTag = `<span class="tag-pill tag-sat" title="本機圖片資產遺失，請重新上傳此條帶或匯入備份檔還原">⚠️ 圖片遺失</span>`;
+        } else if (raw16Missing) {
+          warnTag = `<span class="tag-pill tag-sat" title="本機 16-bit 原始像素資料遺失（目前僅剩 8-bit 預覽），建議匯入備份檔還原">⚠️ 16-bit 遺失</span>`;
+        } else if (alert.overflowBitMode) {
           warnTag = `<span class="tag-pill tag-sat" title="原圖像素已超過目前所選位元滿量程上限，將削頂截斷">⚠️ 位元截斷</span>`;
         } else if (alert.suspectedBitMode) {
           const clipHint = alert.suspectedBitClipped ? "（已觸頂過曝）" : "";
@@ -1610,6 +1845,20 @@
           : "16bit"
         : "8bit";
     }
+    const isColorSource = Boolean(
+      blot &&
+        (blot.isColor ||
+          (blot.isColor16 && getBlotRaw16Channels(blot) === 3) ||
+          (blot.quantChannel && blot.quantChannel !== "luma"))
+    );
+    const quantChannelWrap = document.getElementById("quantChannelWrap");
+    const quantChannelSel = document.getElementById("quantChannelSelect");
+    if (quantChannelWrap) quantChannelWrap.style.display = isColorSource ? "inline-flex" : "none";
+    const allowedChannels = ["luma", "r", "g", "b"];
+    if (quantChannelSel) {
+      quantChannelSel.value =
+        blot && allowedChannels.includes(blot.quantChannel) ? blot.quantChannel : "luma";
+    }
     const bgMode = blot ? (blot.bgMode === "border" ? "local_border" : blot.bgMode || "profile_baseline") : "profile_baseline";
     document.getElementById("bgModeSelect").value = bgMode;
     const radiusInput = document.getElementById("rollingRadiusInput");
@@ -1643,6 +1892,7 @@
       "blotMwInput",
       "bandPolaritySelect",
       "bitDepthModeSelect",
+      "quantChannelSelect",
       "bgModeSelect",
       "rollingRadiusInput",
       "brightnessRange",
@@ -1684,8 +1934,18 @@
     const dx = divFrac * g.bw;
     const pw = 24;
     const ph = 18;
-    const aboveTopPt = boxLocalToCanvasPt(dx, -ph - 6, g);
-    const isBelow = aboveTopPt.pxY < 2;
+    const padX = pw / 2 + 2;
+    const padY = ph / 2 + 2;
+    const overflowOf = (pt) =>
+      Math.max(0, padX - pt.pxX) +
+      Math.max(0, pt.pxX - (layout.canvasW - padX)) +
+      Math.max(0, padY - pt.pxY) +
+      Math.max(0, pt.pxY - (layout.canvasH - padY));
+    const aboveCenterPt = boxLocalToCanvasPt(dx, -ph / 2 - 6, g);
+    const belowCenterPt = boxLocalToCanvasPt(dx, g.bh + 6 + ph / 2, g);
+    const aboveOver = overflowOf(aboveCenterPt);
+    const belowOver = overflowOf(belowCenterPt);
+    const isBelow = aboveOver > 0 && belowOver < aboveOver;
     const py = isBelow ? g.bh + 6 : -ph - 6;
     return { x: dx - pw / 2, y: py, w: pw, h: ph, cx: dx, cy: py + ph / 2, isBelow };
   }
@@ -1724,24 +1984,28 @@
   function getBoxDeleteBtnLocalRect(box, layout, geom = null) {
     const g = geom || getBoxPixelGeom(box, layout);
     const size = 18;
+    const half = size / 2;
+    const pad = half + 2;
+    const overflowOf = (pt) =>
+      Math.max(0, pad - pt.pxX) +
+      Math.max(0, pt.pxX - (layout.canvasW - pad)) +
+      Math.max(0, pad - pt.pxY) +
+      Math.max(0, pt.pxY - (layout.canvasH - pad));
     const divs = box.dividers || [];
     const lastDivX = divs.length ? divs[divs.length - 1] * g.bw : -Infinity;
-    const abovePt = boxLocalToCanvasPt(g.bw - size / 2, -size - 6, g);
-    const canPlaceAbove = abovePt.pxY >= 2 && g.bw - size - (lastDivX + 14) >= 2;
-    let x;
+    const abovePt = boxLocalToCanvasPt(g.bw - half, -size - 6 + half, g);
+    const belowPt = boxLocalToCanvasPt(g.bw - half, g.bh + 6 + half, g);
+    const aboveOver = overflowOf(abovePt);
+    const belowOver = overflowOf(belowPt);
+    const clearsDivider = g.bw - size - (lastDivX + 14) >= 2;
+    let x = g.bw - size;
     let y;
-    if (canPlaceAbove) {
-      x = g.bw - size;
+    if (clearsDivider && aboveOver === 0) {
       y = -size - 6;
+    } else if (belowOver === 0 || belowOver < aboveOver) {
+      y = g.bh + 6;
     } else {
-      const belowPt = boxLocalToCanvasPt(g.bw - size / 2, g.bh + 6 + size, g);
-      if (belowPt.pxY <= layout.canvasH - 2) {
-        x = g.bw - size;
-        y = g.bh + 6;
-      } else {
-        x = g.bw - size;
-        y = -size - 4;
-      }
+      y = -size - 6;
     }
     return { x, y, w: size, h: size, cx: x + size / 2, cy: y + size / 2 };
   }
@@ -1791,13 +2055,43 @@
           : 1;
     const imgW = Math.max(1, Math.round(adjCanvas.width * baseScale));
     const imgH = Math.max(1, Math.round(adjCanvas.height * baseScale));
-    // 於圖片四周預留深色安全邊距，確保扁長裁切條帶（如 500×50px）的 ↔ 調整鈕、↻ 旋轉把手、✕ 清除鈕與泳道標籤永不被畫布裁切
-    const padX = 36;
-    const padTop = 32;
-    const padBot = 28;
-    const cw = imgW + padX * 2;
+    const boxes = Array.isArray(blot.stripBoxes) ? blot.stripBoxes : [];
+    const boxCount = grp.boxCount;
+    // 於圖片四周預留深色安全邊距；若有大角度旋轉框靠近邊緣則自動擴張邊距（拖曳期間凍結邊距避免游標抖動）
+    let padLeft = 36;
+    let padRight = 36;
+    let padTop = 32;
+    let padBot = 28;
+    if (dragState && canvasLayout.imgW === imgW && canvasLayout.imgH === imgH && canvasLayout.canvasW > imgW) {
+      padLeft = canvasLayout.imgX;
+      padTop = canvasLayout.imgY;
+      padRight = Math.max(36, canvasLayout.canvasW - imgW - padLeft);
+      padBot = Math.max(28, canvasLayout.canvasH - imgH - padTop);
+    } else {
+      const MAX_EXTRA_PAD = 160;
+      const baseLayout = { imgX: 0, imgY: 0, imgW, imgH, canvasW: imgW, canvasH: imgH };
+      for (let bIdx = 0; bIdx < boxCount; bIdx++) {
+        const box = boxes[bIdx];
+        if (!box || Math.abs(normalizeBoxAngle(box.angle)) < 1e-4) continue;
+        const g = getBoxPixelGeom(box, baseLayout);
+        // 檢查旋轉後外框四角與旋轉把手、分隔線按鈕之涵蓋範圍
+        const probePts = [
+          boxLocalToCanvasPt(-34, -26, g),
+          boxLocalToCanvasPt(g.bw + 34, -26, g),
+          boxLocalToCanvasPt(-34, g.bh + 26, g),
+          boxLocalToCanvasPt(g.bw + 34, g.bh + 26, g),
+        ];
+        for (const p of probePts) {
+          if (p.pxX < -padLeft) padLeft = Math.min(MAX_EXTRA_PAD, Math.ceil(-p.pxX));
+          if (p.pxX > imgW + padRight) padRight = Math.min(MAX_EXTRA_PAD, Math.ceil(p.pxX - imgW));
+          if (p.pxY < -padTop) padTop = Math.min(MAX_EXTRA_PAD, Math.ceil(-p.pxY));
+          if (p.pxY > imgH + padBot) padBot = Math.min(MAX_EXTRA_PAD, Math.ceil(p.pxY - imgH));
+        }
+      }
+    }
+    const cw = imgW + padLeft + padRight;
     const ch = imgH + padTop + padBot;
-    canvasLayout = { imgX: padX, imgY: padTop, imgW, imgH, canvasW: cw, canvasH: ch };
+    canvasLayout = { imgX: padLeft, imgY: padTop, imgW, imgH, canvasW: cw, canvasH: ch };
 
     if (canvas.width !== cw || canvas.height !== ch) {
       canvas.width = cw;
@@ -1811,13 +2105,10 @@
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#1e293b";
     ctx.fillRect(0, 0, cw, ch);
-    ctx.drawImage(adjCanvas, padX, padTop, imgW, imgH);
+    ctx.drawImage(adjCanvas, padLeft, padTop, imgW, imgH);
     ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
     ctx.lineWidth = 1;
-    ctx.strokeRect(padX - 0.5, padTop - 0.5, imgW + 1, imgH + 1);
-
-    const boxes = Array.isArray(blot.stripBoxes) ? blot.stripBoxes : [];
-    const boxCount = grp.boxCount;
+    ctx.strokeRect(padLeft - 0.5, padTop - 0.5, imgW + 1, imgH + 1);
 
     // 繪製每一個已拉出的框框（單框或多框 A、B、C...，支援各自獨立旋轉角度）
     for (let bIdx = 0; bIdx < boxCount; bIdx++) {
@@ -2257,6 +2548,8 @@
                   : 16
               : 8),
           native16Bit: laneQuant != null ? Boolean(laneQuant.native16Bit) : fallbackNative16,
+          quantChannel: ["r", "g", "b"].includes(blot.quantChannel) ? blot.quantChannel : "luma",
+          isColor: Boolean(blot.isColor || blot.isColor16),
           laneIdx: r.laneIdx,
           laneName: (grp.lanes[r.laneIdx]?.name || `L${r.laneIdx + 1}`).trim(),
           group: (grp.lanes[r.laneIdx]?.group || "未分組").trim() || "未分組",
@@ -2304,6 +2597,36 @@
       </tr>`;
 
     const rows = computeGroupMetrics(grp);
+    const bitWarnBox = document.getElementById("quantBitDepthWarnBox");
+    if (bitWarnBox) {
+      const bitWarns = [];
+      const refBlot = grp.refBlotId ? grp.blots.find((b) => b.id === grp.refBlotId) || null : null;
+      const quantBlots = (grp.blots || []).filter((b) => Array.isArray(b.quant) && b.quant.some((q) => q && Number.isFinite(q.netIntDen)));
+      if (refBlot && Array.isArray(refBlot.quant) && refBlot.quant.some((q) => q && Number.isFinite(q.netIntDen))) {
+        const refBits = getBlotEffectiveBitDepth(refBlot);
+        const mismatchedTargets = quantBlots.filter((b) => b.id !== refBlot.id && getBlotEffectiveBitDepth(b) !== refBits);
+        if (mismatchedTargets.length) {
+          const names = mismatchedTargets.map((b) => `${b.name || "未命名蛋白"} (${getBlotEffectiveBitDepth(b)}-bit)`).join("、");
+          bitWarns.push(
+            `偵測到目標蛋白與內參「${refBlot.name || "未命名蛋白"} (${refBits}-bit)」的定量位元深度不一致：${names}。不同位元滿量程會使「目標 / 內參比值」相差 4–256 倍（同張膜內歸一化可抵消，但未歸一化或跨圖組合併時將嚴重失真），建議統一使用相同位元原圖或確認各圖位元設定。`
+          );
+        }
+      } else if (quantBlots.length > 1) {
+        const bitSet = new Set(quantBlots.map((b) => getBlotEffectiveBitDepth(b)));
+        if (bitSet.size > 1) {
+          bitWarns.push(
+            `本圖組內混用了不同定量位元深度的條帶圖片（${[...bitSet].sort((a, b) => a - b).map((v) => `${v}-bit`).join(" / ")}），跨蛋白直接比較原始灰階值將受滿量程倍率影響，建議確認各圖片的位元深度設定。`
+          );
+        }
+      }
+      if (bitWarns.length) {
+        bitWarnBox.innerHTML = bitWarns.map((w) => `<div class="stats-warn-item">⚠️ ${escapeHtml(w)}</div>`).join("");
+        bitWarnBox.hidden = false;
+      } else {
+        bitWarnBox.innerHTML = "";
+        bitWarnBox.hidden = true;
+      }
+    }
     body.innerHTML = rows
       .map((r) => {
         const hasData = r.netIntDen != null;
@@ -2331,6 +2654,14 @@
         const depthBadge = r.native16Bit
           ? ` <span class="tag-pill tag-ref">${r.bitDepth}-bit 原圖</span>`
           : ' <span class="tag-pill" style="background:#f1f5f9;color:#475569;">8-bit</span>';
+        const channelBadge =
+          r.quantChannel === "r"
+            ? ' <span class="tag-pill" style="background:#fee2e2;color:#b91c1c;" title="以 RGB 紅通道單獨定量">R 通道</span>'
+            : r.quantChannel === "g"
+              ? ' <span class="tag-pill" style="background:#dcfce7;color:#15803d;" title="以 RGB 綠通道單獨定量">G 通道</span>'
+              : r.quantChannel === "b"
+                ? ' <span class="tag-pill" style="background:#dbeafe;color:#1d4ed8;" title="以 RGB 藍通道單獨定量">B 通道</span>'
+                : "";
         const roiBadge = !r.roiConfirmed
           ? ' <span class="tag-pill tag-sat" title="此圖片仍使用預設測量框，尚未手動確認 ROI">待確認 ROI</span>'
           : "";
@@ -2344,7 +2675,7 @@
           : `<b>${r.normalized != null ? r.normalized.toFixed(3) : "—"}</b>`;
         return `
       <tr>
-        <td><b>${escapeHtml(r.protein)}</b>${depthBadge}${roiBadge}</td>
+        <td><b>${escapeHtml(r.protein)}</b>${depthBadge}${channelBadge}${roiBadge}</td>
         <td><span class="tag-pill ${r.role === "reference" ? "tag-ref" : "tag-target"}">${r.role === "reference" ? "內參" : "目標"}</span></td>
         <td>${escapeHtml(r.laneName)}</td>
         <td>${escapeHtml(r.group)}</td>
@@ -2408,12 +2739,17 @@
       return;
     }
 
-    // 從 IndexedDB 載入的舊 quant 不含暫存剖面陣列，於檢視時即時重算補回
+    // 從 IndexedDB 載入的舊 quant 不含暫存剖面陣列，於檢視時即時重算補回（排除本來就無 profile 的完全越界泳道）
     const token = ++profileRenderToken;
+    const isTotalOobQuant = (q) => Boolean(q && q.area === 0 && q.outOfBoundsWarning);
     const needsRecompute =
       !Array.isArray(blot.quant) ||
       blot.quant.length !== blot.rois.length ||
-      blot.rois.some((roi, idx) => (roi ? !blot.quant[idx] || !blot.quant[idx].profile : blot.quant[idx] != null));
+      blot.rois.some((roi, idx) =>
+        roi
+          ? !blot.quant[idx] || (!blot.quant[idx].profile && !isTotalOobQuant(blot.quant[idx]))
+          : blot.quant[idx] != null
+      );
     if (needsRecompute) {
       await recomputeBlotQuant(blot, grp);
       if (token !== profileRenderToken || state.activeBlotId !== blot.id) return;
@@ -2558,6 +2894,212 @@
   }
 
   // ── Multi-file Unlimited Upload ──
+  /**
+   * 精確判斷檔名是否為常見 Western Blot 內參（加嚴詞邊界並排除修飾態、切割態及 Actinin / Laminin / γ-Tubulin / F-Actin 等常見目標蛋白）
+   */
+  function isLikelyReferenceBlotName(baseName) {
+    const name = String(baseName || "").trim();
+    if (!name) return false;
+    // 排除修飾態、切割態及容易誤判為內參之目標蛋白（如 α-Actinin、Laminin、Prolactin、γ-Tubulin、F-Actin、G-Actin、α-SMA）
+    const isExcludedTarget =
+      /(?:^|[\s_\-/])(?:p|phospho|ac|acetyl|me\d?|methyl|ub|ubiq|cleaved|cl)[\s_\-]|(?:^|[\s_\-/])(?:a|alpha|α)[\s_\-]?(?:sma|actin)(?=$|[\s_\-/0-9])|(?:^|[\s_\-/])(?:f|g)[\s_\-]?actin(?=$|[\s_\-/0-9])|(?:^|[\s_\-/])(?:g|gamma|γ)[\s_\-]?tubulin(?=$|[\s_\-/0-9])|actinin|laminin|prolactin|galactin|smooth[\s_\-]*muscle/i.test(
+        name
+      );
+    if (isExcludedTarget) return false;
+    return /(?:^|[\s_\-/])(?:gapdh|(?:(?:b|beta|β)[\s_\-]?)?actin|(?:(?:a|alpha|α|b|beta|β)[\s_\-]?)?tubulin|vinculin|lamin(?:[\s_\-]?(?:a(?:\/c)?|b\d?|c))?)(?=$|[\s_\-/0-9])/i.test(
+      name
+    );
+  }
+
+  /**
+   * 彈出多頁 TIFF 選頁視窗，回傳使用者選取的頁碼索引陣列（空陣列表示略過此檔）
+   */
+  function promptTiffPageSelection(fileName, arrayBuffer, tiffInfo) {
+    const modal = document.getElementById("tiffPageModal");
+    const titleEl = document.getElementById("tiffPageModalTitle");
+    const subEl = document.getElementById("tiffPageModalSub");
+    const gridEl = document.getElementById("tiffPageGrid");
+    const hintEl = document.getElementById("tiffPageCountHint");
+    const confirmBtn = document.getElementById("confirmTiffPageModalBtn");
+    const skipBtn = document.getElementById("skipTiffPageModalBtn");
+    const closeBtn = document.getElementById("closeTiffPageModalBtn");
+    const selectFirstBtn = document.getElementById("tiffPageSelectFirstBtn");
+    const selectAllBtn = document.getElementById("tiffPageSelectAllBtn");
+
+    if (!modal || !gridEl || !confirmBtn) {
+      const firstSupported = (tiffInfo.pages || []).find((p) => p.supported);
+      return Promise.resolve(firstSupported ? [firstSupported.pageIndex] : []);
+    }
+
+    const pages = tiffInfo.pages || [];
+    const supportedPages = pages.filter((p) => p.supported);
+    // 智慧預選：若第 1 頁為 8-bit 彩色（常見為 ChemiDoc 白光 Marker）且存在 16-bit 灰階冷光頁，預設勾選所有 16-bit 灰階頁，否則預設第 1 個可用頁
+    const defaultSelected = new Set();
+    const firstPage = pages[0];
+    const has16GrayAfterColorFirst =
+      firstPage &&
+      firstPage.supported &&
+      firstPage.bitDepth === 8 &&
+      firstPage.samplesPerPixel >= 3 &&
+      supportedPages.some((p) => p.pageIndex > 0 && p.bitDepth === 16 && p.samplesPerPixel < 3);
+    if (has16GrayAfterColorFirst) {
+      supportedPages.forEach((p) => {
+        if (p.pageIndex > 0 && p.bitDepth === 16 && p.samplesPerPixel < 3) defaultSelected.add(p.pageIndex);
+      });
+    } else if (supportedPages.length) {
+      defaultSelected.add(supportedPages[0].pageIndex);
+    }
+
+    const selectedSet = new Set(defaultSelected);
+    if (titleEl) titleEl.textContent = `多頁 TIFF 選頁匯入（共 ${tiffInfo.pageCount} 頁）`;
+    if (subEl) {
+      subEl.textContent = `${fileName} — 請勾選要匯入分析的頁面（例如跳過白光 Marker，選取冷光條帶頁）`;
+    }
+
+    const updateSelectionUi = () => {
+      gridEl.querySelectorAll(".tiff-page-card").forEach((card) => {
+        const idx = Number(card.dataset.pageIndex);
+        const checked = selectedSet.has(idx);
+        card.classList.toggle("is-selected", checked);
+        const cb = card.querySelector('input[type="checkbox"]');
+        if (cb) cb.checked = checked;
+      });
+      if (hintEl) {
+        hintEl.textContent = `已選取 ${selectedSet.size} / ${supportedPages.length} 個可用頁面`;
+      }
+      confirmBtn.disabled = selectedSet.size === 0;
+    };
+
+    gridEl.innerHTML = pages
+      .map((p) => {
+        const modeTxt = p.supported
+          ? `${p.bitDepth}-bit ${p.samplesPerPixel >= 3 ? "RGB 彩色" : "灰階"}${p.orientation && p.orientation !== 1 ? ` · 方向 ${p.orientation}` : ""}`
+          : "格式不支援";
+        const dimTxt = p.width && p.height ? `${p.width} × ${p.height} px` : "尺寸未知";
+        return `
+          <label class="tiff-page-card ${p.supported ? "" : "is-unsupported"} ${selectedSet.has(p.pageIndex) ? "is-selected" : ""}" data-page-index="${p.pageIndex}">
+            <div class="tiff-page-thumb-wrap" data-tiff-thumb-slot="${p.pageIndex}">
+              <span class="tiff-page-thumb-msg">${p.supported ? "載入預覽中..." : "無法預覽"}</span>
+            </div>
+            <div class="tiff-page-card-head">
+              <input type="checkbox" ${selectedSet.has(p.pageIndex) ? "checked" : ""} ${p.supported ? "" : "disabled"}>
+              <span>第 ${p.pageIndex + 1} 頁</span>
+            </div>
+            <div class="tiff-page-meta">${escapeHtml(dimTxt)}<br>${escapeHtml(modeTxt)}</div>
+            ${p.unsupportedReason ? `<div class="tiff-page-err">${escapeHtml(p.unsupportedReason)}</div>` : ""}
+          </label>`;
+      })
+      .join("");
+    updateSelectionUi();
+
+    let cancelled = false;
+    modal.hidden = false;
+
+    // 非同步逐頁生成縮圖（上限 16 頁避免大型多頁 TIFF 佔用過多記憶體）
+    (async () => {
+      const previewPages = supportedPages.slice(0, 16);
+      for (const p of previewPages) {
+        if (cancelled || modal.hidden) break;
+        const slot = gridEl.querySelector(`[data-tiff-thumb-slot="${p.pageIndex}"]`);
+        try {
+          const dec = await window.BlotQuant.decodeBasicTiffToDataUrl(arrayBuffer, p.pageIndex, { thumbnailOnly: true });
+          if (cancelled || modal.hidden) break;
+          if (slot && dec.thumbDataUrl) {
+            const safeUrl = sanitizeImageUrl(dec.thumbDataUrl);
+            slot.innerHTML = safeUrl ? `<img src="${escapeHtml(safeUrl)}" alt="第 ${p.pageIndex + 1} 頁">` : `<span class="tiff-page-thumb-msg">預覽略過</span>`;
+          }
+        } catch (err) {
+          if (slot) slot.innerHTML = `<span class="tiff-page-thumb-msg">預覽失敗</span>`;
+        }
+        await yieldToMain();
+      }
+      if (!cancelled && supportedPages.length > 16) {
+        for (const p of supportedPages.slice(16)) {
+          const slot = gridEl.querySelector(`[data-tiff-thumb-slot="${p.pageIndex}"]`);
+          if (slot) slot.innerHTML = `<span class="tiff-page-thumb-msg">第 ${p.pageIndex + 1} 頁（匯入時解碼）</span>`;
+        }
+      }
+    })();
+
+    return new Promise((resolve) => {
+      const finish = (indices) => {
+        cancelled = true;
+        modal.hidden = true;
+        cleanup();
+        resolve(indices);
+      };
+      const onGridChange = (e) => {
+        const card = e.target.closest(".tiff-page-card");
+        if (!card || card.classList.contains("is-unsupported")) return;
+        const idx = Number(card.dataset.pageIndex);
+        const cb = card.querySelector('input[type="checkbox"]');
+        if (cb?.checked) selectedSet.add(idx);
+        else selectedSet.delete(idx);
+        updateSelectionUi();
+      };
+      const onConfirm = () => finish([...selectedSet].sort((a, b) => a - b));
+      const onSkip = () => finish([]);
+      const onSelectFirst = () => {
+        selectedSet.clear();
+        if (supportedPages.length) selectedSet.add(supportedPages[0].pageIndex);
+        updateSelectionUi();
+      };
+      const onSelectAll = () => {
+        selectedSet.clear();
+        supportedPages.forEach((p) => selectedSet.add(p.pageIndex));
+        updateSelectionUi();
+      };
+      const onBackdropClick = (e) => {
+        if (e.target === modal) finish([]);
+      };
+      const onKeyDown = (e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          finish([]);
+        }
+      };
+      const cleanup = () => {
+        gridEl.removeEventListener("change", onGridChange);
+        confirmBtn.removeEventListener("click", onConfirm);
+        skipBtn?.removeEventListener("click", onSkip);
+        closeBtn?.removeEventListener("click", onSkip);
+        selectFirstBtn?.removeEventListener("click", onSelectFirst);
+        selectAllBtn?.removeEventListener("click", onSelectAll);
+        modal.removeEventListener("click", onBackdropClick);
+        document.removeEventListener("keydown", onKeyDown, true);
+      };
+      gridEl.addEventListener("change", onGridChange);
+      confirmBtn.addEventListener("click", onConfirm);
+      skipBtn?.addEventListener("click", onSkip);
+      closeBtn?.addEventListener("click", onSkip);
+      selectFirstBtn?.addEventListener("click", onSelectFirst);
+      selectAllBtn?.addEventListener("click", onSelectAll);
+      modal.addEventListener("click", onBackdropClick);
+      document.addEventListener("keydown", onKeyDown, true);
+    });
+  }
+
+  async function createOrientedThumbFromBlob(blob, adj, polarity = "dark") {
+    if (!(blob instanceof Blob)) return "";
+    const loaded = await window.BlotQuant.loadImageFromBlob(blob);
+    try {
+      const geoCanvas = window.BlotQuant.renderRawGeometryCanvas(loaded.img, adj, polarity);
+      try {
+        return window.BlotQuant.createThumbnailDataUrl(geoCanvas, 160, 120);
+      } finally {
+        geoCanvas.width = 0;
+        geoCanvas.height = 0;
+      }
+    } finally {
+      if (loaded.objectUrl) {
+        try { URL.revokeObjectURL(loaded.objectUrl); } catch {}
+      }
+      if (loaded.img) {
+        try { loaded.img.src = ""; } catch {}
+      }
+    }
+  }
+
   async function handleFilesUpload(fileList) {
     if (isBusyBackup) {
       showToast("正在執行備份／還原作業，請稍候完成...");
@@ -2575,12 +3117,13 @@
     const totalFiles = files.length;
     const showProgress = totalFiles >= 2 || files.some((f) => /\.tiff?$/i.test(f.name) || f.size > 4 * 1024 * 1024);
     isUploadingFiles = true;
+    syncBusyLockUi();
     if (saveTimer) pendingSaveAfterBusy = true;
     clearTimeout(saveTimer);
     saveTimer = null;
 
     let added = 0;
-    const multiPageFiles = [];
+    const autoRefNames = [];
     const orientedFiles = [];
     const native16PngFiles = [];
     const downgraded16PngFiles = [];
@@ -2601,75 +3144,126 @@
           await yieldToMain();
         }
         try {
-          const decoded = await window.BlotQuant.readImageFile(file);
-          if (decoded.isMultiPage) multiPageFiles.push(file.name);
-          if (decoded.native16BitPng) native16PngFiles.push(file.name);
-          if (decoded.downgraded16BitPng) downgraded16PngFiles.push(file.name);
-          if (decoded.orientation && decoded.orientation !== 1) {
-            orientedFiles.push(`${file.name} (Orientation=${decoded.orientation})`);
-          }
-          const baseName = file.name.replace(/\.[^.]+$/, "");
-          // 排除修飾態/切割態/特殊異構體目標蛋白（如 p-Histone H3、ac-Tubulin、cleaved-Lamin、α-SMA）誤判為內參
-          const isModifiedTarget =
-            /(?:^|[\s_\-/])(?:p|phospho|ac|acetyl|me\d?|methyl|ub|ubiq|cleaved|cl)[\s_\-]|(?:^|[\s_\-/])(?:a|alpha|α)[\s_\-]?sma\b|smooth[\s_\-]*muscle/i.test(
-              baseName
-            );
-          const guessRef =
-            !isModifiedTarget && /actin|gapdh|tubulin|vinculin|lamin|hsp90|histone/i.test(baseName);
-          const is16BitRaw = Boolean(decoded.bitDepth === 16 && decoded.raw16 && decoded.raw16.length);
-          const initBoxes = createDefaultStripBoxes(grp);
-          const blot = {
-            id: uid("blot"),
-            name: baseName,
-            role: guessRef ? "reference" : "target",
-            mw: "",
-            visibleInLayout: true,
-            roiConfirmed: false,
-            roiConfirmedRotate: 0,
-            _imgBlob: decoded.imgBlob || null,
-            thumbDataUrl: decoded.thumbDataUrl || "",
-            width: decoded.width,
-            height: decoded.height,
-            bitDepth: decoded.bitDepth || 8,
-            bitDepthMode: is16BitRaw ? "16bit" : "8bit",
-            raw16: decoded.raw16 || null,
-            hasRaw16: is16BitRaw,
-            whiteIsZero: Boolean(decoded.whiteIsZero),
-            polarity: "dark",
-            bgMode: "profile_baseline",
-            rollingRadius: 100,
-            adj: { brightness: 0, contrast: 0, rotate: 0, rotate90: 0, flipH: false, invert: false },
-            stripBoxes: initBoxes,
-            stripBox: initBoxes[0] || null,
-            rois: [],
-            quant: [],
-          };
-          grp.blots.push(blot);
-          if (guessRef && !grp.refBlotId && !grp.refManualNone) grp.refBlotId = blot.id;
-          await recomputeBlotQuant(blot, grp);
-          const upAlert = getBlotAlertState(blot);
-          if (upAlert.suggestPolarity === "light") suspectedDarkBgFiles.push(blot.name);
-          if (upAlert.suspectedBitMode) suspectedLowBitFiles.push(`${blot.name} (${upAlert.suspectedBitMode})`);
-          state.activeBlotId = blot.id;
-          added++;
+          const ext = (file.name.split(".").pop() || "").toLowerCase();
+          const isTiffFile = ext === "tif" || ext === "tiff" || file.type === "image/tiff";
+          const decodedItems = [];
 
-          // 大量匯入時每完成一張即增量落盤並釋放該張 RAM 緩衝，避免 30+ 張高解析 TIFF 同時堆積在記憶體中
-          const locked = window.BlotDB.isAutoSaveLocked ? window.BlotDB.isAutoSaveLocked() : false;
-          if (!locked) {
-            if (badge) badge.textContent = "儲存中...";
-            const savedOk = await window.BlotDB.saveWorkspace(state);
-            if (savedOk) {
-              pendingSaveAfterBusy = false;
-              releasePersistedMemory();
-              if (badge) badge.textContent = "已自動儲存於本機";
-            } else if (window.BlotDB.hasConflict && window.BlotDB.hasConflict()) {
-              if (badge) badge.textContent = "多分頁衝突（已鎖定自動存檔）";
-              showWorkspaceAlert(
-                "conflict",
-                "偵測到另一個分頁已儲存較新的工作區資料，本分頁已暫停自動存檔以避免覆寫或誤刪圖片。"
-              );
-            } else if (badge) {
-              badge.textContent = getLockedBadgeText() || "本機儲存受限";
+          if (isTiffFile && window.BlotQuant.inspectTiffPages) {
+            const buf = await file.arrayBuffer();
+            const tiffInfo = window.BlotQuant.inspectTiffPages(buf);
+            let targetPages = [0];
+            if (tiffInfo.pageCount > 1) {
+              if (showProgress) hideTaskProgress();
+              targetPages = await promptTiffPageSelection(file.name, buf, tiffInfo);
+              if (showProgress) {
+                showTaskProgress(
+                  `正在匯入條帶圖片（${i + 1} / ${totalFiles}）`,
+                  i,
+                  totalFiles,
+                  `${file.name}（已選 ${targetPages.length} 頁）`
+                );
+              }
+              if (!targetPages.length) continue;
+            }
+            for (const pageIdx of targetPages) {
+              const dec = await window.BlotQuant.decodeBasicTiffToDataUrl(buf, pageIdx);
+              decodedItems.push({
+                decoded: dec,
+                pageSuffix: tiffInfo.pageCount > 1 ? `_P${pageIdx + 1}` : "",
+              });
+            }
+          } else {
+            const dec = await window.BlotQuant.readImageFile(file);
+            decodedItems.push({ decoded: dec, pageSuffix: "" });
+          }
+
+          for (const item of decodedItems) {
+            const decoded = item.decoded;
+            if (decoded.native16BitPng) native16PngFiles.push(file.name);
+            if (decoded.downgraded16BitPng) downgraded16PngFiles.push(file.name);
+            const initAdj = { brightness: 0, contrast: 0, rotate: 0, rotate90: 0, flipH: false, invert: false };
+            let defaultOrientationAdj = null;
+            let thumbDataUrl = decoded.thumbDataUrl || "";
+            if (decoded.orientation && decoded.orientation !== 1 && window.BlotQuant.tiffOrientationToAdj) {
+              const oriAdj = window.BlotQuant.tiffOrientationToAdj(decoded.orientation);
+              initAdj.rotate90 = oriAdj.rotate90;
+              initAdj.flipH = oriAdj.flipH;
+              defaultOrientationAdj = { rotate90: oriAdj.rotate90, flipH: oriAdj.flipH };
+              orientedFiles.push(`${file.name}${item.pageSuffix} (Orientation=${decoded.orientation})`);
+              if (decoded.imgBlob instanceof Blob) {
+                try {
+                  const oriThumb = await createOrientedThumbFromBlob(decoded.imgBlob, initAdj, "dark");
+                  if (oriThumb) thumbDataUrl = oriThumb;
+                } catch {}
+              }
+            }
+            const baseName = `${file.name.replace(/\.[^.]+$/, "")}${item.pageSuffix}`;
+            const guessRef = isLikelyReferenceBlotName(baseName);
+            const is16BitRaw = Boolean(decoded.bitDepth === 16 && decoded.raw16 && decoded.raw16.length);
+            const initBoxes = createDefaultStripBoxes(grp);
+            const blot = {
+              id: uid("blot"),
+              name: baseName,
+              role: guessRef ? "reference" : "target",
+              mw: "",
+              visibleInLayout: true,
+              roiConfirmed: false,
+              roiConfirmedRotate: 0,
+              _imgBlob: decoded.imgBlob || null,
+              thumbDataUrl,
+              width: decoded.width,
+              height: decoded.height,
+              bitDepth: decoded.bitDepth || 8,
+              bitDepthMode: is16BitRaw ? "16bit" : "8bit",
+              raw16: decoded.raw16 || null,
+              raw16Channels: decoded.raw16Channels || (is16BitRaw ? 1 : 0),
+              hasRaw16: is16BitRaw,
+              whiteIsZero: Boolean(decoded.whiteIsZero),
+              isColor: Boolean(decoded.isColor || decoded.isColor16),
+              isColor16: Boolean(decoded.isColor16),
+              quantChannel: "luma",
+              polarity: "dark",
+              bgMode: "profile_baseline",
+              rollingRadius: 100,
+              adj: initAdj,
+              ...(defaultOrientationAdj ? { defaultOrientationAdj } : {}),
+              stripBoxes: initBoxes,
+              stripBox: initBoxes[0] || null,
+              rois: [],
+              quant: [],
+            };
+            if (!state.groups.includes(grp)) break;
+            grp.blots.push(blot);
+            if (guessRef && !grp.refBlotId && !grp.refManualNone) {
+              grp.refBlotId = blot.id;
+              autoRefNames.push(blot.name);
+            }
+            await recomputeBlotQuant(blot, grp);
+            const upAlert = getBlotAlertState(blot);
+            if (upAlert.suggestPolarity === "light") suspectedDarkBgFiles.push(blot.name);
+            if (upAlert.suspectedBitMode) suspectedLowBitFiles.push(`${blot.name} (${upAlert.suspectedBitMode})`);
+            state.activeBlotId = blot.id;
+            added++;
+
+            // 大量匯入時每完成一張即增量落盤並釋放該張 RAM 緩衝，避免 30+ 張高解析 TIFF 同時堆積在記憶體中
+            if (!state.groups.includes(grp)) break;
+            const locked = window.BlotDB.isAutoSaveLocked ? window.BlotDB.isAutoSaveLocked() : false;
+            if (!locked) {
+              if (badge) badge.textContent = "儲存中...";
+              const savedOk = await window.BlotDB.saveWorkspace(state);
+              if (savedOk) {
+                pendingSaveAfterBusy = false;
+                releasePersistedMemory();
+                if (badge) badge.textContent = "已自動儲存於本機";
+              } else if (window.BlotDB.hasConflict && window.BlotDB.hasConflict()) {
+                if (badge) badge.textContent = "多分頁衝突（已鎖定自動存檔）";
+                showWorkspaceAlert(
+                  "conflict",
+                  "偵測到另一個分頁已儲存較新的工作區資料，本分頁已暫停自動存檔以避免覆寫或誤刪圖片。"
+                );
+              } else if (badge) {
+                badge.textContent = getLockedBadgeText() || "本機儲存受限";
+              }
             }
           }
           if (showProgress) {
@@ -2687,6 +3281,7 @@
       }
     } finally {
       isUploadingFiles = false;
+      syncBusyLockUi();
       if (showProgress) hideTaskProgress();
       if (pendingSaveAfterBusy) {
         pendingSaveAfterBusy = false;
@@ -2695,19 +3290,25 @@
     }
 
     if (added > 0) {
-      await renderAnalysisView();
+      if (activeView === "layout") {
+        await renderLayoutView();
+      } else if (activeView === "stats") {
+        renderStatsView();
+      } else {
+        await renderAnalysisView();
+      }
       showToast(`已成功匯入 ${added} 張條帶圖片（目前共 ${grp.blots.length} 張）`);
+      if (autoRefNames.length) {
+        showToast(`已自動將「${autoRefNames.join("、")}」辨識為內參基準（若非內參可於上方條帶角色調整）`);
+      }
       if (native16PngFiles.length) {
         showToast(`已保留 16-bit PNG 無損原圖精度（${native16PngFiles.join("、")}）`);
       }
       if (downgraded16PngFiles.length) {
         showToast(`⚠️ 偵測到 16-bit PNG（${downgraded16PngFiles.join("、")}）無法原生無損解碼（可能為交錯格式），已降級為 8-bit；建議改存 16-bit TIFF（未壓縮 / LZW / PackBits / Deflate）以保留弱帶精度`);
       }
-      if (multiPageFiles.length) {
-        showToast(`⚠️ 偵測到多頁 TIFF（${multiPageFiles.join("、")}），目前僅載入第 1 頁影像`);
-      }
       if (orientedFiles.length) {
-        showToast(`⚠️ TIFF 含有方向標籤（${orientedFiles.join("、")}），若顯示方向不符請使用旋轉／翻轉調整`);
+        showToast(`已自動依 TIFF 方向標籤套用旋轉／翻轉：${orientedFiles.join("、")}`);
       }
       if (suspectedDarkBgFiles.length) {
         const sample = suspectedDarkBgFiles.slice(0, 3).join("、");
@@ -2873,6 +3474,7 @@
           if (box && Math.abs(normalizeBoxAngle(box.angle)) > 0) {
             pushRoiUndo(undoSnap);
             box.angle = 0;
+            clampUnrotatedStripBox(box);
             syncRoisFromStripBoxes(blot, grp);
             await recomputeBlotQuant(blot, grp);
             renderBoxConfigBar();
@@ -3082,8 +3684,10 @@
           box.x = nextCx - halfW;
           box.y = nextCy - halfH;
         } else {
-          box.x = Math.max(0, Math.min(1 - dragState.origBox.w, dragState.origBox.x + dx));
-          box.y = Math.max(0, Math.min(1 - dragState.origBox.h, dragState.origBox.y + dy));
+          const maxX = Math.max(0, 1 - dragState.origBox.w);
+          const maxY = Math.max(0, 1 - dragState.origBox.h);
+          box.x = Math.max(0, Math.min(maxX, dragState.origBox.x + dx));
+          box.y = Math.max(0, Math.min(maxY, dragState.origBox.y + dy));
         }
       } else if (dragState.mode === "resize") {
         const o = dragState.origBox;
@@ -3198,6 +3802,9 @@
           return;
         }
         if (wasMoved && undoSnap) pushRoiUndo(undoSnap);
+        if (mode === "rotate-box" && curBox) {
+          clampUnrotatedStripBox(curBox);
+        }
         const complete = isBlotRoiComplete(blot, grp);
         blot.roiConfirmed = complete;
         if (complete) {
@@ -3267,6 +3874,10 @@
       showGroupLabels,
       groupBrackets,
       showSpliceLine: Boolean(raw?.showSpliceLine),
+      spliceLineStyle:
+        raw?.spliceLineStyle === "black_solid" || raw?.spliceLineStyle === "black_dashed"
+          ? raw.spliceLineStyle
+          : "white",
     };
   }
 
@@ -3316,8 +3927,18 @@
     if (groupBracketsRow) groupBracketsRow.style.opacity = cfg.showGroupLabels ? "1" : "0.45";
     const spliceRow = document.getElementById("layoutSpliceLineRow");
     const spliceEl = document.getElementById("layoutShowSpliceLine");
+    const spliceStyleRow = document.getElementById("layoutSpliceStyleRow");
+    const spliceStyleSel = document.getElementById("layoutSpliceStyleSelect");
     if (spliceRow) spliceRow.hidden = grp.boxCount <= 1;
     if (spliceEl) spliceEl.checked = Boolean(cfg.showSpliceLine);
+    if (spliceStyleRow) {
+      spliceStyleRow.hidden = grp.boxCount <= 1;
+      spliceStyleRow.style.opacity = cfg.showSpliceLine ? "1" : "0.45";
+    }
+    if (spliceStyleSel) {
+      spliceStyleSel.value = cfg.spliceLineStyle || "white";
+      spliceStyleSel.disabled = !cfg.showSpliceLine;
+    }
   }
 
   function scheduleLayoutRender() {
@@ -3353,7 +3974,14 @@
       if (groupBracketsEl) groupBracketsEl.disabled = !clamped.showGroupLabels;
       if (groupBracketsRow) groupBracketsRow.style.opacity = clamped.showGroupLabels ? "1" : "0.45";
       const spliceRow = document.getElementById("layoutSpliceLineRow");
+      const spliceStyleRow = document.getElementById("layoutSpliceStyleRow");
+      const spliceStyleSel = document.getElementById("layoutSpliceStyleSelect");
       if (spliceRow) spliceRow.hidden = grp.boxCount <= 1;
+      if (spliceStyleRow) {
+        spliceStyleRow.hidden = grp.boxCount <= 1;
+        spliceStyleRow.style.opacity = clamped.showSpliceLine ? "1" : "0.45";
+      }
+      if (spliceStyleSel) spliceStyleSel.disabled = !clamped.showSpliceLine;
     }
     const cfg = clampLayoutConfig(grp.layout);
 
@@ -3479,6 +4107,10 @@
         imgKey: item.blot.imgAssetKey || "",
         adj: item.blot.adj || {},
         pol: item.blot.polarity || "dark",
+        bitMode:
+          canUseRaw16Preview(item.blot)
+            ? item.blot.bitDepthMode || "16bit"
+            : "8bit",
         boxes: item.boxes || null,
         rois: item.rois || null,
         padY: cfg.padY,
@@ -3655,6 +4287,149 @@
     updateStatsChartAndTable();
   }
 
+  function collectProteinStatsInput(selectedGroups, targetProtein, metric) {
+    const records = [];
+    const missingRefGroups = [];
+    const missingTargetRoiGroups = [];
+    const missingPartialRoiNotes = [];
+    const zeroRefGroups = [];
+    const droppedRefLaneNotes = [];
+    const duplicateProteinGroups = [];
+    const unconfirmedRoiNotes = [];
+    const duplicateBatchNotes = [];
+    const seenSigs = new Map();
+    const statsTargetBitDepthGroups = new Map(); // bitDepth -> Set(groupName)
+    const statsTargetRefBitMismatch = [];
+
+    selectedGroups.forEach((g) => {
+      const sigParts = [];
+      let hasNonZeroVal = false;
+      const metrics = computeGroupMetrics(g);
+      const matched = metrics.filter(
+        (m) => m.protein === targetProtein && !(metric === "ratio" && m.blotId === g.refBlotId)
+      );
+      if (!matched.length) return;
+      const refBlotObj = g.refBlotId ? g.blots.find((b) => b.id === g.refBlotId) || null : null;
+      const hasValidRefBlot = Boolean(refBlotObj);
+      const hasAnyTargetQuant = matched.some((m) => m.netIntDen != null && Number.isFinite(m.netIntDen));
+      if (!hasAnyTargetQuant) {
+        missingTargetRoiGroups.push(g.name);
+        return;
+      }
+      if (metric === "ratio" && matched.every((m) => m.ratio == null)) {
+        if (!hasValidRefBlot) missingRefGroups.push(g.name);
+        else zeroRefGroups.push(g.name);
+        return;
+      }
+      const matchedBlotIds = new Set(matched.map((m) => m.blotId));
+      const matchedBlots = g.blots.filter((b) => matchedBlotIds.has(b.id));
+      const refBits = hasValidRefBlot ? getBlotEffectiveBitDepth(refBlotObj) : null;
+      matchedBlots.forEach((mb) => {
+        const mbBits = getBlotEffectiveBitDepth(mb);
+        if (!statsTargetBitDepthGroups.has(mbBits)) statsTargetBitDepthGroups.set(mbBits, new Set());
+        statsTargetBitDepthGroups.get(mbBits).add(g.name);
+        if (metric === "ratio" && refBits != null && mbBits !== refBits) {
+          statsTargetRefBitMismatch.push(`${g.name}（目標 ${mbBits}-bit / 內參 ${refBits}-bit）`);
+        }
+      });
+      if (matchedBlotIds.size > 1) {
+        duplicateProteinGroups.push(`${g.name}（${matchedBlotIds.size} 張同名「${targetProtein}」）`);
+      }
+      if (matched.some((m) => !m.roiConfirmed)) {
+        unconfirmedRoiNotes.push(`${g.name}（${targetProtein}）`);
+      }
+      if (metric === "ratio" && refBlotObj && refBlotObj.roiConfirmed === false) {
+        unconfirmedRoiNotes.push(`${g.name}（內參 ${(refBlotObj.name || "").trim() || "未命名蛋白"}）`);
+      }
+      let droppedLanes = 0;
+      let missingRoiLanes = 0;
+      matched.forEach((m) => {
+        const val = metric === "ratio" ? m.ratio : m.netIntDen;
+        if (val != null && Number.isFinite(val)) {
+          sigParts.push(`${m.group}:${val}`);
+          if (Math.abs(val) > 1e-12) hasNonZeroVal = true;
+          records.push({
+            protein: targetProtein,
+            group: m.group,
+            value: val,
+            batchId: g.id,
+            batchName: g.name,
+            laneName: m.laneName,
+            pairId: g.enablePairId ? m.pairId : "",
+            pairEnabled: Boolean(g.enablePairId),
+          });
+        } else if (m.netIntDen == null || !Number.isFinite(m.netIntDen)) {
+          missingRoiLanes += 1;
+        } else if (metric === "ratio" && m.netIntDen != null && hasValidRefBlot) {
+          droppedLanes += 1;
+        }
+      });
+      if (missingRoiLanes > 0) {
+        missingPartialRoiNotes.push(`${g.name}（缺 ${missingRoiLanes} 道 ROI）`);
+      }
+      if (droppedLanes > 0) {
+        droppedRefLaneNotes.push(`${g.name}（${droppedLanes} 道）`);
+      }
+      if (sigParts.length && hasNonZeroVal) {
+        const sig = sigParts.join("|");
+        if (seenSigs.has(sig)) duplicateBatchNotes.push(`${g.name} 與 ${seenSigs.get(sig)}`);
+        else seenSigs.set(sig, g.name);
+      }
+    });
+
+    return {
+      protein: targetProtein,
+      records,
+      missingRefGroups,
+      missingTargetRoiGroups,
+      missingPartialRoiNotes,
+      zeroRefGroups,
+      droppedRefLaneNotes,
+      duplicateProteinGroups,
+      unconfirmedRoiNotes,
+      duplicateBatchNotes,
+      statsTargetBitDepthGroups,
+      statsTargetRefBitMismatch,
+    };
+  }
+
+  function formatAnovaBannerText(anova, brownForsythe, compact = false) {
+    if (!anova && !brownForsythe) return "";
+    const fmtP = (p) => (p < 0.0001 ? "< 0.0001" : p.toFixed(4));
+    const fmtF = (f) => (Number.isFinite(f) ? f.toFixed(2) : "∞");
+    if (anova && anova.ggApplied) {
+      return `${anova.type} (ε=${anova.epsilon.toFixed(3)}): F(${anova.df1.toFixed(2)}, ${anova.df2.toFixed(2)}) = ${fmtF(anova.F)}, p = ${fmtP(anova.pValue)} (${anova.sig})`;
+    }
+    if ((anova && anova.unequalVar) || (!anova && brownForsythe)) {
+      const parts = [];
+      if (anova) {
+        parts.push(`Welch: W(${anova.df1}, ${Number.isFinite(anova.df2) ? anova.df2.toFixed(2) : "∞"}) = ${fmtF(anova.F)}, p = ${fmtP(anova.pValue)} (${anova.sig})`);
+      }
+      if (brownForsythe) {
+        parts.push(`Brown-Forsythe: F*(${brownForsythe.df1}, ${Number.isFinite(brownForsythe.df2) ? brownForsythe.df2.toFixed(2) : "∞"}) = ${fmtF(brownForsythe.F)}, p = ${fmtP(brownForsythe.pValue)} (${brownForsythe.sig})`);
+      }
+      return parts.join(" | ");
+    }
+    const dfDeductNote =
+      !compact && anova.batchDfDeduct > 0
+        ? `（df2 已扣除跨批次對照組歸一化消耗之 ${anova.batchDfDeduct} 個自由度）`
+        : "";
+    return `${anova.type}: F(${anova.df1}, ${anova.df2}) = ${fmtF(anova.F)}, p = ${fmtP(anova.pValue)} (${anova.sig})${dfDeductNote}`;
+  }
+
+  function getStatsExportBaseName() {
+    const proteins = Array.isArray(lastStatsExportData?.proteins)
+      ? lastStatsExportData.proteins.filter(Boolean)
+      : lastStatsExportData?.protein
+        ? [lastStatsExportData.protein]
+        : [];
+    if (!proteins.length) return "WB";
+    if (proteins.length === 1) return sanitizeFilename(proteins[0], "WB");
+    const head = proteins.slice(0, 3).join("_");
+    const suffix = proteins.length > 3 ? `_等${proteins.length}蛋白` : "";
+    return sanitizeFilename(`${head}${suffix}`, "WB_多蛋白");
+  }
+
   function updateStatsChartAndTable() {
     const selectedGroupIds = [...document.querySelectorAll(".stats-grp-cb:checked")].map((el) => el.value);
     const selectedGroups = state.groups.filter((g) => selectedGroupIds.includes(g.id));
@@ -3685,24 +4460,65 @@
       else if (meta.hasRef) refOnlyProteins.push({ name, isRefOnly: true });
     }
 
-    const proteinOptions =
+    const rawProteinOptions =
       metric === "ratio" ? targetProteins : [...targetProteins, ...refOnlyProteins];
+    const availableNameSet = new Set(rawProteinOptions.map((p) => p.name));
+    statsProteinOrder = statsProteinOrder.filter((name) => availableNameSet.has(name));
+    rawProteinOptions.forEach((p) => {
+      if (!statsProteinOrder.includes(p.name)) statsProteinOrder.push(p.name);
+    });
+    const optionByName = new Map(rawProteinOptions.map((p) => [p.name, p]));
+    const proteinOptions = statsProteinOrder.map((name) => optionByName.get(name)).filter(Boolean);
 
-    const proteinSel = document.getElementById("statsProteinSelect");
-    const prevProtein = proteinSel.value;
-    proteinSel.innerHTML = proteinOptions.length
-      ? proteinOptions
-          .map(
-            (p) =>
-              `<option value="${escapeHtml(p.name)}" ${p.name === prevProtein ? "selected" : ""}>${escapeHtml(p.name)}${p.isRefOnly ? " [內參 / QC]" : ""}</option>`
-          )
-          .join("")
-      : `<option value="">${
+    for (const name of [...selectedStatsProteins]) {
+      if (!availableNameSet.has(name)) selectedStatsProteins.delete(name);
+    }
+    if (proteinOptions.length) {
+      if (!statsProteinsInitialized || (selectedStatsProteins.size === 0 && !statsProteinExplicitEmpty)) {
+        selectedStatsProteins.add(proteinOptions[0].name);
+        statsProteinsInitialized = true;
+      }
+    } else {
+      statsProteinsInitialized = false;
+      statsProteinExplicitEmpty = false;
+    }
+
+    const proteinChecksHost = document.getElementById("statsProteinCheckboxes");
+    if (proteinChecksHost) {
+      if (proteinOptions.length) {
+        proteinChecksHost.innerHTML = proteinOptions
+          .map((p, idx) => {
+            const checked = selectedStatsProteins.has(p.name);
+            const showOrder = proteinOptions.length > 1;
+            const orderBtns = showOrder
+              ? `<span class="stats-protein-order-btns">
+                  <button type="button" class="icon-btn-xs" data-move-stats-protein="${escapeHtml(p.name)}" data-dir="-1" title="上移（調整圖例與柱狀順序）" ${idx === 0 ? "disabled" : ""}>↑</button>
+                  <button type="button" class="icon-btn-xs" data-move-stats-protein="${escapeHtml(p.name)}" data-dir="1" title="下移（調整圖例與柱狀順序）" ${idx === proteinOptions.length - 1 ? "disabled" : ""}>↓</button>
+                </span>`
+              : "";
+            return `
+            <div class="stats-protein-item">
+              <label class="ctrl-check" title="${escapeHtml(p.name)}${p.isRefOnly ? " [內參 / QC]" : ""}">
+                <input type="checkbox" class="stats-protein-cb" value="${escapeHtml(p.name)}" ${checked ? "checked" : ""}>
+                <span>${escapeHtml(p.name)}${p.isRefOnly ? " [內參 / QC]" : ""}</span>
+              </label>
+              ${orderBtns}
+            </div>`;
+          })
+          .join("");
+      } else {
+        proteinChecksHost.innerHTML = `<div style="color:#64748b;font-size:12px;padding:4px 2px;">${
           metric === "ratio" && refOnlyProteins.length
             ? "（無目標蛋白，可改選原始灰階值檢視內參）"
             : "（尚無資料）"
-        }</option>`;
-    const targetProtein = proteinSel.value;
+        }</div>`;
+      }
+    }
+
+    const selectedProteins = proteinOptions
+      .filter((p) => selectedStatsProteins.has(p.name))
+      .map((p) => p.name);
+    const isMultiSelection = selectedProteins.length > 1;
 
     const isPaired = document.getElementById("statsDesignModeSelect").value === "paired";
     const ggCheckEl = document.getElementById("statsGgCheck");
@@ -3716,19 +4532,30 @@
     const perBatchWrapEl = document.getElementById("statsPerBatchNormWrap");
     const perBatchEnabled = normalize && selectedGroups.length > 1;
     if (perBatchCheckEl) perBatchCheckEl.disabled = !perBatchEnabled;
-    if (perBatchWrapEl) perBatchWrapEl.style.opacity = perBatchEnabled ? "1" : "0.45";
+    if (perBatchWrapEl) {
+      perBatchWrapEl.style.opacity = perBatchEnabled ? "1" : "0.45";
+      const labelSpan = perBatchWrapEl.querySelector("span");
+      if (labelSpan) {
+        labelSpan.textContent = isPaired
+          ? "跨圖組逐批次歸一化（配對模式僅影響圖表顯示）"
+          : "跨圖組逐批次歸一化（消除跨膜誤差）";
+      }
+    }
     const perBatchNorm = Boolean(perBatchCheckEl && perBatchCheckEl.checked && perBatchEnabled);
     const useLog2 = document.getElementById("statsLog2Check").checked;
     const errorType = document.getElementById("statsErrorBarSelect").value;
     const showDots = document.getElementById("statsShowDotsCheck").checked;
     const pairLinesWrapEl = document.getElementById("statsShowPairLinesWrap");
     const pairLinesCheckEl = document.getElementById("statsShowPairLinesCheck");
-    if (pairLinesWrapEl) pairLinesWrapEl.hidden = !isPaired;
-    const showPairLines = Boolean(isPaired && pairLinesCheckEl && pairLinesCheckEl.checked);
+    if (pairLinesWrapEl) pairLinesWrapEl.hidden = !isPaired || isMultiSelection;
+    const showPairLines = Boolean(isPaired && !isMultiSelection && pairLinesCheckEl && pairLinesCheckEl.checked);
     const showSig = document.getElementById("statsShowSigCheck").checked;
+    const journalBw = Boolean(document.getElementById("statsJournalBwCheck")?.checked);
 
     const subtitleEl = document.getElementById("statsMethodSubtitle");
     const pHeadEl = document.getElementById("statsPValColHead");
+    const proteinColHead = document.getElementById("statsProteinColHead");
+    const pairwiseProteinHead = document.getElementById("statsPairwiseProteinHead");
     const anovaBanner = document.getElementById("statsAnovaBanner");
     const recommendBox = document.getElementById("statsRecommendBox");
     const warningsBox = document.getElementById("statsWarningsBox");
@@ -3741,83 +4568,20 @@
     const pairwiseStatHead = document.getElementById("statsPairwiseStatHead");
     const pairwisePHead = document.getElementById("statsPairwisePHead");
 
-    // 收集該蛋白的跨圖組記錄（帶入 batchId 以支援逐批次歸一化與批次配對）
-    const records = [];
-    const missingRefGroups = [];
-    const missingTargetRoiGroups = [];
-    const missingPartialRoiNotes = [];
-    const zeroRefGroups = [];
-    const droppedRefLaneNotes = [];
-    const duplicateProteinGroups = [];
-    const unconfirmedRoiNotes = [];
-    const duplicateBatchNotes = [];
-    const seenSigs = new Map();
-    selectedGroups.forEach((g) => {
-      const sigParts = [];
-      let hasNonZeroVal = false;
-      const metrics = computeGroupMetrics(g);
-      const matched = metrics.filter(
-        (m) => m.protein === targetProtein && !(metric === "ratio" && m.blotId === g.refBlotId)
-      );
-      if (!matched.length) return;
-      const refBlotObj = g.refBlotId ? g.blots.find((b) => b.id === g.refBlotId) || null : null;
-      const hasValidRefBlot = Boolean(refBlotObj);
-      const hasAnyTargetQuant = matched.some((m) => m.netIntDen != null && Number.isFinite(m.netIntDen));
-      if (!hasAnyTargetQuant) {
-        missingTargetRoiGroups.push(g.name);
-        return;
-      }
-      if (metric === "ratio" && matched.every((m) => m.ratio == null)) {
-        if (!hasValidRefBlot) missingRefGroups.push(g.name);
-        else zeroRefGroups.push(g.name);
-        return;
-      }
-      const matchedBlotIds = new Set(matched.map((m) => m.blotId));
-      if (matchedBlotIds.size > 1) {
-        duplicateProteinGroups.push(`${g.name}（${matchedBlotIds.size} 張同名「${targetProtein}」）`);
-      }
-      if (matched.some((m) => !m.roiConfirmed)) {
-        unconfirmedRoiNotes.push(`${g.name}（${targetProtein}）`);
-      }
-      if (metric === "ratio" && refBlotObj && refBlotObj.roiConfirmed === false) {
-        unconfirmedRoiNotes.push(`${g.name}（內參 ${(refBlotObj.name || "").trim() || "未命名蛋白"}）`);
-      }
-      let droppedLanes = 0;
-      let missingRoiLanes = 0;
-      matched.forEach((m) => {
-        const val = metric === "ratio" ? m.ratio : m.netIntDen;
-        if (val != null && Number.isFinite(val)) {
-          sigParts.push(`${m.group}:${val}`);
-          if (Math.abs(val) > 1e-12) hasNonZeroVal = true;
-          records.push({
-            group: m.group,
-            value: val,
-            batchId: g.id,
-            batchName: g.name,
-            laneName: m.laneName,
-            pairId: g.enablePairId ? m.pairId : "",
-            pairEnabled: Boolean(g.enablePairId),
-          });
-        } else if (m.netIntDen == null || !Number.isFinite(m.netIntDen)) {
-          missingRoiLanes += 1;
-        } else if (metric === "ratio" && m.netIntDen != null && hasValidRefBlot) {
-          droppedLanes += 1;
+    // 依序收集各選定蛋白的跨圖組記錄
+    const collectedInputs = selectedProteins.map((pName) =>
+      collectProteinStatsInput(selectedGroups, pName, metric)
+    );
+    const expGroups = [];
+    const expGroupSet = new Set();
+    collectedInputs.forEach((inp) => {
+      inp.records.forEach((r) => {
+        if (!expGroupSet.has(r.group)) {
+          expGroupSet.add(r.group);
+          expGroups.push(r.group);
         }
       });
-      if (missingRoiLanes > 0) {
-        missingPartialRoiNotes.push(`${g.name}（缺 ${missingRoiLanes} 道 ROI）`);
-      }
-      if (droppedLanes > 0) {
-        droppedRefLaneNotes.push(`${g.name}（${droppedLanes} 道）`);
-      }
-      if (sigParts.length && hasNonZeroVal) {
-        const sig = sigParts.join("|");
-        if (seenSigs.has(sig)) duplicateBatchNotes.push(`${g.name} 與 ${seenSigs.get(sig)}`);
-        else seenSigs.set(sig, g.name);
-      }
     });
-
-    const expGroups = [...new Set(records.map((r) => r.group))];
 
     // 雙向組數防呆：
     // - 剛好 2 組：自動切換為 t-test 並停用 ANOVA 選項
@@ -3874,17 +4638,18 @@
         ? "Welch / Brown-Forsythe ANOVA"
         : "One-way ANOVA";
     const logSuffix = useLog2 ? " [Log2 尺度]" : "";
+    const multiPrefix = isMultiSelection ? `各蛋白獨立 ${anovaPrefix}` : anovaPrefix;
     if (subtitleEl) {
       if (testMethod === "anova_tukey") {
         subtitleEl.textContent = activeWelchAnova
-          ? `${anovaPrefix} + Dunnett's T3 兩兩互相比較${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`
-          : `${anovaPrefix} + Tukey-Kramer 兩兩互相比較${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`;
+          ? `${multiPrefix} + Dunnett's T3 兩兩互相比較${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`
+          : `${multiPrefix} + Tukey-Kramer 兩兩互相比較${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`;
       } else if (testMethod === "anova_dunnett") {
         subtitleEl.textContent = activeWelchAnova
-          ? `${anovaPrefix} + Dunnett's T3 多重比較（vs 對照組）${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`
-          : `${anovaPrefix} + Dunnett's 多重比較（vs 對照組）${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`;
+          ? `${multiPrefix} + Dunnett's T3 多重比較（vs 對照組）${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`
+          : `${multiPrefix} + Dunnett's 多重比較（vs 對照組）${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`;
       } else {
-        subtitleEl.textContent = `雙尾 ${isPaired ? "Paired" : "Welch's"} t 檢定（vs 對照組）${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`;
+        subtitleEl.textContent = `${isMultiSelection ? "各蛋白獨立 " : ""}雙尾 ${isPaired ? "Paired" : "Welch's"} t 檢定（vs 對照組）${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`;
       }
     }
     if (pHeadEl) {
@@ -3914,25 +4679,35 @@
     const chartWrap = document.getElementById("statsChartWrap");
     const summaryBody = document.getElementById("statsSummaryBody");
 
-    if (!records.length) {
+    const validInputs = collectedInputs.filter((inp) => inp.records.length > 0);
+    if (!selectedProteins.length || !validInputs.length) {
+      const firstInp = collectedInputs[0];
+      const missingTargetRoiGroups = firstInp?.missingTargetRoiGroups || [];
+      const zeroRefGroups = firstInp?.zeroRefGroups || [];
+      const missingRefGroups = firstInp?.missingRefGroups || [];
+      const targetLabel = selectedProteins.join("、");
       chartWrap.innerHTML = `<div style="color:#64748b;padding:48px;margin:auto;">${
-        metric === "ratio" && !proteinOptions.length && refOnlyProteins.length
-          ? "所選圖組目前僅包含內參蛋白，在「目標 / 內參比值」模式下無法計算比值；請上傳目標蛋白，或改選「扣除背景原始灰階值」以檢視內參穩定度。"
-          : missingTargetRoiGroups.length && !zeroRefGroups.length && !missingRefGroups.length
-            ? `目標蛋白「${escapeHtml(targetProtein)}」尚未拉出測量框（ROI），無法取得定量數據；請回到「條帶分析與定量」完成框選。`
-            : zeroRefGroups.length
-              ? "所選圖組已指定內參，但內參條帶尚未拉出 ROI 或扣除背景後淨灰階皆為 0，無法計算比值；請回到「條帶分析與定量」檢查內參框選與極性設定。"
-              : missingRefGroups.length
-                ? "所選圖組皆未指定「內參基準」，請先於「條帶分析與定量」選擇內參，或改選「扣除背景原始灰階值」。"
-                : "請先上傳條帶圖片並確認所選圖組包含定量數據"
+        proteinOptions.length && !selectedProteins.length
+          ? "請於左側「目標蛋白」清單至少勾選 1 個蛋白以顯示統計圖表。"
+          : metric === "ratio" && !proteinOptions.length && refOnlyProteins.length
+            ? "所選圖組目前僅包含內參蛋白，在「目標 / 內參比值」模式下無法計算比值；請上傳目標蛋白，或改選「扣除背景原始灰階值」以檢視內參穩定度。"
+            : missingTargetRoiGroups.length && !zeroRefGroups.length && !missingRefGroups.length
+              ? `目標蛋白「${escapeHtml(targetLabel)}」尚未拉出測量框（ROI），無法取得定量數據；請回到「條帶分析與定量」完成框選。`
+              : zeroRefGroups.length
+                ? "所選圖組已指定內參，但內參條帶尚未拉出 ROI 或扣除背景後淨灰階皆為 0，無法計算比值；請回到「條帶分析與定量」檢查內參框選與極性設定。"
+                : missingRefGroups.length
+                  ? "所選圖組皆未指定「內參基準」，請先於「條帶分析與定量」選擇內參，或改選「扣除背景原始灰階值」。"
+                  : "請先上傳條帶圖片並確認所選圖組包含定量數據"
       }</div>`;
       summaryBody.innerHTML = "";
+      if (proteinColHead) proteinColHead.hidden = true;
+      if (pairwiseProteinHead) pairwiseProteinHead.hidden = true;
       if (anovaBanner) anovaBanner.hidden = true;
       if (recommendBox) recommendBox.hidden = true;
       if (warningsBox) {
         const emptyWarns = [];
         if (missingTargetRoiGroups.length) {
-          emptyWarns.push(`以下圖組的目標蛋白「${targetProtein}」尚未拉出測量框（ROI）：${missingTargetRoiGroups.join("、")}。`);
+          emptyWarns.push(`以下圖組的目標蛋白「${targetLabel}」尚未拉出測量框（ROI）：${missingTargetRoiGroups.join("、")}。`);
         }
         if (missingRefGroups.length) {
           emptyWarns.push(`以下圖組尚未指定「內參基準」：${missingRefGroups.join("、")}。`);
@@ -3953,81 +4728,230 @@
       return;
     }
 
-    const laneOrderIncomplete = Boolean(droppedRefLaneNotes.length || missingPartialRoiNotes.length);
-    const statsResult = window.BlotStats.summarizeGroups(
-      records,
-      controlGroup,
-      {
-        normalize,
-        perBatchNorm,
-        useLog2,
-        isPaired,
-        useGG,
-        useWelchAnova: activeWelchAnova,
-        testMethod,
-        laneOrderIncomplete,
-      }
-    );
-    const { summaries, anova, brownForsythe, pairwise, warnings, recommendation } = statsResult;
+    const proteinEntries = validInputs.map((inp) => {
+      const laneOrderIncomplete = Boolean(inp.droppedRefLaneNotes.length || inp.missingPartialRoiNotes.length);
+      const statsResult = window.BlotStats.summarizeGroups(
+        inp.records,
+        controlGroup,
+        {
+          normalize,
+          perBatchNorm,
+          useLog2,
+          isPaired,
+          useGG,
+          useWelchAnova: activeWelchAnova,
+          testMethod,
+          laneOrderIncomplete,
+        }
+      );
+      return { protein: inp.protein, input: inp, statsResult };
+    });
+
+    const isMultiChart = proteinEntries.length > 1;
+    const primaryEntry = proteinEntries[0];
+    const primaryResult = primaryEntry.statsResult;
+
+    const formatSingleTestMethodLabel = (res) => {
+      const effPrefix = res.isPaired
+        ? res.useGG
+          ? "RM-ANOVA (GG)"
+          : "RM-ANOVA"
+        : res.useWelchAnova
+          ? "Welch / Brown-Forsythe ANOVA"
+          : "One-way ANOVA";
+      return res.testMethod === "welch"
+        ? res.isPaired
+          ? "Paired t-test（雙尾配對 t 檢定）"
+          : "Welch's t-test（雙尾獨立樣本 t 檢定）"
+        : res.testMethod === "anova_tukey"
+          ? res.useWelchAnova
+            ? "Welch / Brown-Forsythe ANOVA + Dunnett's T3（兩兩比較）"
+            : `${effPrefix} + Tukey-Kramer（兩兩比較）`
+          : res.useWelchAnova
+            ? "Welch / Brown-Forsythe ANOVA + Dunnett's T3（vs 對照組）"
+            : `${effPrefix} + Dunnett's（vs 對照組）`;
+    };
+
+    const formatShortMethodTag = (res) => {
+      if (res.testMethod === "welch") return res.isPaired ? "Paired t" : "Welch t";
+      if (res.testMethod === "anova_tukey") return res.useWelchAnova ? "Dunnett's T3" : "Tukey";
+      return res.useWelchAnova ? "Dunnett's T3" : "Dunnett";
+    };
 
     if (recommendBox) {
-      if (recommendation && recommendation.title) {
-        const icon = recommendation.matched ? "✓" : "🧭";
-        recommendBox.classList.toggle("is-matched", Boolean(recommendation.matched));
-        recommendBox.innerHTML = `
-          <div class="stats-recommend-head">
-            <span class="stats-recommend-title">${icon} ${escapeHtml(recommendation.title)}</span>
-            <span class="stats-recommend-meta">${escapeHtml(recommendation.meta)}</span>
-          </div>
-          <div class="stats-recommend-detail">${escapeHtml(recommendation.detail)}</div>`;
-        recommendBox.hidden = false;
+      if (!isMultiChart) {
+        const recommendation = primaryResult.recommendation;
+        if (recommendation && recommendation.title) {
+          const icon = recommendation.matched ? "✓" : "🧭";
+          recommendBox.classList.toggle("is-matched", Boolean(recommendation.matched));
+          recommendBox.innerHTML = `
+            <div class="stats-recommend-head">
+              <span class="stats-recommend-title">${icon} ${escapeHtml(recommendation.title)}</span>
+              <span class="stats-recommend-meta">${escapeHtml(recommendation.meta)}</span>
+            </div>
+            <div class="stats-recommend-detail">${escapeHtml(recommendation.detail)}</div>`;
+          recommendBox.hidden = false;
+        } else {
+          recommendBox.classList.remove("is-matched");
+          recommendBox.innerHTML = "";
+          recommendBox.hidden = true;
+        }
       } else {
-        recommendBox.classList.remove("is-matched");
-        recommendBox.innerHTML = "";
-        recommendBox.hidden = true;
+        const recItems = proteinEntries
+          .map((pe) => ({ protein: pe.protein, rec: pe.statsResult.recommendation }))
+          .filter((it) => it.rec && it.rec.title);
+        if (recItems.length) {
+          const unmatchedItems = recItems.filter((it) => !it.rec.matched);
+          const allMatched = unmatchedItems.length === 0;
+          recommendBox.classList.toggle("is-matched", allMatched);
+          if (allMatched) {
+            const uniqueTitles = [...new Set(recItems.map((it) => it.rec.title))];
+            const titleText =
+              uniqueTitles.length === 1
+                ? uniqueTitles[0]
+                : `目前設定符合全部 ${proteinEntries.length} 個蛋白之統計建議`;
+            const metaText = `共 ${proteinEntries.length} 個蛋白合併繪圖（各自獨立統計） · 全部通過檢定前提檢查`;
+            const detailHtml =
+              uniqueTitles.length === 1
+                ? escapeHtml(recItems[0].rec.detail)
+                : recItems
+                    .map((it) => `<div><b>[${escapeHtml(it.protein)}]</b> ${escapeHtml(it.rec.title)}（${escapeHtml(it.rec.meta)}）</div>`)
+                    .join("");
+            recommendBox.innerHTML = `
+              <div class="stats-recommend-head">
+                <span class="stats-recommend-title">✓ ${escapeHtml(titleText)}</span>
+                <span class="stats-recommend-meta">${escapeHtml(metaText)}</span>
+              </div>
+              <div class="stats-recommend-detail">${detailHtml}</div>`;
+          } else {
+            const firstUnmatched = unmatchedItems[0];
+            const titleText =
+              unmatchedItems.length === 1
+                ? `[${firstUnmatched.protein}] ${firstUnmatched.rec.title}`
+                : `${unmatchedItems.length} / ${proteinEntries.length} 個蛋白建議調整統計設定（含 ${unmatchedItems.map((u) => u.protein).join("、")}）`;
+            const metaText = `共 ${proteinEntries.length} 個蛋白合併繪圖（各自獨立統計） · ${unmatchedItems.length} 個蛋白未符合建議`;
+            const detailHtml = unmatchedItems
+              .map(
+                (u) =>
+                  `<div><b>[${escapeHtml(u.protein)}]</b> ${escapeHtml(u.rec.title)}（${escapeHtml(u.rec.meta)}）：${escapeHtml(u.rec.detail)}</div>`
+              )
+              .join("");
+            recommendBox.innerHTML = `
+              <div class="stats-recommend-head">
+                <span class="stats-recommend-title">🧭 ${escapeHtml(titleText)}</span>
+                <span class="stats-recommend-meta">${escapeHtml(metaText)}</span>
+              </div>
+              <div class="stats-recommend-detail">${detailHtml}</div>`;
+          }
+          recommendBox.hidden = false;
+        } else {
+          recommendBox.classList.remove("is-matched");
+          recommendBox.innerHTML = "";
+          recommendBox.hidden = true;
+        }
       }
     }
 
-    const allWarnings = [...(warnings || [])];
-    if (duplicateBatchNotes.length) {
-      allWarnings.unshift(
-        `偵測到數據完全相同的圖組（${duplicateBatchNotes.join("、")}），可能是複製圖組造成偽重複（pseudoreplication），請確認它們是獨立實驗，否則請取消勾選其一。`
-      );
+    const allWarnings = [];
+    const seenWarnSet = new Set();
+    const pushWarn = (msg) => {
+      if (msg && !seenWarnSet.has(msg)) {
+        seenWarnSet.add(msg);
+        allWarnings.push(msg);
+      }
+    };
+
+    const skippedProteins = collectedInputs.filter((inp) => !inp.records.length).map((inp) => inp.protein);
+    if (skippedProteins.length) {
+      pushWarn(`以下已勾選蛋白缺少有效定量數據，已略過合併繪圖：${skippedProteins.join("、")}。`);
     }
-    if (unconfirmedRoiNotes.length) {
-      allWarnings.unshift(
-        `以下條帶仍使用上傳時的預設 ROI（尚未手動拖曳確認），定量與統計結果可能不準確：${unconfirmedRoiNotes.join("、")}。`
-      );
-    }
-    if (duplicateProteinGroups.length) {
-      allWarnings.unshift(
-        `偵測到同一圖組內有多張同名蛋白，已合併計入樣本數 n：${duplicateProteinGroups.join("、")}。若非刻意合併，請返回「條帶分析與定量」修改重複的蛋白名稱。`
-      );
-    }
-    if (droppedRefLaneNotes.length) {
-      allWarnings.unshift(
-        `部分泳道因內參淨灰階為 0（或內參缺 ROI）無法計算比值，已排除於統計外：${droppedRefLaneNotes.join("、")}。請返回檢查內參框選與條帶極性。`
-      );
-    }
-    if (missingPartialRoiNotes.length) {
-      allWarnings.unshift(
-        `以下圖組的目標蛋白「${targetProtein}」僅完成部分框選（多框模式尚有未拉出的測量框），缺框泳道已排除於統計外：${missingPartialRoiNotes.join("、")}。請返回「條帶分析與定量」完成全部測量框。`
-      );
-    }
-    if (missingTargetRoiGroups.length) {
-      allWarnings.unshift(
-        `以下圖組的目標蛋白「${targetProtein}」尚未拉出測量框（ROI），已略過：${missingTargetRoiGroups.join("、")}。`
-      );
-    }
-    if (zeroRefGroups.length) {
-      allWarnings.unshift(
-        `以下圖組的內參條帶無有效定量值（可能已清除 ROI 或淨值為 0），已略過：${zeroRefGroups.join("、")}。`
-      );
-    }
-    if (missingRefGroups.length) {
-      allWarnings.unshift(
-        `以下圖組尚未指定「內參基準」，已自動略過以避免將原始灰階與比值混算：${missingRefGroups.join("、")}。若無內參，請改選「扣除背景原始灰階值」。`
-      );
+
+    proteinEntries.forEach(({ protein: pName, input: inp, statsResult }) => {
+      const pTag = isMultiChart ? `[${pName}] ` : "";
+      if (inp.missingRefGroups.length) {
+        pushWarn(
+          `以下圖組尚未指定「內參基準」，已自動略過以避免將原始灰階與比值混算：${inp.missingRefGroups.join("、")}。若無內參，請改選「扣除背景原始灰階值」。`
+        );
+      }
+      if (inp.zeroRefGroups.length) {
+        pushWarn(
+          `以下圖組的內參條帶無有效定量值（可能已清除 ROI 或淨值為 0），已略過：${inp.zeroRefGroups.join("、")}。`
+        );
+      }
+      if (inp.missingTargetRoiGroups.length) {
+        pushWarn(
+          `以下圖組的目標蛋白「${pName}」尚未拉出測量框（ROI），已略過：${inp.missingTargetRoiGroups.join("、")}。`
+        );
+      }
+      if (inp.missingPartialRoiNotes.length) {
+        pushWarn(
+          `以下圖組的目標蛋白「${pName}」僅完成部分框選（多框模式尚有未拉出的測量框），缺框泳道已排除於統計外：${inp.missingPartialRoiNotes.join("、")}。請返回「條帶分析與定量」完成全部測量框。`
+        );
+      }
+      if (inp.droppedRefLaneNotes.length) {
+        pushWarn(
+          `${pTag}部分泳道因內參淨灰階為 0（或內參缺 ROI）無法計算比值，已排除於統計外：${inp.droppedRefLaneNotes.join("、")}。請返回檢查內參框選與條帶極性。`
+        );
+      }
+      if (inp.duplicateProteinGroups.length) {
+        pushWarn(
+          `偵測到同一圖組內有多張同名蛋白，已合併計入樣本數 n：${inp.duplicateProteinGroups.join("、")}。若非刻意合併，請返回「條帶分析與定量」修改重複的蛋白名稱。`
+        );
+      }
+      if (inp.unconfirmedRoiNotes.length) {
+        pushWarn(
+          `以下條帶仍使用上傳時的預設 ROI（尚未手動拖曳確認），定量與統計結果可能不準確：${inp.unconfirmedRoiNotes.join("、")}。`
+        );
+      }
+      if (inp.duplicateBatchNotes.length) {
+        pushWarn(
+          `${pTag}偵測到數據完全相同的圖組（${inp.duplicateBatchNotes.join("、")}），可能是複製圖組造成偽重複（pseudoreplication），請確認它們是獨立實驗，否則請取消勾選其一。`
+        );
+      }
+      if (inp.statsTargetRefBitMismatch.length) {
+        pushWarn(
+          `${pTag}偵測到目標蛋白與內參的位元深度不一致：${inp.statsTargetRefBitMismatch.join("、")}。「目標 / 內參比值」會受 4–256 倍尺度倍率影響，跨圖組合併若未啟用逐批次歸一化或 Log2 轉換可能嚴重失真，建議統一使用同位元原圖。`
+        );
+      }
+      if (inp.statsTargetBitDepthGroups.size > 1) {
+        const desc = [...inp.statsTargetBitDepthGroups.entries()]
+          .sort((a, b) => a[0] - b[0])
+          .map(([bits, gSet]) => `${bits}-bit（${[...gSet].join("、")}）`)
+          .join(" vs ");
+        pushWarn(
+          `${pTag}偵測到所選圖組混用不同位元深度的目標蛋白圖片：${desc}。不同位元滿量程相差 4–256 倍，若使用「原始灰階值」、未啟用逐批次歸一化，或配對模式未勾選 Log2 轉換，將直接扭曲統計檢定；建議統一上傳相同位元原圖，或搭配逐批次歸一化 / Log2 轉換。`
+        );
+      }
+      (statsResult.warnings || []).forEach((w) => pushWarn(`${pTag}${w}`));
+    });
+
+    if (isMultiChart) {
+      const partialGroupProteins = proteinEntries
+        .filter((pe) => pe.statsResult.summaries.length < expGroups.length)
+        .map((pe) => pe.protein);
+      if (partialGroupProteins.length) {
+        pushWarn(`以下蛋白缺少部分實驗分組數據，圖中對應位置已留空：${partialGroupProteins.join("、")}。`);
+      }
+      const mixedMethodsCheck = new Set(proteinEntries.map((pe) => formatSingleTestMethodLabel(pe.statsResult)));
+      if (mixedMethodsCheck.size > 1) {
+        const desc = proteinEntries
+          .map((pe) => `${pe.protein}（${formatShortMethodTag(pe.statsResult)}）`)
+          .join("、");
+        pushWarn(`各蛋白有效分組數或變異狀態不同，已各自套用對應檢定法：${desc}。`);
+      }
+      if (!normalize) {
+        const perProtMax = proteinEntries
+          .map((pe) => Math.max(0, ...pe.statsResult.summaries.map((s) => s.mean)))
+          .filter((v) => v > 0);
+        if (perProtMax.length >= 2) {
+          const ratioSpread = Math.max(...perProtMax) / Math.min(...perProtMax);
+          if (ratioSpread > 10) {
+            pushWarn(
+              `多蛋白未歸一化數值尺度落差達 ${ratioSpread.toFixed(1)} 倍，共用 Y 軸可能使弱訊號蛋白柱體偏矮；建議勾選「依對照組均值歸一化」以便同圖呈現。`
+            );
+          }
+        }
+      }
     }
 
     if (warningsBox) {
@@ -4043,98 +4967,177 @@
     }
 
     if (anovaBanner) {
-      if ((testMethod === "anova_dunnett" || testMethod === "anova_tukey") && (anova || brownForsythe)) {
-        const fmtP = (p) => (p < 0.0001 ? "< 0.0001" : p.toFixed(4));
-        const fmtF = (f) => (Number.isFinite(f) ? f.toFixed(2) : "∞");
-        if (anova && anova.ggApplied) {
-          anovaBanner.textContent = `${anova.type} (ε=${anova.epsilon.toFixed(3)}): F(${anova.df1.toFixed(2)}, ${anova.df2.toFixed(2)}) = ${fmtF(anova.F)}, p = ${fmtP(anova.pValue)} (${anova.sig})`;
-        } else if ((anova && anova.unequalVar) || (!anova && brownForsythe)) {
-          const parts = [];
-          if (anova) {
-            parts.push(`Welch: W(${anova.df1}, ${Number.isFinite(anova.df2) ? anova.df2.toFixed(2) : "∞"}) = ${fmtF(anova.F)}, p = ${fmtP(anova.pValue)} (${anova.sig})`);
+      if (testMethod === "anova_dunnett" || testMethod === "anova_tukey") {
+        if (!isMultiChart) {
+          const txt = formatAnovaBannerText(primaryResult.anova, primaryResult.brownForsythe, false);
+          if (txt) {
+            anovaBanner.textContent = txt;
+            anovaBanner.style.whiteSpace = "";
+            anovaBanner.hidden = false;
+          } else {
+            anovaBanner.hidden = true;
           }
-          if (brownForsythe) {
-            parts.push(`Brown-Forsythe: F*(${brownForsythe.df1}, ${Number.isFinite(brownForsythe.df2) ? brownForsythe.df2.toFixed(2) : "∞"}) = ${fmtF(brownForsythe.F)}, p = ${fmtP(brownForsythe.pValue)} (${brownForsythe.sig})`);
-          }
-          anovaBanner.textContent = parts.join(" | ");
         } else {
-          const dfDeductNote =
-            anova.batchDfDeduct > 0
-              ? `（df2 已扣除跨批次對照組歸一化消耗之 ${anova.batchDfDeduct} 個自由度）`
-              : "";
-          anovaBanner.textContent = `${anova.type}: F(${anova.df1}, ${anova.df2}) = ${fmtF(anova.F)}, p = ${fmtP(anova.pValue)} (${anova.sig})${dfDeductNote}`;
+          const bannerParts = proteinEntries
+            .map((pe) => {
+              const t = formatAnovaBannerText(pe.statsResult.anova, pe.statsResult.brownForsythe, true);
+              return t ? `${pe.protein}: ${t}` : "";
+            })
+            .filter(Boolean);
+          if (bannerParts.length) {
+            anovaBanner.textContent = bannerParts.join(" ｜ ");
+            anovaBanner.style.whiteSpace = "normal";
+            anovaBanner.hidden = false;
+          } else {
+            anovaBanner.hidden = true;
+          }
         }
-        anovaBanner.hidden = false;
       } else {
         anovaBanner.hidden = true;
       }
     }
 
-    const chartTitle = normalize
-      ? `${targetProtein} 相對表達量`
+    const yLabel = normalize
+      ? "Relative Expression (Fold of Control)"
       : metric === "ratio"
-        ? `${targetProtein} 目標 / 內參比值`
-        : `${targetProtein} 淨灰階積分`;
-    lastStatsSvg = window.BlotStats.renderBarChartSvg(summaries, {
-      title: chartTitle,
-      yLabel: normalize ? "Relative Expression (Fold of Control)" : metric === "ratio" ? "Target / Reference Ratio" : "Net Integrated Density",
-      errorType,
-      showDots,
-      showPairLines,
-      canDrawPairLines: statsResult.canDrawPairLines,
-      showSig,
-      pairwise,
-      testMethod,
-    });
-    const effectiveAnovaPrefix = statsResult.isPaired
-      ? statsResult.useGG
-        ? "RM-ANOVA (GG)"
-        : "RM-ANOVA"
-      : statsResult.useWelchAnova
-        ? "Welch / Brown-Forsythe ANOVA"
-        : "One-way ANOVA";
-    const testMethodLabel =
-      statsResult.testMethod === "welch"
-        ? statsResult.isPaired
-          ? "Paired t-test（雙尾配對 t 檢定）"
-          : "Welch's t-test（雙尾獨立樣本 t 檢定）"
-        : statsResult.testMethod === "anova_tukey"
-          ? statsResult.useWelchAnova
-            ? "Welch / Brown-Forsythe ANOVA + Dunnett's T3（兩兩比較）"
-            : `${effectiveAnovaPrefix} + Tukey-Kramer（兩兩比較）`
-          : statsResult.useWelchAnova
-            ? "Welch / Brown-Forsythe ANOVA + Dunnett's T3（vs 對照組）"
-            : `${effectiveAnovaPrefix} + Dunnett's（vs 對照組）`;
+        ? "Target / Reference Ratio"
+        : "Net Integrated Density";
 
+    const perProteinMethodLabels = proteinEntries.map((pe) => formatSingleTestMethodLabel(pe.statsResult));
+    const uniqueMethodLabels = [...new Set(perProteinMethodLabels)];
+    const hasMixedMethods = uniqueMethodLabels.length > 1;
+    const anyUseWelchAnova = proteinEntries.some((pe) => pe.statsResult.useWelchAnova);
+    const anyUseGG = proteinEntries.some((pe) => pe.statsResult.useGG);
+    const anyApplyPerBatch = proteinEntries.some((pe) => pe.statsResult.applyPerBatch);
+    const anyAnovaMethod = proteinEntries.some(
+      (pe) => pe.statsResult.testMethod === "anova_dunnett" || pe.statsResult.testMethod === "anova_tukey"
+    );
+    const allWelchT = proteinEntries.every((pe) => pe.statsResult.testMethod === "welch");
+    const hasNonPairwiseProtein = proteinEntries.some((pe) => pe.statsResult.testMethod === "welch");
+
+    // 依實際各蛋白檢定結果校正頂部副標與摘要表 p 值欄名，避免混合 2 組（t-test）與 ≥3 組（ANOVA）時文案落差
+    if (subtitleEl) {
+      if (hasMixedMethods) {
+        const methodSummary = proteinEntries
+          .map((pe) => `${pe.protein}: ${formatShortMethodTag(pe.statsResult)}`)
+          .join("、");
+        subtitleEl.textContent = `各蛋白依有效分組數獨立檢定（${methodSummary}）${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`;
+      } else if (allWelchT) {
+        subtitleEl.textContent = `${isMultiChart ? "各蛋白獨立 " : ""}雙尾 ${primaryResult.isPaired ? "Paired" : "Welch's"} t 檢定（vs 對照組）${logSuffix}：* p<0.05, ** p<0.01, *** p<0.001, **** p<0.0001`;
+      }
+    }
+
+    if (!isMultiChart) {
+      lastStatsSvg = window.BlotStats.renderBarChartSvg(primaryResult.summaries, {
+        title: primaryEntry.protein,
+        yLabel,
+        errorType,
+        showDots,
+        showPairLines,
+        canDrawPairLines: primaryResult.canDrawPairLines,
+        showSig,
+        journalBw,
+        pairwise: primaryResult.pairwise,
+        testMethod,
+      });
+    } else {
+      lastStatsSvg = window.BlotStats.renderGroupedBarChartSvg(
+        proteinEntries.map((pe) => ({ protein: pe.protein, summaries: pe.statsResult.summaries })),
+        expGroups,
+        {
+          yLabel,
+          errorType,
+          showDots,
+          showSig,
+          journalBw,
+          testMethod,
+          hasNonPairwiseProtein,
+        }
+      );
+    }
+
+    if (pHeadEl) {
+      if (hasMixedMethods) {
+        pHeadEl.textContent = "p 值 (vs 對照組，依各蛋白檢定)";
+      } else if (allWelchT) {
+        pHeadEl.textContent = primaryResult.isPaired
+          ? "Paired t 檢定 p 值 (vs 對照組)"
+          : "Welch's t 檢定 p 值 (vs 對照組)";
+      } else if (anyUseWelchAnova && anyAnovaMethod) {
+        pHeadEl.textContent = "Dunnett T3 校正 p 值 (vs 對照組)";
+      } else if (primaryResult.testMethod === "anova_tukey") {
+        pHeadEl.textContent = "Tukey 校正 p 值 (vs 對照組)";
+      } else if (primaryResult.testMethod === "anova_dunnett") {
+        pHeadEl.textContent = "Dunnett 校正 p 值 (vs 對照組)";
+      }
+    }
+
+    const testMethodLabel = hasMixedMethods
+      ? `各蛋白依有效分組數各自檢定（${proteinEntries
+          .map((pe) => `${pe.protein}: ${formatShortMethodTag(pe.statsResult)}`)
+          .join("；")}）`
+      : uniqueMethodLabels[0];
+
+    const allExportRecords = proteinEntries.flatMap((pe) => pe.input.records);
     lastStatsExportData = {
-      protein: targetProtein,
-      summaries,
-      pairwise,
-      records,
+      isMultiProtein: isMultiChart,
+      protein: primaryEntry.protein,
+      proteins: proteinEntries.map((pe) => pe.protein),
+      summaries: primaryResult.summaries,
+      pairwise: primaryResult.pairwise,
+      records: primaryEntry.input.records,
+      pairedMatrix: primaryResult.pairedMatrix || null,
+      proteinEntries: proteinEntries.map((pe) => ({
+        protein: pe.protein,
+        summaries: pe.statsResult.summaries,
+        anova: pe.statsResult.anova,
+        brownForsythe: pe.statsResult.brownForsythe,
+        pairwise: pe.statsResult.pairwise,
+        pairedMatrix: pe.statsResult.pairedMatrix || null,
+        pairedCollapsedTechReps: pe.statsResult.pairedCollapsedTechReps,
+        displayScaleDiffersFromStat: pe.statsResult.displayScaleDiffersFromStat,
+        testMethod: pe.statsResult.testMethod,
+        testMethodLabel: formatSingleTestMethodLabel(pe.statsResult),
+        shortMethodTag: formatShortMethodTag(pe.statsResult),
+        useWelchAnova: pe.statsResult.useWelchAnova,
+        useGG: pe.statsResult.useGG,
+        applyPerBatch: pe.statsResult.applyPerBatch,
+        batchDfDeduct: pe.statsResult.batchDfDeduct || 0,
+        log2Blocked: Boolean(pe.statsResult.log2Blocked),
+        records: pe.input.records,
+        exportRecords: Array.isArray(pe.statsResult.exportRecords) ? pe.statsResult.exportRecords : [],
+      })),
       meta: {
         metric,
-        testMethod: statsResult.testMethod,
+        testMethod: hasMixedMethods ? "mixed" : primaryResult.testMethod,
         testMethodLabel,
-        isPaired: statsResult.isPaired,
-        useGG: statsResult.useGG,
-        useWelchAnova: statsResult.useWelchAnova,
-        useLog2: statsResult.useLog2,
+        hasMixedMethods,
+        isPaired: primaryResult.isPaired,
+        useGG: anyUseGG,
+        useWelchAnova: anyUseWelchAnova,
+        useLog2: primaryResult.useLog2,
         normalize,
-        applyPerBatch: statsResult.applyPerBatch,
-        batchDfDeduct: statsResult.batchDfDeduct || 0,
-        pairedCollapsedTechReps: statsResult.pairedCollapsedTechReps,
-        pairMode: statsResult.pairMode,
-        hasAnyPairId: records.some((r) => Boolean(r.pairEnabled)),
-        statScaleMode: statsResult.statScaleMode,
-        displayScaleDiffersFromStat: statsResult.displayScaleDiffersFromStat,
+        applyPerBatch: anyApplyPerBatch,
+        batchDfDeduct: primaryResult.batchDfDeduct || 0,
+        pairedCollapsedTechReps: proteinEntries.some((pe) => pe.statsResult.pairedCollapsedTechReps),
+        pairMode: proteinEntries.map((pe) => pe.statsResult.pairMode).find(Boolean) || null,
+        hasAnyPairId: allExportRecords.some((r) => Boolean(r.pairEnabled)),
+        statScaleMode: primaryResult.useLog2
+          ? "log2"
+          : !primaryResult.isPaired && anyApplyPerBatch
+            ? "per_batch_norm"
+            : "raw",
+        displayScaleDiffersFromStat: proteinEntries.some((pe) => pe.statsResult.displayScaleDiffersFromStat),
         controlGroup,
       },
     };
     chartWrap.innerHTML = lastStatsSvg.svg;
 
-    summaryBody.innerHTML = summaries
-      .map(
-        (s) => `
+    if (proteinColHead) proteinColHead.hidden = !isMultiChart;
+    if (!isMultiChart) {
+      summaryBody.innerHTML = primaryResult.summaries
+        .map(
+          (s) => `
       <tr>
         <td><b>${escapeHtml(s.group)}</b></td>
         <td class="num-cell">${s.n}</td>
@@ -4144,24 +5147,58 @@
         <td class="num-cell">${s.pValue != null ? (s.pValue < 0.0001 ? "< 0.0001" : s.pValue.toFixed(4)) : "—"}</td>
         <td><b>${escapeHtml(s.sig)}</b></td>
       </tr>`
-      )
-      .join("");
+        )
+        .join("");
+    } else {
+      summaryBody.innerHTML = proteinEntries
+        .flatMap((pe, pIdx) => {
+          const st = window.BlotStats.getGroupedSeriesStyle
+            ? window.BlotStats.getGroupedSeriesStyle(pIdx, journalBw)
+            : { fill: "#0f766e", stroke: "#0f172a" };
+          const swatch = `<span class="stats-protein-swatch" style="background:${st.fill};border-color:${st.stroke};"></span>`;
+          const methodTag = formatShortMethodTag(pe.statsResult);
+          const methodBadge = hasMixedMethods
+            ? ` <span class="tag-pill tag-method" title="${escapeHtml(formatSingleTestMethodLabel(pe.statsResult))}">${escapeHtml(methodTag)}</span>`
+            : "";
+          return pe.statsResult.summaries.map(
+            (s) => `
+      <tr>
+        <td>${swatch}<b>${escapeHtml(pe.protein)}</b>${methodBadge}</td>
+        <td><b>${escapeHtml(s.group)}</b></td>
+        <td class="num-cell">${s.n}</td>
+        <td class="num-cell">${s.mean.toFixed(4)}</td>
+        <td class="num-cell">${s.sd.toFixed(4)}</td>
+        <td class="num-cell">${s.sem.toFixed(4)}</td>
+        <td class="num-cell" title="${escapeHtml(methodTag)}">${s.pValue != null ? (s.pValue < 0.0001 ? "< 0.0001" : s.pValue.toFixed(4)) : "—"}</td>
+        <td><b>${escapeHtml(s.sig)}</b></td>
+      </tr>`
+          );
+        })
+        .join("");
+    }
 
     if (pairwiseCard && pairwiseBody) {
-      if (testMethod === "anova_tukey" && pairwise.length) {
-        const showStatDiffCol = Boolean(statsResult.displayScaleDiffersFromStat);
+      const pairwiseEntries = proteinEntries.filter(
+        (pe) => Array.isArray(pe.statsResult.pairwise) && pe.statsResult.pairwise.length > 0
+      );
+      const allPairwiseRows = pairwiseEntries.flatMap((pe) =>
+        pe.statsResult.pairwise.map((p) => ({ protein: pe.protein, ...p }))
+      );
+      if (testMethod === "anova_tukey" && allPairwiseRows.length) {
+        const pairwiseUsesT3 = pairwiseEntries.some((pe) => pe.statsResult.useWelchAnova);
+        const showStatDiffCol = Boolean(pairwiseEntries.some((pe) => pe.statsResult.displayScaleDiffersFromStat));
         const scaleNote = useLog2
           ? "（檢定採 Log2 尺度，已並列顯示線性與 Log2 均值差）"
           : showStatDiffCol
             ? "（檢定採原始未歸一化尺度，已並列顯示歸一化與檢定尺度均值差）"
             : "";
         if (pairwiseTitle) {
-          pairwiseTitle.textContent = statsResult.useWelchAnova
+          pairwiseTitle.textContent = pairwiseUsesT3
             ? "Dunnett's T3 兩兩互相比較結果"
             : "Tukey-Kramer 兩兩互相比較結果";
         }
         if (pairwiseSub) {
-          pairwiseSub.textContent = statsResult.useWelchAnova
+          pairwiseSub.textContent = pairwiseUsesT3
             ? `不假設等變異數：以 Welch-Satterthwaite 自由度與 Studentized Maximum Modulus 積分計算校正 p 值${scaleNote}`
             : `精確 Studentized Range 分布積分計算之多重比較校正 p 值${scaleNote}`;
         }
@@ -4176,13 +5213,15 @@
           pairwiseStatDiffHead.hidden = !showStatDiffCol;
           pairwiseStatDiffHead.textContent = useLog2 ? "Log2 均值差 (檢定)" : "原始尺度均值差 (檢定)";
         }
-        if (pairwiseStatHead) pairwiseStatHead.textContent = statsResult.useWelchAnova ? "t 值 (Welch)" : "q 值";
-        if (pairwisePHead) pairwisePHead.textContent = statsResult.useWelchAnova ? "Dunnett T3 校正 p 值" : "Tukey 校正 p 值";
+        if (pairwiseStatHead) pairwiseStatHead.textContent = pairwiseUsesT3 ? "t 值 (Welch)" : "q 值";
+        if (pairwisePHead) pairwisePHead.textContent = pairwiseUsesT3 ? "Dunnett T3 校正 p 值" : "Tukey 校正 p 值";
+        if (pairwiseProteinHead) pairwiseProteinHead.hidden = !isMultiChart;
         pairwiseCard.hidden = false;
-        pairwiseBody.innerHTML = pairwise
+        pairwiseBody.innerHTML = allPairwiseRows
           .map(
             (p) => `
           <tr>
+            ${isMultiChart ? `<td><b>${escapeHtml(p.protein)}</b></td>` : ""}
             <td><b>${escapeHtml(p.groupA)}</b> vs <b>${escapeHtml(p.groupB)}</b></td>
             <td class="num-cell">${p.meanDiff.toFixed(4)}</td>
             ${showStatDiffCol ? `<td class="num-cell">${p.statMeanDiff.toFixed(4)}</td>` : ""}
@@ -4193,6 +5232,7 @@
           )
           .join("");
       } else {
+        if (pairwiseProteinHead) pairwiseProteinHead.hidden = true;
         pairwiseCard.hidden = true;
         pairwiseBody.innerHTML = "";
       }
@@ -4278,18 +5318,28 @@
       if (grp.lanes.length > grp.laneCount) {
         grp.lanes = grp.lanes.slice(0, grp.laneCount);
       }
-      grp.blots = (Array.isArray(g?.blots) ? g.blots : []).filter((b) => hasBlotImageSource(b)).map((b) => {
+      grp.blots = (Array.isArray(g?.blots) ? g.blots : []).filter((b) => hasBlotImageSource(b) || b?.assetMissing).map((b) => {
         const merged = {
           role: "target",
           visibleInLayout: true,
           polarity: "dark",
           bgMode: "profile_baseline",
           rollingRadius: 100,
+          quantChannel: "luma",
           quant: [],
           ...b,
           id: b.id || uid("blot"),
           adj: { brightness: 0, contrast: 0, rotate: 0, rotate90: 0, flipH: false, invert: false, ...(b.adj || {}) },
         };
+        if (!["luma", "r", "g", "b"].includes(merged.quantChannel)) {
+          merged.quantChannel = "luma";
+        }
+        if (merged.defaultOrientationAdj && typeof merged.defaultOrientationAdj === "object") {
+          merged.defaultOrientationAdj = {
+            rotate90: ((Number(merged.defaultOrientationAdj.rotate90 || 0) % 360) + 360) % 360,
+            flipH: Boolean(merged.defaultOrientationAdj.flipH),
+          };
+        }
         if (merged.thumbDataUrl) {
           merged.thumbDataUrl = sanitizeImageUrl(merged.thumbDataUrl);
         }
@@ -4317,6 +5367,10 @@
           merged.roiConfirmedRotate = Number(merged.adj.rotate || 0);
         }
         syncRoisFromStripBoxes(merged, grp);
+        if (Array.isArray(merged.stripBoxes)) {
+          merged.stripBoxes.forEach((sb) => clampUnrotatedStripBox(sb));
+          syncRoisFromStripBoxes(merged, grp);
+        }
         return merged;
       });
       return grp;
@@ -4485,6 +5539,7 @@
     for (let idx = 0; idx < totalEntries && pos + 46 <= cdBuf.byteLength; idx++) {
       if (cdView.getUint32(pos, true) !== 0x02014b50) break;
       const method = cdView.getUint16(pos + 10, true);
+      const crc32 = cdView.getUint32(pos + 16, true);
       const compSize = cdView.getUint32(pos + 20, true);
       const uncompSize = cdView.getUint32(pos + 24, true);
       const nameLen = cdView.getUint16(pos + 28, true);
@@ -4492,7 +5547,7 @@
       const commentLen = cdView.getUint16(pos + 32, true);
       const localOffset = cdView.getUint32(pos + 42, true);
       const name = decoder.decode(new Uint8Array(cdBuf, pos + 46, nameLen));
-      entries.set(name, { method, compSize, uncompSize, localOffset });
+      entries.set(name, { method, crc32, compSize, uncompSize, localOffset });
       pos += 46 + nameLen + extraLen + commentLen;
     }
 
@@ -4507,11 +5562,24 @@
       const lNameLen = lhv.getUint16(26, true);
       const lExtraLen = lhv.getUint16(28, true);
       const dataStart = meta.localOffset + 30 + lNameLen + lExtraLen;
+      if (dataStart + meta.compSize > file.size) {
+        throw new Error(`ZIP 項目資料截斷或損毀：${name}`);
+      }
       const slice = file.slice(dataStart, dataStart + meta.compSize, mime);
-      if (meta.method === 0) return slice;
+      if (meta.method === 0) {
+        const actualCrc = await crc32Blob(slice);
+        if (actualCrc !== meta.crc32) {
+          throw new Error(`ZIP 備份項目校驗碼（CRC32）不符，檔案可能已損毀：${name}`);
+        }
+        return slice;
+      }
       if (meta.method === 8 && typeof DecompressionStream !== "undefined") {
         const stream = slice.stream().pipeThrough(new DecompressionStream("deflate-raw"));
         const raw = await new Response(stream).arrayBuffer();
+        const actualCrc = crc32Update(0, new Uint8Array(raw));
+        if (actualCrc !== meta.crc32) {
+          throw new Error(`ZIP 備份項目校驗碼（CRC32）不符，檔案可能已損毀：${name}`);
+        }
         return new Blob([raw], { type: mime });
       }
       throw new Error(`不支援的 ZIP 項目壓縮格式（method=${meta.method}）`);
@@ -4630,7 +5698,9 @@
           let rid = rawRefKey ? raw16RefToId.get(rawRefKey) : null;
           if (!rid) {
             const raw16Arr = await ensureRaw16Loaded(b, false);
-            if (raw16Arr && raw16Arr.length === b.width * b.height) {
+            const expectedPx = b.width * b.height;
+            if (raw16Arr && (raw16Arr.length === expectedPx || raw16Arr.length === expectedPx * 3)) {
+              if (raw16Arr.length === expectedPx * 3) copy.raw16Channels = 3;
               rid = `raw16_${++uniqueRaw16}`;
               if (rawRefKey) raw16RefToId.set(rawRefKey, rid);
               const u8 = new Uint8Array(raw16Arr.buffer, raw16Arr.byteOffset, raw16Arr.byteLength);
@@ -4774,8 +5844,10 @@
           if (copy.assetId) {
             if (assetIdToKey.has(copy.assetId)) {
               copy.imgAssetKey = assetIdToKey.get(copy.assetId);
+              delete copy.assetMissing;
             } else if (assetIdToFallbackBlob.has(copy.assetId)) {
               copy._imgBlob = assetIdToFallbackBlob.get(copy.assetId);
+              delete copy.assetMissing;
             }
             delete copy.assetId;
           }
@@ -4783,9 +5855,11 @@
             if (raw16IdToKey.has(copy.raw16AssetId)) {
               copy.raw16AssetKey = raw16IdToKey.get(copy.raw16AssetId);
               copy.hasRaw16 = true;
+              delete copy.raw16Missing;
             } else if (raw16IdToFallback.has(copy.raw16AssetId)) {
               copy.raw16 = raw16IdToFallback.get(copy.raw16AssetId);
               copy.hasRaw16 = true;
+              delete copy.raw16Missing;
             } else {
               copy.hasRaw16 = false;
             }
@@ -4897,13 +5971,19 @@
   function bindEvents() {
     // Navigation
     document.querySelectorAll(".nav-item").forEach((btn) => {
-      btn.addEventListener("click", () => switchView(btn.dataset.view));
+      btn.addEventListener("click", () => {
+        if (isBusyBackup || isUploadingFiles) {
+          return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
+        }
+        switchView(btn.dataset.view);
+      });
     });
 
     // Group Management
     document.getElementById("groupList").addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-group-id]");
       if (!btn) return;
+      if (isBusyBackup || isUploadingFiles) return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
       await flushPendingRotateQuant();
       clearPendingBoxAngleState();
       state.activeGroupId = btn.dataset.groupId;
@@ -4913,6 +5993,7 @@
     });
 
     document.getElementById("addGroupBtn").addEventListener("click", () => {
+      if (isBusyBackup || isUploadingFiles) return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
       const g = createEmptyGroup(`實驗圖組 ${state.groups.length + 1}`);
       state.groups.push(g);
       state.activeGroupId = g.id;
@@ -4943,6 +6024,7 @@
     });
 
     document.getElementById("duplicateGroupBtn").addEventListener("click", async () => {
+      if (isBusyBackup || isUploadingFiles) return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
       await flushPendingRotateQuant();
       const grp = getActiveGroup();
       if (!grp) return;
@@ -4980,6 +6062,7 @@
     });
 
     document.getElementById("deleteGroupBtn").addEventListener("click", () => {
+      if (isBusyBackup || isUploadingFiles) return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
       if (state.groups.length <= 1) {
         showToast("至少需保留一個圖組");
         return;
@@ -5011,6 +6094,7 @@
     document.getElementById("exportBackupBtn").addEventListener("click", async () => {
       if (isBusyBackup || isUploadingFiles) return showToast("目前有其他匯入或備份作業正在執行，請稍候...");
       isBusyBackup = true;
+      syncBusyLockUi();
       try {
         await flushPendingRotateQuant();
         const dateStr = new Date().toISOString().slice(0, 10);
@@ -5022,6 +6106,7 @@
         showToast(`匯出備份失敗：${err.message}`);
       } finally {
         isBusyBackup = false;
+        syncBusyLockUi();
         hideTaskProgress();
         if (pendingSaveAfterBusy) {
           pendingSaveAfterBusy = false;
@@ -5054,6 +6139,7 @@
       clearPendingBoxAngleState();
       thumbBackfillToken++;
       isBusyBackup = true;
+      syncBusyLockUi();
       let stagedKeys = [];
       try {
         const sigBuf = await file.slice(0, 4).arrayBuffer();
@@ -5100,6 +6186,10 @@
         autoSwitchedFromMethod = null;
         statsGroupsInitialized = false;
         knownStatsGroupIds.clear();
+        statsProteinsInitialized = false;
+        statsProteinExplicitEmpty = false;
+        selectedStatsProteins.clear();
+        statsProteinOrder = [];
         dragState = null;
         hoverDivider = { boxIndex: -1, index: -1 };
         hoverDeleteBoxIdx = -1;
@@ -5129,6 +6219,7 @@
         showToast(`匯入失敗：${err.message}`);
       } finally {
         isBusyBackup = false;
+        syncBusyLockUi();
         hideTaskProgress();
         importInput.value = "";
         if (pendingSaveAfterBusy) {
@@ -5139,6 +6230,7 @@
     });
 
     document.getElementById("resetAllBtn").addEventListener("click", async () => {
+      if (isBusyBackup || isUploadingFiles) return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
       if (
         !confirm(
           "確定要重置並還原為全新預設狀態嗎？\n\n此操作會清除瀏覽器中所有已儲存的圖組、圖片、定量結果與排版設定（建議先點「匯出備份」保存重要資料）。"
@@ -5169,6 +6261,10 @@
       autoSwitchedFromMethod = null;
       statsGroupsInitialized = false;
       knownStatsGroupIds.clear();
+      statsProteinsInitialized = false;
+      statsProteinExplicitEmpty = false;
+      selectedStatsProteins.clear();
+      statsProteinOrder = [];
       dragState = null;
       hoverDivider = { boxIndex: -1, index: -1 };
       hoverDeleteBoxIdx = -1;
@@ -5223,6 +6319,7 @@
       const moveBtn = e.target.closest("[data-move-analysis-blot]");
       if (moveBtn) {
         e.stopPropagation();
+        if (isBusyBackup || isUploadingFiles) return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
         const idx = Number(moveBtn.dataset.moveAnalysisBlot);
         const dir = Number(moveBtn.dataset.dir);
         const target = idx + dir;
@@ -5240,6 +6337,7 @@
       const delBtn = e.target.closest("[data-delete-blot]");
       if (delBtn) {
         e.stopPropagation();
+        if (isBusyBackup || isUploadingFiles) return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
         const bid = delBtn.dataset.deleteBlot;
         const removedBlot = grp.blots.find((b) => b.id === bid);
         if (!confirm(`確定要刪除條帶「${removedBlot?.name || "未命名蛋白"}」及其定量與框選設定嗎？`)) return;
@@ -5345,6 +6443,10 @@
     document.getElementById("laneCountInput").addEventListener("change", async (e) => {
       const grp = getActiveGroup();
       if (!grp) return;
+      if (isBusyBackup || isUploadingFiles) {
+        e.target.value = grp.laneCount;
+        return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
+      }
       clearPendingBoxAngleState();
       normalizeGroupBoxConfig(grp);
       const prevCounts = grp.boxLaneCounts.slice();
@@ -5376,6 +6478,11 @@
     document.getElementById("boxCountInput")?.addEventListener("change", async (e) => {
       const grp = getActiveGroup();
       if (!grp) return;
+      if (isBusyBackup || isUploadingFiles) {
+        normalizeGroupBoxConfig(grp);
+        e.target.value = grp.boxCount;
+        return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
+      }
       clearPendingBoxAngleState();
       normalizeGroupBoxConfig(grp);
       const prevBoxCount = grp.boxCount;
@@ -5442,11 +6549,13 @@
         blotId: blot.id,
         boxIdx,
         origAngle: normalizeBoxAngle(box.angle),
+        origGeom: { x: box.x, y: box.y, w: box.w, h: box.h },
         snap: makeRoiSnapshot(grp, blot),
       };
     });
 
     boxLaneInputsWrap?.addEventListener("input", (e) => {
+      if (isBusyBackup || isUploadingFiles) return;
       const angInput = e.target.closest("[data-box-angle-idx]");
       if (!angInput) return;
       if (angInput.value === "" || angInput.value === "-") return;
@@ -5458,7 +6567,34 @@
       if (!box) return;
       const parsed = Number(angInput.value);
       if (!Number.isFinite(parsed)) return;
-      box.angle = normalizeBoxAngle(parsed);
+      if (
+        !boxAngleFocusSnap ||
+        boxAngleFocusSnap.blotId !== blot.id ||
+        boxAngleFocusSnap.boxIdx !== boxIdx
+      ) {
+        boxAngleFocusSnap = {
+          blotId: blot.id,
+          boxIdx,
+          origAngle: normalizeBoxAngle(box.angle),
+          origGeom: { x: box.x, y: box.y, w: box.w, h: box.h },
+          snap: makeRoiSnapshot(grp, blot),
+        };
+      }
+      const nextAngle = normalizeBoxAngle(parsed);
+      if (
+        boxAngleFocusSnap &&
+        boxAngleFocusSnap.blotId === blot.id &&
+        boxAngleFocusSnap.boxIdx === boxIdx &&
+        boxAngleFocusSnap.origGeom
+      ) {
+        box.x = boxAngleFocusSnap.origGeom.x;
+        box.y = boxAngleFocusSnap.origGeom.y;
+        box.w = boxAngleFocusSnap.origGeom.w;
+        box.h = boxAngleFocusSnap.origGeom.h;
+      }
+      box.angle = nextAngle;
+      // 若輸入暫時為 0°，先以原幾何夾回預覽與定量；若接著繼續鍵入如 0.5° 會由 origGeom 還原不丟失座標
+      if (Math.abs(nextAngle) <= 1e-4) clampUnrotatedStripBox(box);
       syncRoisFromStripBoxes(blot, grp);
       if (visualRafId) cancelAnimationFrame(visualRafId);
       visualRafId = requestAnimationFrame(() => {
@@ -5480,6 +6616,10 @@
     });
 
     boxLaneInputsWrap?.addEventListener("change", async (e) => {
+      if (isBusyBackup || isUploadingFiles) {
+        renderBoxConfigBar();
+        return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
+      }
       const angInput = e.target.closest("[data-box-angle-idx]");
       if (angInput) {
         clearTimeout(boxAngleQuantTimer);
@@ -5496,12 +6636,24 @@
           boxAngleFocusSnap &&
           boxAngleFocusSnap.blotId === blot.id &&
           boxAngleFocusSnap.boxIdx === boxIdx &&
+          boxAngleFocusSnap.origGeom
+        ) {
+          box.x = boxAngleFocusSnap.origGeom.x;
+          box.y = boxAngleFocusSnap.origGeom.y;
+          box.w = boxAngleFocusSnap.origGeom.w;
+          box.h = boxAngleFocusSnap.origGeom.h;
+        }
+        if (
+          boxAngleFocusSnap &&
+          boxAngleFocusSnap.blotId === blot.id &&
+          boxAngleFocusSnap.boxIdx === boxIdx &&
           Math.abs(nextAngle - boxAngleFocusSnap.origAngle) > 1e-4
         ) {
           pushRoiUndo(boxAngleFocusSnap.snap);
         }
         angInput.value = String(nextAngle);
         box.angle = nextAngle;
+        clampUnrotatedStripBox(box);
         const wrapEl = angInput.closest(".box-angle-wrap");
         if (wrapEl) wrapEl.classList.toggle("is-tilted", Math.abs(nextAngle) > 0);
         if (document.activeElement === angInput) {
@@ -5509,6 +6661,7 @@
             blotId: blot.id,
             boxIdx,
             origAngle: nextAngle,
+            origGeom: { x: box.x, y: box.y, w: box.w, h: box.h },
             snap: makeRoiSnapshot(grp, blot),
           };
         } else {
@@ -5553,6 +6706,7 @@
     });
 
     boxLaneInputsWrap?.addEventListener("click", async (e) => {
+      if (isBusyBackup || isUploadingFiles) return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
       const resetAngBtn = e.target.closest("[data-reset-box-angle]");
       if (resetAngBtn) {
         const grp = getActiveGroup();
@@ -5560,9 +6714,10 @@
         if (!grp || !blot) return;
         const boxIdx = Number(resetAngBtn.dataset.resetBoxAngle);
         const box = blot.stripBoxes?.[boxIdx];
-        if (!box) return;
+        if (!box || Math.abs(normalizeBoxAngle(box.angle)) <= 1e-4) return;
         pushRoiUndo(makeRoiSnapshot(grp, blot));
         box.angle = 0;
+        clampUnrotatedStripBox(box);
         syncRoisFromStripBoxes(blot, grp);
         await recomputeBlotQuant(blot, grp);
         renderBoxConfigBar();
@@ -5632,10 +6787,17 @@
         pendingRotateQuant = null;
       }
       const token = ++quantParamToken;
+      let bitDepthChanged = false;
       if (state.activeBlotId === blot.id) {
         blot.polarity = document.getElementById("bandPolaritySelect").value;
         const is16BitSource = Boolean(blot.bitDepth === 16 && hasValidRaw16(blot));
+        const prevBitMode = blot.bitDepthMode;
         blot.bitDepthMode = is16BitSource ? document.getElementById("bitDepthModeSelect").value : "8bit";
+        bitDepthChanged = is16BitSource && blot.bitDepthMode !== prevBitMode;
+        const chSel = document.getElementById("quantChannelSelect");
+        if (chSel && ["luma", "r", "g", "b"].includes(chSel.value)) {
+          blot.quantChannel = chSel.value;
+        }
         blot.bgMode = document.getElementById("bgModeSelect").value;
         blot.rollingRadius = Math.max(10, Math.min(500, Number(document.getElementById("rollingRadiusInput").value) || 100));
         const radiusWrap = document.getElementById("rollingRadiusWrap");
@@ -5652,10 +6814,14 @@
         }
         blot.adj.invert = document.getElementById("invertCheck").checked;
       }
+      if (bitDepthChanged) {
+        await refreshBlotThumbnailForBitDepth(blot);
+      }
       await recomputeBlotQuant(blot, grp);
-      // 即使使用者在重算途中切換圖片，仍須排程存檔並於同圖組時更新定量表
+      // 即使使用者在重算途中切換圖片，仍須排程存檔並於同圖組時更新定量表與縮圖清單
       scheduleSave();
       if (grp.id === state.activeGroupId && state.activeBlotId !== blot.id) {
+        if (bitDepthChanged) renderBlotList();
         renderQuantTable();
       }
       if (token !== quantParamToken || state.activeBlotId !== blot.id) return;
@@ -5667,6 +6833,7 @@
     }
 
     document.getElementById("polarityWarnBanner")?.addEventListener("click", async (e) => {
+      if (isBusyBackup || isUploadingFiles) return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
       const bitBtn = e.target.closest("[data-switch-bitdepth]");
       if (bitBtn) {
         const nextBit = bitBtn.dataset.switchBitdepth;
@@ -5697,6 +6864,7 @@
                   showTaskProgress(`切換定量位元並重算（${i + 1} / ${matched.length}）`, i + 1, matched.length, matched[i].name);
                   await yieldToMain();
                 }
+                await refreshBlotThumbnailForBitDepth(matched[i]);
                 await recomputeBlotQuant(matched[i], grp);
               }
             } finally {
@@ -5719,13 +6887,16 @@
         const grp = getActiveGroup();
         if (!grp) return;
         const targets = [];
+        const bitChangedSet = new Set();
         for (const b of grp.blots) {
           const a = getBlotAlertState(b);
           let changed = false;
           if (a.overflowBitMode) {
+            if (b.bitDepthMode !== a.overflowBitMode) bitChangedSet.add(b.id);
             b.bitDepthMode = a.overflowBitMode;
             changed = true;
           } else if (a.suspectedBitMode) {
+            if (b.bitDepthMode !== a.suspectedBitMode) bitChangedSet.add(b.id);
             b.bitDepthMode = a.suspectedBitMode;
             changed = true;
           }
@@ -5742,6 +6913,9 @@
               if (showProg) {
                 showTaskProgress(`修正極性／位元並重算（${i + 1} / ${targets.length}）`, i + 1, targets.length, targets[i].name);
                 await yieldToMain();
+              }
+              if (bitChangedSet.has(targets[i].id)) {
+                await refreshBlotThumbnailForBitDepth(targets[i]);
               }
               await recomputeBlotQuant(targets[i], grp);
             }
@@ -5856,8 +7030,8 @@
     ["brightnessRange", "contrastRange", "invertCheck"].forEach((id) =>
       document.getElementById(id).addEventListener("input", () => onVisualParamChange())
     );
-    ["bandPolaritySelect", "bitDepthModeSelect", "bgModeSelect"].forEach((id) =>
-      document.getElementById(id).addEventListener("input", () => onImageParamChange())
+    ["bandPolaritySelect", "bitDepthModeSelect", "quantChannelSelect", "bgModeSelect"].forEach((id) =>
+      document.getElementById(id)?.addEventListener("input", () => onImageParamChange())
     );
     const rollingRadiusEl = document.getElementById("rollingRadiusInput");
     rollingRadiusEl.addEventListener("input", () => {
@@ -6014,24 +7188,29 @@
       pendingRotateQuant = null;
       clearPendingBoxAngleState();
       ensureBlotRoisMatchLaneCount(blot, grp);
-      const wasFlipped = Boolean(blot.adj?.flipH);
-      const wasRotated = Boolean(blot.adj?.rotate90) || Math.abs(Number(blot.adj?.rotate || 0)) >= 0.5;
-      blot.adj = { brightness: 0, contrast: 0, rotate: 0, rotate90: 0, flipH: false, invert: false };
-      // 若原本有水平翻轉，同步將所有測量框與分隔線鏡射回原方向
-      if (wasFlipped) {
+      const defOri = blot.defaultOrientationAdj || { rotate90: 0, flipH: false };
+      const targetRot90 = ((Number(defOri.rotate90 || 0) % 360) + 360) % 360;
+      const targetFlipH = Boolean(defOri.flipH);
+      const curRot90 = ((Number(blot.adj?.rotate90 || 0) % 360) + 360) % 360;
+      const flipChanged = Boolean(blot.adj?.flipH) !== targetFlipH;
+      const rotChanged = curRot90 !== targetRot90 || Math.abs(Number(blot.adj?.rotate || 0)) >= 0.5;
+      blot.adj = { brightness: 0, contrast: 0, rotate: 0, rotate90: targetRot90, flipH: targetFlipH, invert: false };
+      // 若水平翻轉狀態發生改變，同步將所有測量框與分隔線鏡射回目標方向
+      if (flipChanged) {
         mirrorBlotStripBoxes(blot, grp);
         syncRoisFromStripBoxes(blot, grp);
       }
-      if (wasRotated) {
+      if (rotChanged) {
         blot.roiConfirmed = false;
       }
-      if (wasFlipped || wasRotated) {
+      if (flipChanged || rotChanged) {
         clearRoiUndoForBlot(blot.id);
       }
       syncBlotControls();
       await onImageParamChange();
       renderBlotList();
-      showToast("已重設影像調整參數");
+      const keptOri = targetRot90 !== 0 || targetFlipH;
+      showToast(keptOri ? "已重設影像調整參數（已保留 TIFF 原生方向）" : "已重設影像調整參數");
     });
 
     document.getElementById("autoAlignRoiBtn").addEventListener("click", async () => {
@@ -6095,6 +7274,7 @@
     });
 
     document.getElementById("applyRoiAllBtn").addEventListener("click", async () => {
+      if (isBusyBackup || isUploadingFiles) return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
       const grp = getActiveGroup();
       const blot = getActiveBlot();
       if (!grp || !blot) return showToast("請先在目前圖片拉出測量框");
@@ -6152,6 +7332,7 @@
     });
 
     document.getElementById("applyBgAllBtn")?.addEventListener("click", async () => {
+      if (isBusyBackup || isUploadingFiles) return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
       if (isApplyingBgAll) return showToast("正在套用背景扣除方式，請稍候完成...");
       await flushPendingRotateQuant();
       const blot = getActiveBlot();
@@ -6335,9 +7516,11 @@
       const grp = getActiveGroup();
       if (!grp || !grp.blots.length) return showToast("尚無可匯出的定量資料");
       const includePairCol = Boolean(grp.enablePairId);
-      const rows = computeGroupMetrics(grp).map((r) => [
+      const metricsRows = computeGroupMetrics(grp);
+      const rows = metricsRows.map((r) => [
         r.protein,
         r.native16Bit ? `${r.bitDepth}-bit 原圖` : "8-bit",
+        formatQuantChannelLabel(r.quantChannel, r.isColor),
         r.role === "reference" ? "內參" : "目標蛋白",
         r.laneName,
         r.group,
@@ -6362,6 +7545,7 @@
         [
           "蛋白名稱",
           "位元深度",
+          "定量通道",
           "角色",
           "泳道",
           "實驗分組",
@@ -6407,6 +7591,7 @@
         showGroupLabels: Boolean(document.getElementById("layoutShowGroupLabels")?.checked),
         groupBrackets: document.getElementById("layoutGroupBrackets").checked,
         showSpliceLine: Boolean(document.getElementById("layoutShowSpliceLine")?.checked),
+        spliceLineStyle: document.getElementById("layoutSpliceStyleSelect")?.value || "white",
       });
     }
     [
@@ -6421,6 +7606,7 @@
       "layoutShowGroupLabels",
       "layoutGroupBrackets",
       "layoutShowSpliceLine",
+      "layoutSpliceStyleSelect",
     ].forEach((id) => {
       const el = document.getElementById(id);
       if (!el) return;
@@ -6549,8 +7735,52 @@
       document.querySelectorAll(".stats-grp-cb").forEach((cb) => (cb.checked = true));
       updateStatsChartAndTable();
     });
+    document.getElementById("statsProteinCheckboxes")?.addEventListener("change", (e) => {
+      const cb = e.target.closest(".stats-protein-cb");
+      if (!cb) return;
+      if (cb.checked) {
+        selectedStatsProteins.add(cb.value);
+        statsProteinExplicitEmpty = false;
+      } else {
+        selectedStatsProteins.delete(cb.value);
+        statsProteinExplicitEmpty = selectedStatsProteins.size === 0;
+      }
+      statsProteinsInitialized = true;
+      updateStatsChartAndTable();
+    });
+    document.getElementById("statsProteinCheckboxes")?.addEventListener("click", (e) => {
+      const moveBtn = e.target.closest("[data-move-stats-protein]");
+      if (!moveBtn) return;
+      e.preventDefault();
+      const name = moveBtn.dataset.moveStatsProtein;
+      const dir = Number(moveBtn.dataset.dir);
+      const idx = statsProteinOrder.indexOf(name);
+      const targetIdx = idx + dir;
+      if (idx >= 0 && targetIdx >= 0 && targetIdx < statsProteinOrder.length) {
+        const [moved] = statsProteinOrder.splice(idx, 1);
+        statsProteinOrder.splice(targetIdx, 0, moved);
+        updateStatsChartAndTable();
+      }
+    });
+    document.getElementById("statsProteinSelectAllBtn")?.addEventListener("click", () => {
+      const cbs = [...document.querySelectorAll(".stats-protein-cb")];
+      if (!cbs.length) return;
+      cbs.forEach((cb) => selectedStatsProteins.add(cb.value));
+      statsProteinsInitialized = true;
+      statsProteinExplicitEmpty = false;
+      updateStatsChartAndTable();
+    });
+    document.getElementById("statsProteinSingleBtn")?.addEventListener("click", () => {
+      const cbs = [...document.querySelectorAll(".stats-protein-cb")];
+      if (!cbs.length) return;
+      const keep = cbs.find((cb) => cb.checked)?.value || cbs[0].value;
+      selectedStatsProteins.clear();
+      selectedStatsProteins.add(keep);
+      statsProteinsInitialized = true;
+      statsProteinExplicitEmpty = false;
+      updateStatsChartAndTable();
+    });
     [
-      "statsProteinSelect",
       "statsMetricSelect",
       "statsDesignModeSelect",
       "statsGgCheck",
@@ -6564,23 +7794,24 @@
       "statsShowDotsCheck",
       "statsShowPairLinesCheck",
       "statsShowSigCheck",
+      "statsJournalBwCheck",
     ].forEach((id) => document.getElementById(id).addEventListener("change", updateStatsChartAndTable));
 
     document.getElementById("exportStatsSvgBtn").addEventListener("click", () => {
       if (!lastStatsSvg) return showToast("尚無可匯出的統計圖");
-      const protein = sanitizeFilename(document.getElementById("statsProteinSelect").value, "WB");
+      const baseName = getStatsExportBaseName();
       const blob = new Blob([lastStatsSvg.svg], { type: "image/svg+xml;charset=utf-8" });
-      triggerDownload(blob, `${protein}_統計圖.svg`);
+      triggerDownload(blob, `${baseName}_統計圖.svg`);
       showToast("已匯出統計圖 SVG");
     });
 
     document.getElementById("exportStatsPngBtn").addEventListener("click", async () => {
       if (!lastStatsSvg) return showToast("尚無可匯出的統計圖");
-      const protein = sanitizeFilename(document.getElementById("statsProteinSelect").value, "WB");
+      const baseName = getStatsExportBaseName();
       try {
         const blob = await window.BlotLayout.svgToPngBlob(lastStatsSvg.svg, lastStatsSvg.width, lastStatsSvg.height, 4, 300);
         const actualDpi = blob.effectiveDpi || 300;
-        triggerDownload(blob, `${protein}_統計圖_${actualDpi}DPI.png`);
+        triggerDownload(blob, `${baseName}_統計圖_${actualDpi}DPI.png`);
         showToast(
           actualDpi < 300
             ? `統計圖尺寸超大，已自動調降至 ${actualDpi} DPI 並匯出 PNG`
@@ -6592,10 +7823,14 @@
     });
 
     document.getElementById("exportStatsCsvBtn").addEventListener("click", () => {
-      if (!lastStatsExportData || !Array.isArray(lastStatsExportData.summaries) || !lastStatsExportData.summaries.length) {
+      const entries = Array.isArray(lastStatsExportData?.proteinEntries)
+        ? lastStatsExportData.proteinEntries
+        : [];
+      if (!lastStatsExportData || !entries.length) {
         return showToast("尚無統計摘要可匯出");
       }
-      const protein = sanitizeFilename(document.getElementById("statsProteinSelect").value, "WB");
+      const isMulti = Boolean(lastStatsExportData.isMultiProtein && entries.length > 1);
+      const baseName = getStatsExportBaseName();
       const pHeader = document.getElementById("statsPValColHead")?.textContent || "p值(vs對照組)";
       const fmtNum = (v) => (v == null || !Number.isFinite(v) ? "" : Number(v.toPrecision(10)));
       const fmtP = (p) =>
@@ -6606,19 +7841,35 @@
             : p < 1e-6
               ? p.toExponential(4)
               : Number(p.toPrecision(6));
-      const rows = lastStatsExportData.summaries.map((s) => [
-        s.group,
-        s.n,
-        fmtNum(s.mean),
-        fmtNum(s.sd),
-        fmtNum(s.sem),
-        fmtP(s.pValue),
-        s.sig,
-      ]);
+      const rows = isMulti
+        ? entries.flatMap((pe) =>
+            pe.summaries.map((s) => [
+              pe.protein,
+              s.group,
+              s.n,
+              fmtNum(s.mean),
+              fmtNum(s.sd),
+              fmtNum(s.sem),
+              fmtP(s.pValue),
+              s.sig,
+            ])
+          )
+        : entries[0].summaries.map((s) => [
+            s.group,
+            s.n,
+            fmtNum(s.mean),
+            fmtNum(s.sd),
+            fmtNum(s.sem),
+            fmtP(s.pValue),
+            s.sig,
+          ]);
       const meta = lastStatsExportData.meta;
       if (meta) {
         rows.push([]);
         rows.push(["統計設定摘要（供 Prism / R 複驗）"]);
+        if (isMulti) {
+          rows.push(["納入合併蛋白", entries.map((pe) => pe.protein).join("、")]);
+        }
         rows.push(["指標", meta.metric === "ratio" ? "目標 / 內參比值" : "扣除背景原始灰階值"]);
         rows.push(["實驗設計", meta.isPaired ? `配對 / 重複測量${meta.useGG ? " (Geisser-Greenhouse)" : ""}` : `獨立樣本${meta.useWelchAnova ? " (Welch / Brown-Forsythe + Dunnett T3)" : ""}`]);
         if (meta.isPaired && meta.pairMode) {
@@ -6633,91 +7884,232 @@
           rows.push(["配對規則", pairModeLabel]);
         }
         rows.push(["檢定方法", meta.testMethodLabel || meta.testMethod]);
+        const blockedEntries = entries.filter((pe) => pe.log2Blocked);
+        const allLog2Blocked = blockedEntries.length > 0 && blockedEntries.length === entries.length;
         const statScaleLabel =
           meta.statScaleMode === "log2" || meta.useLog2
-            ? "Log2 轉換（圖表維持線性）"
+            ? allLog2Blocked
+              ? "Log2 轉換（含 ≤ 0 數值已停用檢定，僅保留線性描述統計）"
+              : blockedEntries.length
+                ? "Log2 轉換（部分蛋白因含 ≤ 0 數值已停用檢定）"
+                : "Log2 轉換（圖表維持線性）"
             : meta.statScaleMode === "per_batch_norm" || (!meta.isPaired && meta.applyPerBatch)
               ? "跨圖組逐批次歸一化線性尺度"
               : "線性原始尺度";
         rows.push(["統計轉換尺度", statScaleLabel]);
+        if (blockedEntries.length) {
+          rows.push([
+            "Log2 檢定阻斷狀態",
+            isMulti
+              ? `以下蛋白因含 ≤ 0 數值無法執行 Log2 轉換，已停用顯著性檢定（p 值為 —）：${blockedEntries.map((pe) => pe.protein).join("、")}；建議取消勾選 Log2 改用線性尺度檢定`
+              : "因資料含有 ≤ 0 數值（如完整 Knockout 組）無法執行 Log2 轉換，已停用本次顯著性檢定（p 值為 —）；建議取消勾選 Log2 改用線性尺度檢定",
+          ]);
+        }
         rows.push(["圖表歸一化", meta.normalize ? (meta.applyPerBatch ? "跨圖組逐批次歸一化 (Control=1.0)" : "依總對照組均值歸一化 (Control=1.0)") : "未歸一化"]);
         rows.push(["對照組", meta.controlGroup || ""]);
-        if (meta.batchDfDeduct > 0) {
+        if (!isMulti && meta.batchDfDeduct > 0) {
           rows.push(["批次自由度扣除", `Unpaired 跨批次逐批次對照組歸一化已於 ANOVA 組內自由度 df2 扣除 ${meta.batchDfDeduct}（有效批次數 − 1）`]);
+        } else if (isMulti) {
+          const dfDeductNotes = entries
+            .filter((pe) => (pe.batchDfDeduct || 0) > 0)
+            .map((pe) => `${pe.protein}（扣除 ${pe.batchDfDeduct}）`);
+          if (dfDeductNotes.length) {
+            rows.push(["批次自由度扣除", `Unpaired 跨批次逐批次對照組歸一化已於 ANOVA 組內自由度 df2 扣除：${dfDeductNotes.join("、")}`]);
+          }
         }
         if (meta.pairedCollapsedTechReps) {
           rows.push(["技術重複處理", "已先對各配對單位內同組技術重複取均值後再執行配對檢定"]);
         }
       }
-      const anovaBanner = document.getElementById("statsAnovaBanner");
-      if (anovaBanner && !anovaBanner.hidden && anovaBanner.textContent) {
+      const anovaLines = entries
+        .map((pe) => ({ protein: pe.protein, text: formatAnovaBannerText(pe.anova, pe.brownForsythe, false) }))
+        .filter((item) => item.text);
+      if (anovaLines.length) {
         rows.push([]);
-        rows.push(["整體檢定", anovaBanner.textContent]);
-      } else if (Array.isArray(lastStatsExportData.summaries)) {
-        const tSummaries = lastStatsExportData.summaries.filter((s) => !s.isCtrl && s.tStat != null);
-        if (tSummaries.length) {
-          rows.push([]);
-          rows.push(["t 檢定明細", "t 值", "自由度 (df)", pHeader, "顯著性"]);
-          tSummaries.forEach((s) => {
-            rows.push([
-              `${s.group} vs ${meta?.controlGroup || "Control"}`,
-              Number.isFinite(s.tStat) ? Number(s.tStat.toPrecision(8)) : "∞",
-              s.df != null ? Number(Number(s.df).toPrecision(8)) : "",
-              fmtP(s.pValue),
-              s.sig,
-            ]);
-          });
+        if (isMulti) {
+          rows.push(["各蛋白整體檢定", "檢定結果"]);
+          anovaLines.forEach((item) => rows.push([item.protein, item.text]));
+        } else {
+          rows.push(["整體檢定", anovaLines[0].text]);
         }
       }
-      if (Array.isArray(lastStatsExportData.pairwise) && lastStatsExportData.pairwise.length) {
+      const tRows = entries.flatMap((pe) =>
+        pe.summaries
+          .filter((s) => !s.isCtrl && s.tStat != null)
+          .map((s) => ({ protein: pe.protein, s }))
+      );
+      if (tRows.length) {
+        const tPHeader = meta?.isPaired
+          ? "Paired t 檢定 p 值 (vs 對照組)"
+          : "Welch's t 檢定 p 值 (vs 對照組)";
+        rows.push([]);
+        rows.push(
+          isMulti
+            ? ["目標蛋白", "t 檢定明細", "t 值", "自由度 (df)", tPHeader, "顯著性"]
+            : ["t 檢定明細", "t 值", "自由度 (df)", tPHeader, "顯著性"]
+        );
+        tRows.forEach(({ protein: pName, s }) => {
+          rows.push([
+            ...(isMulti ? [pName] : []),
+            `${s.group} vs ${meta?.controlGroup || "Control"}`,
+            Number.isFinite(s.tStat) ? Number(s.tStat.toPrecision(8)) : "∞",
+            s.df != null ? Number(Number(s.df).toPrecision(8)) : "",
+            fmtP(s.pValue),
+            s.sig,
+          ]);
+        });
+      }
+      const dunnettRows = entries.flatMap((pe) =>
+        pe.summaries
+          .filter((s) => !s.isCtrl && s.postHocStat != null)
+          .map((s) => ({ protein: pe.protein, s }))
+      );
+      if (dunnettRows.length) {
+        const statNames = [...new Set(dunnettRows.map((item) => item.s.postHocStatName).filter(Boolean))];
+        const statColLabel = statNames.length === 1 ? statNames[0] : "統計量 (d / t)";
+        const postHocPHeader = dunnettRows.every((item) => item.s.postHocStatName === "t (Dunnett's T3)")
+          ? "Dunnett T3 校正 p 值 (vs 對照組)"
+          : "Dunnett 校正 p 值 (vs 對照組)";
+        rows.push([]);
+        rows.push(
+          isMulti
+            ? ["目標蛋白", "事後比較明細 (vs 對照組)", statColLabel, "自由度 (df)", postHocPHeader, "顯著性"]
+            : ["事後比較明細 (vs 對照組)", statColLabel, "自由度 (df)", postHocPHeader, "顯著性"]
+        );
+        dunnettRows.forEach(({ protein: pName, s }) => {
+          rows.push([
+            ...(isMulti ? [pName] : []),
+            `${s.group} vs ${meta?.controlGroup || "Control"}`,
+            Number.isFinite(s.postHocStat) ? Number(s.postHocStat.toPrecision(8)) : "∞",
+            s.postHocDf != null ? Number(Number(s.postHocDf).toPrecision(8)) : "",
+            fmtP(s.pValue),
+            s.sig,
+          ]);
+        });
+      }
+      const pairwiseEntries = entries.filter((pe) => Array.isArray(pe.pairwise) && pe.pairwise.length > 0);
+      const allPairwise = pairwiseEntries.flatMap((pe) => pe.pairwise.map((p) => ({ protein: pe.protein, ...p })));
+      if (allPairwise.length) {
         const pairTitleTxt = document.getElementById("statsPairwiseTitle")?.textContent || "兩兩比較";
         const pairDiffTxt = document.getElementById("statsPairwiseDiffHead")?.textContent || "均值差 (A − B)";
         const pairStatTxt = document.getElementById("statsPairwiseStatHead")?.textContent || "q值";
         const pairPTxt = document.getElementById("statsPairwisePHead")?.textContent || "校正p值";
-        const includeStatDiff = Boolean(meta?.displayScaleDiffersFromStat || meta?.useLog2);
+        const includeStatDiff = Boolean(
+          pairwiseEntries.some((pe) => pe.displayScaleDiffersFromStat) || meta?.useLog2
+        );
         const statDiffLabel = meta?.useLog2
           ? "Log2 均值差 (A − B, 檢定尺度)"
           : "檢定尺度均值差 (A − B, 原始值)";
         rows.push([]);
-        rows.push(
-          includeStatDiff
-            ? [pairTitleTxt, pairDiffTxt, statDiffLabel, pairStatTxt, pairPTxt, "顯著性"]
-            : [pairTitleTxt, pairDiffTxt, pairStatTxt, pairPTxt, "顯著性"]
-        );
-        lastStatsExportData.pairwise.forEach((p) => {
-          const baseRow = [
+        rows.push([
+          ...(isMulti ? ["目標蛋白"] : []),
+          pairTitleTxt,
+          pairDiffTxt,
+          ...(includeStatDiff ? [statDiffLabel] : []),
+          pairStatTxt,
+          pairPTxt,
+          "顯著性",
+        ]);
+        allPairwise.forEach((p) => {
+          rows.push([
+            ...(isMulti ? [p.protein] : []),
             `${p.groupA} vs ${p.groupB}`,
             fmtNum(p.meanDiff),
             ...(includeStatDiff ? [fmtNum(p.statMeanDiff)] : []),
             p.qValue == null ? "—" : Number.isFinite(p.qValue) ? Number(p.qValue.toPrecision(8)) : "∞",
             fmtP(p.pValue),
             p.sig,
-          ];
-          rows.push(baseRow);
+          ]);
         });
       }
-      if (Array.isArray(lastStatsExportData.records) && lastStatsExportData.records.length) {
-        const includePairCol = Boolean(meta?.hasAnyPairId);
-        rows.push([]);
-        rows.push(["原始樣本明細（供 Prism / R 複驗）"]);
-        rows.push(
-          includePairCol
-            ? ["批次 / 圖組", "泳道", "實驗分組", "配對編號", "原始統計指標值"]
-            : ["批次 / 圖組", "泳道", "實驗分組", "原始統計指標值"]
-        );
-        lastStatsExportData.records.forEach((rec) => {
-          rows.push(
-            includePairCol
-              ? [rec.batchName || rec.batchId || "", rec.laneName || "", rec.group, rec.pairId || "", rec.value]
-              : [rec.batchName || rec.batchId || "", rec.laneName || "", rec.group, rec.value]
-          );
+      if (meta?.isPaired) {
+        entries.forEach((pe) => {
+          if (!pe.pairedMatrix?.rows?.length) return;
+          const pm = pe.pairedMatrix;
+          const scaleNote = meta.useLog2 ? "Log2 檢定尺度" : "原始線性檢定尺度";
+          const pPrefix = isMulti ? `[${pe.protein}] ` : "";
+          rows.push([]);
+          rows.push([
+            pe.pairedCollapsedTechReps
+              ? `${pPrefix}配對統計實際輸入矩陣（已折疊單位內技術重複均值；${scaleNote}，供 Prism / R 直接複驗）`
+              : `${pPrefix}配對統計實際輸入矩陣（${scaleNote}，供 Prism / R 直接複驗）`,
+          ]);
+          rows.push(["配對單位", ...pm.groupNames]);
+          pm.rows.forEach((r) => {
+            rows.push([r.pairLabel, ...r.statValues.map((v) => fmtNum(v))]);
+          });
+          if (pe.displayScaleDiffersFromStat) {
+            const dispScaleLabel = meta.normalize
+              ? pe.applyPerBatch
+                ? "跨圖組逐批次歸一化線性尺度"
+                : "歸一化線性尺度"
+              : "未歸一化原始線性尺度";
+            rows.push([]);
+            rows.push([`${pPrefix}配對圖表顯示矩陣（${dispScaleLabel}）`]);
+            rows.push(["配對單位", ...pm.groupNames]);
+            pm.rows.forEach((r) => {
+              rows.push([r.pairLabel, ...r.linearValues.map((v) => fmtNum(v))]);
+            });
+          }
         });
       }
-      downloadCsv(
-        `${protein}_統計摘要.csv`,
-        ["實驗分組", "樣本數(n)", "平均值(Mean)", "標準差(SD)", "標準誤(SEM)", pHeader, "顯著性"],
-        rows
+      const allExportRecs = entries.flatMap((pe) =>
+        Array.isArray(pe.exportRecords) && pe.exportRecords.length
+          ? pe.exportRecords.map((rec) => ({ ...rec, protein: rec.protein || pe.protein }))
+          : (pe.records || []).map((rec) => ({
+              protein: rec.protein || pe.protein,
+              batchId: rec.batchId || "",
+              batchName: rec.batchName || rec.batchId || "",
+              laneName: rec.laneName || "",
+              group: rec.group,
+              pairId: rec.pairId || "",
+              rawValue: rec.value,
+              linearValue: rec.value,
+              statValue: rec.value,
+            }))
       );
+      if (allExportRecs.length) {
+        const includePairCol = Boolean(meta?.hasAnyPairId);
+        const includeLinearCol = Boolean(meta?.normalize);
+        const includeLog2Col = Boolean(meta?.useLog2);
+        const linearColLabel = meta?.applyPerBatch
+          ? !meta?.isPaired && !meta?.useLog2
+            ? "逐批次歸一化值（圖表與檢定尺度）"
+            : "逐批次歸一化值（圖表顯示）"
+          : "歸一化值（圖表顯示）";
+        const log2ColLabel =
+          !meta?.isPaired && meta?.applyPerBatch
+            ? "Log2 檢定值（由逐批次歸一化值轉換）"
+            : "Log2 檢定值（由原始值轉換）";
+        rows.push([]);
+        rows.push(["樣本明細（供 Prism / R 複驗）"]);
+        rows.push([
+          ...(isMulti ? ["目標蛋白"] : []),
+          "批次 / 圖組",
+          "泳道",
+          "實驗分組",
+          ...(includePairCol ? ["配對編號"] : []),
+          "原始統計指標值",
+          ...(includeLinearCol ? [linearColLabel] : []),
+          ...(includeLog2Col ? [log2ColLabel] : []),
+        ]);
+        allExportRecs.forEach((rec) => {
+          rows.push([
+            ...(isMulti ? [rec.protein || ""] : []),
+            rec.batchName || rec.batchId || "",
+            rec.laneName || "",
+            rec.group,
+            ...(includePairCol ? [rec.pairId || ""] : []),
+            fmtNum(rec.rawValue),
+            ...(includeLinearCol ? [fmtNum(rec.linearValue)] : []),
+            ...(includeLog2Col ? [fmtNum(rec.statValue)] : []),
+          ]);
+        });
+      }
+      const csvHeaders = isMulti
+        ? ["目標蛋白", "實驗分組", "樣本數(n)", "平均值(Mean)", "標準差(SD)", "標準誤(SEM)", pHeader, "顯著性"]
+        : ["實驗分組", "樣本數(n)", "平均值(Mean)", "標準差(SD)", "標準誤(SEM)", pHeader, "顯著性"];
+      downloadCsv(`${baseName}_統計摘要.csv`, csvHeaders, rows);
       showToast("已匯出統計摘要與原始樣本 CSV");
     });
 
@@ -6788,15 +8180,52 @@
           showToast("覆寫儲存失敗，請先匯出備份檔");
         }
       } else if (action === "unlock") {
-        if (!confirm("確定要解除自動存檔鎖定並以目前畫面狀態覆寫本機資料庫嗎？（建議先匯出備份或匯入舊備份還原遺失圖片）")) return;
+        if (!confirm("確定要解除自動存檔鎖定並以目前畫面狀態覆寫本機資料庫嗎？（遺失圖片的條帶將標記為「⚠️ 圖片遺失」方便您逐張補傳或刪除；建議先匯出備份或匯入舊備份還原）")) return;
+        // 清理已確認遺失的失效資產鍵並標記 assetMissing / raw16Missing，避免重整後反覆觸發資產遺失鎖定，同時於清單保留明顯標記
+        const detachedBackups = [];
+        for (const g of state.groups || []) {
+          for (const b of g.blots || []) {
+            const snap = {};
+            if (isBlotImageMissing(b) && b.imgAssetKey) {
+              snap.imgAssetKey = b.imgAssetKey;
+              snap.assetMissing = b.assetMissing;
+              b.assetMissing = true;
+              delete b.imgAssetKey;
+            }
+            if (isBlotRaw16Missing(b) && b.raw16AssetKey) {
+              snap.raw16AssetKey = b.raw16AssetKey;
+              snap.raw16Missing = b.raw16Missing;
+              snap.hasRaw16 = b.hasRaw16;
+              b.raw16Missing = true;
+              b.hasRaw16 = false;
+              delete b.raw16AssetKey;
+            }
+            if (Object.keys(snap).length) detachedBackups.push({ b, snap });
+          }
+        }
         // 交由 saveWorkspace(state, true) 寫入成功後才自動解除保護鎖，避免寫入失敗時鎖定已被提前解除
         const ok = await window.BlotDB.saveWorkspace(state, true);
         const badge = document.getElementById("saveStatusBadge");
         if (ok) {
           hideWorkspaceAlert();
+          renderBlotList();
           if (badge) badge.textContent = "已自動儲存於本機";
-          showToast("已解除自動存檔鎖定並同步目前工作區");
+          showToast("已解除自動存檔鎖定並標記遺失資產之條帶");
         } else {
+          // 若寫入失敗，還原記憶體內原本的資產鍵以免狀態不一致
+          detachedBackups.forEach(({ b, snap }) => {
+            if ("imgAssetKey" in snap) {
+              b.imgAssetKey = snap.imgAssetKey;
+              if (snap.assetMissing === undefined) delete b.assetMissing;
+              else b.assetMissing = snap.assetMissing;
+            }
+            if ("raw16AssetKey" in snap) {
+              b.raw16AssetKey = snap.raw16AssetKey;
+              b.hasRaw16 = snap.hasRaw16;
+              if (snap.raw16Missing === undefined) delete b.raw16Missing;
+              else b.raw16Missing = snap.raw16Missing;
+            }
+          });
           showToast("解鎖後寫入失敗，自動存檔鎖定仍維持保護狀態，請檢查瀏覽器儲存空間");
         }
       }
@@ -6822,6 +8251,14 @@
               first.focus();
             }
           }
+        }
+        return;
+      }
+
+      // 串流備份或大量匯入期間停用復原等狀態修改快捷鍵
+      if (isBusyBackup || isUploadingFiles) {
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
+          e.preventDefault();
         }
         return;
       }

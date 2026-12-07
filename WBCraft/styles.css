@@ -863,6 +863,12 @@ button {
   color: #047857;
 }
 
+.tag-method {
+  background: #e2e8f0;
+  color: #334155;
+  font-weight: 600;
+}
+
 /* Canvas Area */
 .canvas-blot-meta {
   display: flex;
@@ -1438,6 +1444,90 @@ button {
   overflow-y: auto;
 }
 
+.stats-protein-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stats-protein-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stats-protein-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 170px;
+  overflow-y: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.stats-protein-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.stats-protein-item .ctrl-check {
+  flex: 1;
+  min-width: 0;
+}
+
+.stats-protein-item .ctrl-check span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats-protein-order-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.stats-protein-order-btns .icon-btn-xs {
+  padding: 1px 5px;
+  font-size: 11px;
+  line-height: 1.2;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.stats-protein-order-btns .icon-btn-xs:hover:not(:disabled) {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.stats-protein-order-btns .icon-btn-xs:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.stats-protein-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid #0f172a;
+  vertical-align: -1px;
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+
 .stats-chart-wrap {
   min-height: 360px;
   display: flex;
@@ -1778,12 +1868,131 @@ button {
   color: var(--text-muted);
 }
 
+/* 多頁 TIFF 選頁彈窗 */
+.tiff-page-dialog {
+  width: min(760px, calc(100vw - 32px));
+}
+
+.tiff-page-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.tiff-page-hint {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.tiff-page-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 12px;
+}
+
+.tiff-page-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.14s, box-shadow 0.14s, background 0.14s;
+}
+
+.tiff-page-card:hover:not(.is-unsupported) {
+  border-color: var(--primary);
+}
+
+.tiff-page-card.is-selected {
+  border-color: var(--primary);
+  background: rgba(15, 118, 110, 0.05);
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.14);
+}
+
+.tiff-page-card.is-unsupported {
+  opacity: 0.58;
+  cursor: not-allowed;
+  background: var(--surface-alt);
+}
+
+.tiff-page-thumb-wrap {
+  width: 100%;
+  height: 112px;
+  border-radius: 5px;
+  background: #0f172a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.tiff-page-thumb-wrap img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.tiff-page-thumb-msg {
+  font-size: 11px;
+  color: #cbd5e1;
+  padding: 6px;
+  text-align: center;
+}
+
+.tiff-page-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.tiff-page-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.tiff-page-err {
+  font-size: 11px;
+  color: #b91c1c;
+  line-height: 1.35;
+}
+
 @keyframes modalFadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
-/* 批次任務進度條與縮圖佔位 */
+/* 批次任務進度條、全域鎖定遮罩與縮圖佔位 */
+.busy-lock-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1190;
+  background: transparent;
+  cursor: wait;
+  animation: busyBackdropDim 0.16s ease 0.18s forwards;
+}
+
+@keyframes busyBackdropDim {
+  from {
+    background: transparent;
+  }
+  to {
+    background: rgba(15, 23, 42, 0.22);
+    backdrop-filter: blur(1px);
+  }
+}
+
 .task-progress-host {
   position: fixed;
   left: 50%;

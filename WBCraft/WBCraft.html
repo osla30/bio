@@ -151,6 +151,15 @@
                   <option value="8bit">8-bit 灰階（固定線性縮放）</option>
                 </select>
               </label>
+              <label class="ctrl-item" id="quantChannelWrap" style="display:none;" title="偵測到彩色 / 螢光 RGB 影像：可指定單一 R / G / B 通道定量避免 Rec.601 灰階縮水或雙色通道互相干擾；綜合灰階模式亦會同步監測各通道單獨飽和過曝">
+                <span>定量通道</span>
+                <select id="quantChannelSelect" class="input-compact">
+                  <option value="luma" selected>綜合灰階 (Rec.601)</option>
+                  <option value="r">R 紅通道</option>
+                  <option value="g">G 綠通道</option>
+                  <option value="b">B 藍通道</option>
+                </select>
+              </label>
               <label class="ctrl-item">
                 <span>背景扣除</span>
                 <select id="bgModeSelect" class="input-compact">
@@ -270,6 +279,8 @@
               <div id="laneMetaGrid" class="lane-meta-grid"></div>
             </div>
 
+            <div id="quantBitDepthWarnBox" class="stats-warnings" style="margin-bottom:10px;" hidden></div>
+
             <div class="table-wrap">
               <table class="data-table" id="quantTable">
                 <thead id="quantTableHead"></thead>
@@ -351,9 +362,17 @@
                 <input type="checkbox" id="layoutGroupBrackets" checked>
                 <span>以分組橫線彙整相同分組</span>
               </label>
-              <label class="ctrl-check" id="layoutSpliceLineRow" hidden title="於多框自動合併的拼接交界處繪製白色分隔線，符合期刊標示非連續泳道之規範">
+              <label class="ctrl-check" id="layoutSpliceLineRow" hidden title="於多框自動合併的拼接交界處繪製分隔線，符合期刊標示非連續泳道之規範">
                 <input type="checkbox" id="layoutShowSpliceLine">
                 <span>多框合併處顯示拼接分隔線</span>
+              </label>
+              <label class="field-row" id="layoutSpliceStyleRow" hidden style="padding-left:20px;">
+                <span>拼接線樣式</span>
+                <select id="layoutSpliceStyleSelect" class="input-compact">
+                  <option value="white">白色間隙</option>
+                  <option value="black_solid">黑色實線</option>
+                  <option value="black_dashed">黑色虛線</option>
+                </select>
               </label>
             </div>
 
@@ -395,10 +414,16 @@
 
             <div class="divider"></div>
             <div class="form-stack">
-              <label class="field-col">
-                <span>目標蛋白</span>
-                <select id="statsProteinSelect" class="input-compact"></select>
-              </label>
+              <div class="field-col">
+                <div class="stats-protein-head">
+                  <span>目標蛋白（單選／多選合併）</span>
+                  <span class="stats-protein-actions">
+                    <button type="button" id="statsProteinSelectAllBtn" class="btn-ghost xs">全選</button>
+                    <button type="button" id="statsProteinSingleBtn" class="btn-ghost xs" title="切換為單選第一個已勾選蛋白">單選</button>
+                  </span>
+                </div>
+                <div id="statsProteinCheckboxes" class="stats-protein-checks"></div>
+              </div>
               <label class="field-col">
                 <span>統計指標</span>
                 <select id="statsMetricSelect" class="input-compact">
@@ -464,6 +489,10 @@
                 <input type="checkbox" id="statsShowSigCheck" checked>
                 <span>顯示顯著性標記</span>
               </label>
+              <label class="ctrl-check" title="將彩色柱狀條切換為期刊論文常見的高對比黑、灰、白配色並僅繪製上誤差線，數據維持不變">
+                <input type="checkbox" id="statsJournalBwCheck">
+                <span>期刊式黑白柱狀圖</span>
+              </label>
             </div>
 
             <div class="divider"></div>
@@ -497,6 +526,7 @@
                 <table class="data-table">
                   <thead>
                     <tr>
+                      <th id="statsProteinColHead" hidden>目標蛋白</th>
                       <th>實驗分組</th>
                       <th>樣本數 (n)</th>
                       <th>平均值 (Mean)</th>
@@ -522,6 +552,7 @@
                 <table class="data-table">
                   <thead>
                     <tr>
+                      <th id="statsPairwiseProteinHead" hidden>目標蛋白</th>
                       <th>比較組別</th>
                       <th id="statsPairwiseDiffHead" class="num-cell">均值差 (A − B)</th>
                       <th id="statsPairwiseStatDiffHead" class="num-cell" hidden>檢定尺度均值差</th>
@@ -579,7 +610,8 @@
           <h4>1. 上傳圖片與自動辨識內參</h4>
           <ul class="help-list">
             <li>支援不限張數上傳 <b>PNG / JPG / WebP / 8-bit 與 16-bit TIFF（支援未壓縮、LZW、PackBits、Deflate 及水平差分 Predictor = 2）</b>。</li>
-            <li>檔名若含 <code>actin</code>、<code>gapdh</code>、<code>tubulin</code>、<code>vinculin</code>、<code>lamin</code>、<code>hsp90</code>、<code>histone</code>，系統會自動標記為<b>內參蛋白</b>並設為內參基準。</li>
+            <li>檔名若精確匹配常見內參詞彙（如 <code>β-Actin</code>、<code>GAPDH</code>、<code>α/β-Tubulin</code>、<code>Vinculin</code>、<code>Lamin A/B/C</code>，自動排除修飾態、切割態及 <code>Actinin</code>、<code>Laminin</code>、<code>γ-Tubulin</code>、<code>F-Actin</code>、<code>α-SMA</code> 等目標蛋白），系統會自動標記為<b>內參蛋白</b>並提示已設為內參基準。</li>
+            <li>多頁 TIFF（如 ChemiDoc 複合檔含白光 Marker 與冷光頁）會彈出<b>選頁視窗</b>供勾選欲匯入的頁面；若 TIFF 含有方向標籤（Orientation Tag 274），系統會自動套用對應旋轉／翻轉。</li>
             <li>若上傳 <b>16-bit TIFF（含未壓縮 / LZW / PackBits / Deflate）</b> 或 <b>非交錯 16-bit PNG</b>，系統會自動保留原生 16-bit（0–65535）無損線性定量，並提供手動切換 14-bit / 12-bit 相機滿量程以確保跨圖尺度一致；若遇無法無損解碼的特殊 16-bit PNG 會主動提示降級為 8-bit。</li>
           </ul>
 
@@ -647,7 +679,7 @@
         <div class="help-panel" data-help-panel="stats">
           <h4>1. 跨圖組重複實驗整合</h4>
           <ul class="help-list">
-            <li>勾選多個圖組（如 <code>Rep 1</code>～<code>Rep 3</code>），系統會自動將<b>同名目標蛋白</b>的數據跨圖組合併統計。</li>
+            <li>勾選多個圖組（如 <code>Rep 1</code>～<code>Rep 3</code>），系統會自動將<b>同名目標蛋白</b>的數據跨圖組合併統計；於「目標蛋白」清單單選可顯示單蛋白柱狀圖，<b>多選 2 個以上蛋白</b>則自動合併成論文常見的<b>多蛋白分組柱狀圖</b>（支援 <code>↑</code> <code>↓</code> 調整圖例與柱狀順序，搭配「期刊式黑白柱狀圖」即呈現白→黑→淺灰→深灰高反差配色）。</li>
             <li><b>目標 / 內參比值</b>模式會自動排除內參本身；若想檢驗內參表現是否穩定，可改選<b>扣除背景原始灰階值</b>檢視標註 <code>[內參 / QC]</code> 的內參數據。</li>
           </ul>
 
@@ -702,7 +734,7 @@
           <ul class="help-list">
             <li><b>跨圖組逐批次歸一化</b>：多張膜合併統計時建議勾選，以消除跨膜曝光與批次誤差（Unpaired 模式下會自動扣除批次自由度；Paired 模式僅用於圖表顯示，檢定則使用原始或 Log2 尺度）。</li>
             <li><b>Log2 轉換統計（圖表維持線性）</b>：若各組變異數差異過大或跨膜乘性強度落差明顯，建議勾選此項，讓檢定符合同質變異與對稱倍率假設，同時圖表維持直覺的線性 Fold Change。</li>
-            <li>支援切換 <b>Mean ± SD / Mean ± SEM</b>、疊加個別樣本散點、配對連線（配對模式）、顯示顯著性星號（<code>*</code> 至 <code>****</code> / <code>ns</code>），並匯出 <b>SVG / PNG / 統計摘要與原始樣本 CSV</b>。</li>
+            <li>支援切換 <b>Mean ± SD / Mean ± SEM</b>、疊加個別樣本散點、配對連線（配對模式）、顯示顯著性星號（<code>*</code> 至 <code>****</code> / <code>ns</code>）、切換<b>期刊式黑白柱狀圖</b>（黑、灰、白配色），並匯出 <b>SVG / PNG / 統計摘要與原始樣本 CSV</b>。</li>
           </ul>
         </div>
 
@@ -730,6 +762,37 @@
       </div>
     </div>
   </div>
+
+  <!-- 多頁 TIFF 選頁匯入彈窗 -->
+  <div id="tiffPageModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tiffPageModalTitle" hidden>
+    <div class="modal-dialog tiff-page-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="tiffPageModalTitle">多頁 TIFF 頁面選擇</h3>
+          <p id="tiffPageModalSub" class="modal-sub">請勾選要匯入分析的頁面（例如跳過第 1 頁白光 Marker，選取冷光條帶頁）</p>
+        </div>
+        <button type="button" id="closeTiffPageModalBtn" class="modal-close-btn" aria-label="略過此檔案">✕</button>
+      </div>
+      <div class="modal-body tiff-page-body">
+        <div class="tiff-page-toolbar">
+          <button type="button" id="tiffPageSelectFirstBtn" class="btn-ghost xs">僅選第 1 頁</button>
+          <button type="button" id="tiffPageSelectAllBtn" class="btn-ghost xs">全選可用頁</button>
+          <span id="tiffPageCountHint" class="tiff-page-hint"></span>
+        </div>
+        <div id="tiffPageGrid" class="tiff-page-grid"></div>
+      </div>
+      <div class="modal-footer">
+        <span class="modal-footer-hint">可勾選一頁或多頁同時匯入；按略過則不匯入此 TIFF</span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="skipTiffPageModalBtn" class="btn-ghost sm">略過此檔</button>
+          <button type="button" id="confirmTiffPageModalBtn" class="btn-primary sm">匯入所選頁面</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 串流備份 / 大量匯入期間的全域互動鎖定遮罩，避免修改正在串流讀寫的狀態 -->
+  <div id="busyLockBackdrop" class="busy-lock-backdrop" aria-hidden="true" hidden></div>
 
   <!-- 批次任務進度條（大量匯入 / 批次定量 / 備份串流時顯示） -->
   <div id="taskProgressHost" class="task-progress-host" role="status" aria-live="polite" hidden>

@@ -228,10 +228,31 @@
   }
 
   /**
-   * 8-bit / 16-bit 灰階或 RGB TIFF 解析器（支援未壓縮、PackBits、LZW、Deflate 與 Predictor=2 水平差分還原）
-   * 若為 16-bit 灰階顯影儀原圖，額外保留 raw16 (Uint16Array) 供無損線性定量使用
+   * 將 TIFF Orientation (Tag 274: 1–8) 精確映射為本工具之 (rotate90, flipH) 幾何參數
+   * （對應 renderRawGeometryCanvas / transformRaw16 的「先水平翻轉，再順時針旋轉 rotate90」順序）
    */
-  async function decodeBasicTiffToDataUrl(arrayBuffer) {
+  function tiffOrientationToAdj(orientation) {
+    switch (Number(orientation)) {
+      case 2:
+        return { rotate90: 0, flipH: true };
+      case 3:
+        return { rotate90: 180, flipH: false };
+      case 4:
+        return { rotate90: 180, flipH: true };
+      case 5:
+        return { rotate90: 270, flipH: true };
+      case 6:
+        return { rotate90: 90, flipH: false };
+      case 7:
+        return { rotate90: 90, flipH: true };
+      case 8:
+        return { rotate90: 270, flipH: false };
+      default:
+        return { rotate90: 0, flipH: false };
+    }
+  }
+
+  function parseTiffHeaderAndIfds(arrayBuffer) {
     if (!arrayBuffer || arrayBuffer.byteLength < 8) {
       throw new Error("TIFF 檔案內容不完整");
     }
@@ -245,10 +266,30 @@
     if (magic === 43) throw new Error("不支援 BigTIFF，請先轉存為標準 TIFF 或 PNG。");
     if (magic !== 42) throw new Error("不支援的 TIFF 格式");
 
-    const ifdOffset = view.getUint32(4, littleEndian);
-    if (ifdOffset < 8 || ifdOffset + 2 > view.byteLength) {
+    const ifdOffsets = [];
+    const visited = new Set();
+    let offset = view.getUint32(4, littleEndian);
+    const MAX_TIFF_PAGES = 64;
+    while (offset >= 8 && offset + 2 <= view.byteLength && !visited.has(offset) && ifdOffsets.length < MAX_TIFF_PAGES) {
+      visited.add(offset);
+      const numEntries = view.getUint16(offset, littleEndian);
+      const nextIfdPos = offset + 2 + numEntries * 12;
+      if (nextIfdPos > view.byteLength) {
+        if (!ifdOffsets.length) {
+          throw new Error("TIFF 影像目錄（IFD）資料不完整或檔案已損毀");
+        }
+        break;
+      }
+      ifdOffsets.push(offset);
+      offset = nextIfdPos + 4 <= view.byteLength ? view.getUint32(nextIfdPos, littleEndian) : 0;
+    }
+    if (!ifdOffsets.length) {
       throw new Error("TIFF 影像目錄（IFD）位移異常或檔案已損毀");
     }
+    return { view, littleEndian, ifdOffsets };
+  }
+
+  function readTiffIfdMetadata(view, littleEndian, ifdOffset) {
     const numEntries = view.getUint16(ifdOffset, littleEndian);
     if (ifdOffset + 2 + numEntries * 12 > view.byteLength) {
       throw new Error("TIFF 影像目錄（IFD）資料不完整或檔案已損毀");
@@ -264,7 +305,7 @@
     let tileOffsets = [];
     let rowsPerStrip = 0;
     let samplesPerPixel = 1;
-    let sampleFormat = [1]; // 1 = unsigned integer, 2 = signed int, 3 = IEEE float
+    let sampleFormat = [1];
     let planar = 1;
     let orientation = 1;
     let predictor = 1;
@@ -310,59 +351,126 @@
       else if (tag === 339) sampleFormat = readValues(type, count, valPos);
     }
 
-    const nextIfdPos = ifdOffset + 2 + numEntries * 12;
-    const nextIfdOffset = nextIfdPos + 4 <= view.byteLength ? view.getUint32(nextIfdPos, littleEndian) : 0;
-    const isMultiPage = nextIfdOffset !== 0;
-
     const supportedCompressions = [1, 5, 8, 32773, 32946];
-    if (!supportedCompressions.includes(compression)) {
-      throw new Error(
-        `不支援此 TIFF 壓縮編碼（Compression=${compression}）；目前支援未壓縮、LZW、PackBits 與 Deflate，請先轉存為支援格式或 PNG 後上傳。`
-      );
-    }
-    if (predictor !== 1 && predictor !== 2) {
-      throw new Error(`不支援此 TIFF 預測器（Predictor=${predictor}）；目前僅支援無預測（1）與水平差分（2）。`);
-    }
-    if (tileOffsets.length && !stripOffsets.length) {
-      throw new Error("不支援分塊儲存（Tiled）TIFF，請先轉存為標準條帶式 TIFF 或 PNG。");
-    }
-    if (!width || !height || !stripOffsets.length) {
-      throw new Error("TIFF 影像資訊不完整");
-    }
-    if (planar === 2 && samplesPerPixel > 1) {
-      throw new Error("不支援分平面 (Planar) 儲存的多通道 TIFF，請先轉存為灰階或標準 TIFF / PNG。");
-    }
-    if (photometric === 3) {
-      throw new Error("不支援調色盤索引色 (Palette) TIFF，請先轉存為灰階或 RGB TIFF / PNG。");
-    }
-    if (photometric !== 0 && photometric !== 1 && photometric !== 2) {
-      throw new Error(`不支援此 TIFF 色彩空間（PhotometricInterpretation=${photometric}，如 CMYK / YCbCr），請先轉存為灰階或 RGB TIFF / PNG。`);
-    }
-    if (!rowsPerStrip) rowsPerStrip = height;
-
     const bps = bitsPerSample[0] || 8;
     const fmt = sampleFormat[0] || 1;
-    if (fmt !== 1) {
-      throw new Error(`不支援此 TIFF 像素資料格式（SampleFormat=${fmt}，例如浮點或有號整數）；請先轉存為 8-bit 或 16-bit 無號整數 TIFF / PNG。`);
+    let unsupportedReason = "";
+    if (!supportedCompressions.includes(compression)) {
+      unsupportedReason = `不支援此 TIFF 壓縮編碼（Compression=${compression}）；目前支援未壓縮、LZW、PackBits 與 Deflate，請先轉存為支援格式或 PNG 後上傳。`;
+    } else if (predictor !== 1 && predictor !== 2) {
+      unsupportedReason = `不支援此 TIFF 預測器（Predictor=${predictor}）；目前僅支援無預測（1）與水平差分（2）。`;
+    } else if (tileOffsets.length && !stripOffsets.length) {
+      unsupportedReason = "不支援分塊儲存（Tiled）TIFF，請先轉存為標準條帶式 TIFF 或 PNG。";
+    } else if (!width || !height || !stripOffsets.length) {
+      unsupportedReason = "TIFF 影像資訊不完整";
+    } else if (planar === 2 && samplesPerPixel > 1) {
+      unsupportedReason = "不支援分平面 (Planar) 儲存的多通道 TIFF，請先轉存為灰階或標準 TIFF / PNG。";
+    } else if (photometric === 3) {
+      unsupportedReason = "不支援調色盤索引色 (Palette) TIFF，請先轉存為灰階或 RGB TIFF / PNG。";
+    } else if (photometric !== 0 && photometric !== 1 && photometric !== 2) {
+      unsupportedReason = `不支援此 TIFF 色彩空間（PhotometricInterpretation=${photometric}，如 CMYK / YCbCr），請先轉存為灰階或 RGB TIFF / PNG。`;
+    } else if (fmt !== 1) {
+      unsupportedReason = `不支援此 TIFF 像素資料格式（SampleFormat=${fmt}，例如浮點或有號整數）；請先轉存為 8-bit 或 16-bit 無號整數 TIFF / PNG。`;
+    } else if ((bps !== 8 && bps !== 16) || bitsPerSample.some((b) => b !== bps)) {
+      unsupportedReason = `不支援 ${bitsPerSample.join("/")}-bit TIFF 格式；內建解碼器僅支援 8-bit 或 16-bit 均一位元深度整數 TIFF，請先轉存後再上傳。`;
     }
-    if ((bps !== 8 && bps !== 16) || bitsPerSample.some((b) => b !== bps)) {
-      throw new Error(`不支援 ${bitsPerSample.join("/")}-bit TIFF 格式；內建解碼器僅支援 8-bit 或 16-bit 均一位元深度整數 TIFF，請先轉存後再上傳。`);
+
+    return {
+      width,
+      height,
+      bitsPerSample,
+      bps,
+      compression,
+      photometric,
+      stripOffsets,
+      stripByteCounts,
+      tileOffsets,
+      rowsPerStrip: rowsPerStrip || height,
+      samplesPerPixel,
+      sampleFormat,
+      planar,
+      orientation,
+      predictor,
+      supported: !unsupportedReason,
+      unsupportedReason,
+    };
+  }
+
+  /**
+   * 檢視 TIFF 檔案包含的頁數與各頁中繼資料（供多頁 TIFF 選頁匯入使用）
+   */
+  function inspectTiffPages(arrayBuffer) {
+    const { view, littleEndian, ifdOffsets } = parseTiffHeaderAndIfds(arrayBuffer);
+    const pages = ifdOffsets.map((ifdOffset, pageIndex) => {
+      try {
+        const meta = readTiffIfdMetadata(view, littleEndian, ifdOffset);
+        return {
+          pageIndex,
+          width: meta.width,
+          height: meta.height,
+          bitDepth: meta.bps,
+          samplesPerPixel: meta.samplesPerPixel,
+          photometric: meta.photometric,
+          orientation: meta.orientation,
+          supported: meta.supported,
+          unsupportedReason: meta.unsupportedReason,
+        };
+      } catch (err) {
+        return {
+          pageIndex,
+          width: 0,
+          height: 0,
+          bitDepth: 0,
+          samplesPerPixel: 0,
+          photometric: 0,
+          orientation: 1,
+          supported: false,
+          unsupportedReason: err?.message || "無法讀取此頁標頭",
+        };
+      }
+    });
+    return { pageCount: pages.length, pages };
+  }
+
+  /**
+   * 8-bit / 16-bit 灰階或 RGB TIFF 解析器（支援未壓縮、PackBits、LZW、Deflate、Predictor=2 與多頁指定頁碼）
+   * 若為 16-bit 灰階或彩色原圖，保留無損 raw16（灰階 1 通道或彩色 3 通道交錯 Uint16Array）供線性定量使用
+   */
+  async function decodeBasicTiffToDataUrl(arrayBuffer, targetPageIndex = 0, options = {}) {
+    const thumbnailOnly = Boolean(options && options.thumbnailOnly);
+    const { view, littleEndian, ifdOffsets } = parseTiffHeaderAndIfds(arrayBuffer);
+    const pageCount = ifdOffsets.length;
+    const pageIndex = clamp(Math.floor(Number(targetPageIndex) || 0), 0, pageCount - 1);
+    const ifdOffset = ifdOffsets[pageIndex];
+    const isMultiPage = pageCount > 1;
+    const meta = readTiffIfdMetadata(view, littleEndian, ifdOffset);
+    if (!meta.supported) {
+      throw new Error(meta.unsupportedReason);
     }
+
+    const {
+      width,
+      height,
+      bps,
+      compression,
+      photometric,
+      stripOffsets,
+      stripByteCounts,
+      rowsPerStrip,
+      samplesPerPixel,
+      orientation,
+      predictor,
+    } = meta;
+
     // 支援 16-bit 灰階、16-bit 灰階+Alpha 與 16-bit RGB 皆保留未拉伸、未反轉之原始 16-bit 陣列
     const hasRaw16 = bps === 16;
-    const whiteIsZero = samplesPerPixel < 3 && photometric === 0;
-    const raw16 = hasRaw16 ? new Uint16Array(width * height) : null;
-
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    const imgData = ctx.createImageData(width, height);
-    const dst = imgData.data;
+    const isRgbInput = samplesPerPixel >= 3;
+    const whiteIsZero = !isRgbInput && photometric === 0;
+    let raw16 = !thumbnailOnly && hasRaw16 ? new Uint16Array(width * height * (isRgbInput ? 3 : 1)) : null;
+    let hasChroma = false;
 
     const bytesPerPixel = samplesPerPixel * (bps === 16 ? 2 : 1);
     const rawFileBytes = new Uint8Array(arrayBuffer);
-    let maxVal = bps === 16 ? 0 : 255;
     let coveredRows = 0;
     const decodedStrips = [];
 
@@ -410,30 +518,118 @@
         undoHorizontalDifferencing(stripBytes, width, rows, samplesPerPixel, bps, littleEndian);
       }
 
-      if (bps === 16) {
-        const stripView = new DataView(stripBytes.buffer, stripBytes.byteOffset, stripBytes.byteLength);
-        let ptr = 0;
-        const colorChannels = samplesPerPixel >= 3 ? 3 : 1;
-        for (let r = 0; r < rows; r++) {
-          for (let x = 0; x < width; x++) {
-            for (let ch = 0; ch < colorChannels; ch++) {
-              const v = stripView.getUint16(ptr + ch * 2, littleEndian);
-              if (v > maxVal) maxVal = v;
-            }
-            ptr += samplesPerPixel * 2;
-          }
-        }
-      }
       decodedStrips.push({ startRow, rows, bytes: stripBytes });
     }
     if (coveredRows < height) {
       throw new Error("TIFF 像素條帶（Strip）數量不足，檔案可能已截斷或損毀");
     }
 
-    // 16-bit 視覺預覽／排版統一對齊標準位元滿量程（4095 / 16383 / 65535），
-    // 避免單張空白或弱訊號膜因依自身 maxVal 全域拉伸而產生假黑帶或跨圖視覺亮度失衡
-    const previewCeiling =
-      bps === 16 ? (maxVal <= 4095 ? 4095 : maxVal <= 16383 ? 16383 : 65535) : 255;
+    // 16-bit 視覺預覽／排版統一固定對齊 65535 滿量程（後續預覽與排版再依使用者所選 bitDepthMode 同步映射），
+    // 徹底消除同機台跨圖因最大像素值跨越 4095 / 16383 門檻而產生 4 倍視覺亮度跳變
+    const previewCeiling = bps === 16 ? 65535 : 255;
+
+    // 輕量預覽模式（專供多頁 TIFF 選頁縮圖）：直接降採樣繪製小畫布，跳過 raw16 配置與全尺寸 PNG 編碼
+    if (thumbnailOnly) {
+      const scale = Math.min(1, 200 / width, 150 / height);
+      const tw = Math.max(1, Math.round(width * scale));
+      const th = Math.max(1, Math.round(height * scale));
+      const tCanvas = document.createElement("canvas");
+      tCanvas.width = tw;
+      tCanvas.height = th;
+      const tCtx = tCanvas.getContext("2d");
+      const tImgData = tCtx.createImageData(tw, th);
+      const tDst = tImgData.data;
+      const stripViews = decodedStrips.map((st) => ({
+        startRow: st.startRow,
+        endRow: st.startRow + st.rows,
+        bytes: st.bytes,
+        view: new DataView(st.bytes.buffer, st.bytes.byteOffset, st.bytes.byteLength),
+      }));
+      let sCursor = 0;
+      for (let ty = 0; ty < th; ty++) {
+        const srcY = Math.min(height - 1, Math.floor((ty + 0.5) / scale));
+        while (sCursor < stripViews.length - 1 && srcY >= stripViews[sCursor].endRow) sCursor++;
+        const st = stripViews[sCursor];
+        if (!st || srcY < st.startRow || srcY >= st.endRow) continue;
+        const rowOff = (srcY - st.startRow) * width * bytesPerPixel;
+        for (let tx = 0; tx < tw; tx++) {
+          const srcX = Math.min(width - 1, Math.floor((tx + 0.5) / scale));
+          const ptr = rowOff + srcX * bytesPerPixel;
+          const outIdx = (ty * tw + tx) * 4;
+          let rVal, gVal, bVal;
+          if (isRgbInput) {
+            if (bps === 16) {
+              const r16 = st.view.getUint16(ptr, littleEndian);
+              const g16 = st.view.getUint16(ptr + 2, littleEndian);
+              const b16 = st.view.getUint16(ptr + 4, littleEndian);
+              rVal = clamp(Math.round((r16 / previewCeiling) * 255), 0, 255);
+              gVal = clamp(Math.round((g16 / previewCeiling) * 255), 0, 255);
+              bVal = clamp(Math.round((b16 / previewCeiling) * 255), 0, 255);
+            } else {
+              rVal = st.bytes[ptr];
+              gVal = st.bytes[ptr + 1];
+              bVal = st.bytes[ptr + 2];
+            }
+          } else {
+            let gray8;
+            if (bps === 16) {
+              const v16 = st.view.getUint16(ptr, littleEndian);
+              gray8 = whiteIsZero
+                ? clamp(Math.round(((previewCeiling - Math.min(v16, previewCeiling)) / previewCeiling) * 255), 0, 255)
+                : clamp(Math.round((Math.min(v16, previewCeiling) / previewCeiling) * 255), 0, 255);
+            } else {
+              gray8 = st.bytes[ptr];
+              if (photometric === 0) gray8 = 255 - gray8;
+            }
+            rVal = gVal = bVal = gray8;
+          }
+          tDst[outIdx] = rVal;
+          tDst[outIdx + 1] = gVal;
+          tDst[outIdx + 2] = bVal;
+          tDst[outIdx + 3] = 255;
+        }
+      }
+      decodedStrips.length = 0;
+      tCtx.putImageData(tImgData, 0, 0);
+      let thumbDataUrl = "";
+      if (orientation && orientation !== 1) {
+        const oriCanvas = renderRawGeometryCanvas(tCanvas, tiffOrientationToAdj(orientation), "dark");
+        try {
+          thumbDataUrl = createThumbnailDataUrl(oriCanvas, 160, 120);
+        } finally {
+          oriCanvas.width = 0;
+          oriCanvas.height = 0;
+        }
+      } else {
+        thumbDataUrl = createThumbnailDataUrl(tCanvas, 160, 120);
+      }
+      tCanvas.width = 0;
+      tCanvas.height = 0;
+      return {
+        imgBlob: null,
+        thumbDataUrl,
+        width,
+        height,
+        bitDepth: hasRaw16 ? 16 : 8,
+        raw16: null,
+        raw16Channels: 0,
+        whiteIsZero: hasRaw16 ? whiteIsZero : false,
+        isColor: Boolean(isRgbInput),
+        isColor16: Boolean(hasRaw16 && isRgbInput),
+        isMultiPage,
+        pageIndex,
+        pageCount,
+        orientation,
+        thumbnailOnly: true,
+      };
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    const imgData = ctx.createImageData(width, height);
+    const dst = imgData.data;
 
     for (let s = 0; s < decodedStrips.length; s++) {
       const { startRow, rows, bytes: stripBytes } = decodedStrips[s];
@@ -442,14 +638,21 @@
       for (let r = 0; r < rows; r++) {
         const y = startRow + r;
         for (let x = 0; x < width; x++) {
-          const outIdx = (y * width + x) * 4;
+          const pixIdx = y * width + x;
+          const outIdx = pixIdx * 4;
           let rVal, gVal, bVal;
-          if (samplesPerPixel >= 3) {
+          if (isRgbInput) {
             if (bps === 16) {
               const r16 = stripView.getUint16(ptr, littleEndian);
               const g16 = stripView.getUint16(ptr + 2, littleEndian);
               const b16 = stripView.getUint16(ptr + 4, littleEndian);
-              if (raw16) raw16[y * width + x] = clamp(Math.round(0.299 * r16 + 0.587 * g16 + 0.114 * b16), 0, 65535);
+              if (raw16) {
+                const off3 = pixIdx * 3;
+                raw16[off3] = r16;
+                raw16[off3 + 1] = g16;
+                raw16[off3 + 2] = b16;
+              }
+              if (!hasChroma && (r16 !== g16 || g16 !== b16)) hasChroma = true;
               rVal = clamp(Math.round((r16 / previewCeiling) * 255), 0, 255);
               gVal = clamp(Math.round((g16 / previewCeiling) * 255), 0, 255);
               bVal = clamp(Math.round((b16 / previewCeiling) * 255), 0, 255);
@@ -458,6 +661,7 @@
               rVal = stripBytes[ptr];
               gVal = stripBytes[ptr + 1];
               bVal = stripBytes[ptr + 2];
+              if (!hasChroma && (Math.abs(rVal - gVal) > 4 || Math.abs(gVal - bVal) > 4)) hasChroma = true;
               ptr += samplesPerPixel;
             }
           } else {
@@ -465,7 +669,7 @@
             if (bps === 16) {
               const v16 = stripView.getUint16(ptr, littleEndian);
               ptr += samplesPerPixel * 2;
-              if (raw16) raw16[y * width + x] = v16;
+              if (raw16) raw16[pixIdx] = v16;
               // WhiteIsZero (photometric=0) 時 0 為白、previewCeiling 為黑，保留原始 raw16 以便 12/14/16-bit 皆正確定量與預覽
               gray8 = whiteIsZero
                 ? clamp(Math.round(((previewCeiling - Math.min(v16, previewCeiling)) / previewCeiling) * 255), 0, 255)
@@ -485,6 +689,15 @@
       }
     }
 
+    // 若 16-bit RGB 檔實際為純灰階（全圖 R===G===B），自動壓縮為單通道 Uint16Array 節省 3 倍記憶體與儲存空間
+    let raw16Channels = hasRaw16 ? (isRgbInput ? 3 : 1) : 0;
+    if (hasRaw16 && isRgbInput && !hasChroma && raw16) {
+      const compact = new Uint16Array(width * height);
+      for (let i = 0; i < compact.length; i++) compact[i] = raw16[i * 3];
+      raw16 = compact;
+      raw16Channels = 1;
+    }
+
     decodedStrips.length = 0;
     ctx.putImageData(imgData, 0, 0);
     const thumbDataUrl = createThumbnailDataUrl(canvas, 160, 120);
@@ -498,8 +711,13 @@
       height,
       bitDepth: hasRaw16 ? 16 : 8,
       raw16,
+      raw16Channels,
       whiteIsZero: hasRaw16 ? whiteIsZero : false,
+      isColor: Boolean(isRgbInput && hasChroma),
+      isColor16: Boolean(hasRaw16 && isRgbInput && hasChroma),
       isMultiPage,
+      pageIndex,
+      pageCount,
       orientation,
     };
   }
@@ -619,30 +837,10 @@
       }
     }
 
-    const raw16 = new Uint16Array(width * height);
-    let maxVal = 0;
     const isRgb = channels >= 3;
-    for (let y = 0; y < height; y++) {
-      const rowOff = y * stride;
-      for (let x = 0; x < width; x++) {
-        const p = rowOff + x * bpp;
-        if (isRgb) {
-          const r16 = (recon[p] << 8) | recon[p + 1];
-          const g16 = (recon[p + 2] << 8) | recon[p + 3];
-          const b16 = (recon[p + 4] << 8) | recon[p + 5];
-          if (r16 > maxVal) maxVal = r16;
-          if (g16 > maxVal) maxVal = g16;
-          if (b16 > maxVal) maxVal = b16;
-          raw16[y * width + x] = clamp(Math.round(0.299 * r16 + 0.587 * g16 + 0.114 * b16), 0, 65535);
-        } else {
-          const v16 = (recon[p] << 8) | recon[p + 1];
-          if (v16 > maxVal) maxVal = v16;
-          raw16[y * width + x] = v16;
-        }
-      }
-    }
-
-    const previewCeiling = maxVal <= 4095 ? 4095 : maxVal <= 16383 ? 16383 : 65535;
+    let raw16 = new Uint16Array(width * height * (isRgb ? 3 : 1));
+    let hasChroma = false;
+    const previewCeiling = 65535;
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
@@ -654,17 +852,24 @@
       const rowOff = y * stride;
       for (let x = 0; x < width; x++) {
         const p = rowOff + x * bpp;
-        const outIdx = (y * width + x) * 4;
+        const pixIdx = y * width + x;
+        const outIdx = pixIdx * 4;
         if (isRgb) {
           const r16 = (recon[p] << 8) | recon[p + 1];
           const g16 = (recon[p + 2] << 8) | recon[p + 3];
           const b16 = (recon[p + 4] << 8) | recon[p + 5];
+          const off3 = pixIdx * 3;
+          raw16[off3] = r16;
+          raw16[off3 + 1] = g16;
+          raw16[off3 + 2] = b16;
+          if (!hasChroma && (r16 !== g16 || g16 !== b16)) hasChroma = true;
           dst[outIdx] = clamp(Math.round((Math.min(r16, previewCeiling) / previewCeiling) * 255), 0, 255);
           dst[outIdx + 1] = clamp(Math.round((Math.min(g16, previewCeiling) / previewCeiling) * 255), 0, 255);
           dst[outIdx + 2] = clamp(Math.round((Math.min(b16, previewCeiling) / previewCeiling) * 255), 0, 255);
           dst[outIdx + 3] = 255;
         } else {
           const v16 = (recon[p] << 8) | recon[p + 1];
+          raw16[pixIdx] = v16;
           const gray8 = clamp(Math.round((Math.min(v16, previewCeiling) / previewCeiling) * 255), 0, 255);
           dst[outIdx] = gray8;
           dst[outIdx + 1] = gray8;
@@ -672,6 +877,13 @@
           dst[outIdx + 3] = 255;
         }
       }
+    }
+    let raw16Channels = isRgb ? 3 : 1;
+    if (isRgb && !hasChroma) {
+      const compact = new Uint16Array(width * height);
+      for (let i = 0; i < compact.length; i++) compact[i] = raw16[i * 3];
+      raw16 = compact;
+      raw16Channels = 1;
     }
     ctx.putImageData(imgData, 0, 0);
     const thumbDataUrl = createThumbnailDataUrl(canvas, 160, 120);
@@ -688,7 +900,10 @@
         height,
         bitDepth: 16,
         raw16,
+        raw16Channels,
         whiteIsZero: false,
+        isColor: Boolean(isRgb && hasChroma),
+        isColor16: Boolean(isRgb && hasChroma),
         native16BitPng: true,
       },
     };
@@ -748,11 +963,11 @@
    * 讀取使用者上傳的圖片檔案（支援標準圖片、無損 16-bit PNG 與 8/16-bit 未壓縮／PackBits／LZW／Deflate TIFF）
    * 全程回傳二進位 Blob 與迷你縮圖，避免將數十 MB 原圖編碼為 Base64 字串常駐記憶體
    */
-  async function readImageFile(file) {
+  async function readImageFile(file, options = {}) {
     const ext = (file.name.split(".").pop() || "").toLowerCase();
     if (ext === "tif" || ext === "tiff" || file.type === "image/tiff") {
       const buf = await file.arrayBuffer();
-      return await decodeBasicTiffToDataUrl(buf);
+      return await decodeBasicTiffToDataUrl(buf, options.tiffPageIndex || 0);
     }
 
     let downgraded16BitPng = false;
@@ -805,6 +1020,17 @@
         c.width = 0;
         c.height = 0;
       }
+      const grid = sample8BitSourceGrid(img, 64, 48);
+      let isColor = false;
+      if (grid) {
+        const rgba = grid.data;
+        for (let i = 0; i < rgba.length; i += 4) {
+          if (Math.abs(rgba[i] - rgba[i + 1]) > 6 || Math.abs(rgba[i + 1] - rgba[i + 2]) > 6) {
+            isColor = true;
+            break;
+          }
+        }
+      }
       return {
         imgBlob: finalBlob,
         thumbDataUrl,
@@ -812,7 +1038,10 @@
         height,
         bitDepth: 8,
         raw16: null,
+        raw16Channels: 0,
         whiteIsZero: false,
+        isColor,
+        isColor16: false,
         downgraded16BitPng,
       };
     } finally {
@@ -854,8 +1083,10 @@
    * 幾何變換離屏 Canvas（僅旋轉 / 翻轉，完全不套用亮度/對比/反相，專供嚴謹原圖定量使用）
    */
   function renderRawGeometryCanvas(img, adj, polarity = "dark") {
+    const srcW = img.naturalWidth || img.width || 1;
+    const srcH = img.naturalHeight || img.height || 1;
     const rotDeg = Number(adj?.rotate || 0) + Number(adj?.rotate90 || 0);
-    const { width: w, height: h } = computeRotatedDims(img.naturalWidth, img.naturalHeight, rotDeg);
+    const { width: w, height: h } = computeRotatedDims(srcW, srcH, rotDeg);
 
     const canvas = document.createElement("canvas");
     canvas.width = w;
@@ -871,9 +1102,55 @@
     // 確保啟用 flipH 後，旋轉滑桿與「↻ 90°」按鈕仍維持順時針視覺方向。
     if (rotDeg) ctx.rotate((rotDeg * Math.PI) / 180);
     if (adj?.flipH) ctx.scale(-1, 1);
-    ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+    ctx.drawImage(img, -srcW / 2, -srcH / 2);
     ctx.restore();
 
+    return canvas;
+  }
+
+  /**
+   * 將 16-bit 原始像素矩陣（單通道灰階或 3 通道交錯 RGB）依指定位元滿量程（12/14/16-bit）線性渲染為 8-bit 預覽 Canvas，
+   * 確保預覽畫面與論文排版與使用者選擇的 bitDepthMode 嚴格一致，不產生跨圖分檔跳變
+   */
+  function renderRaw16PreviewCanvas(raw16, width, height, bitDepthMode = "16bit", whiteIsZero = false, raw16Channels = 1) {
+    const ceiling = getBitDepthCeiling(bitDepthMode).maxLevel;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const imgData = ctx.createImageData(width, height);
+    const dst = imgData.data;
+    const pxCount = width * height;
+    const isRgb3 = raw16Channels === 3 && raw16.length >= pxCount * 3;
+    const invCeil = 255 / Math.max(1, ceiling);
+    if (isRgb3) {
+      for (let i = 0; i < pxCount; i++) {
+        const srcIdx = i * 3;
+        const r = raw16[srcIdx];
+        const g = raw16[srcIdx + 1];
+        const b = raw16[srcIdx + 2];
+        const outIdx = i * 4;
+        dst[outIdx] = clamp(Math.round((r > ceiling ? ceiling : r) * invCeil), 0, 255);
+        dst[outIdx + 1] = clamp(Math.round((g > ceiling ? ceiling : g) * invCeil), 0, 255);
+        dst[outIdx + 2] = clamp(Math.round((b > ceiling ? ceiling : b) * invCeil), 0, 255);
+        dst[outIdx + 3] = 255;
+      }
+    } else {
+      const len = Math.min(raw16.length, pxCount);
+      for (let i = 0; i < len; i++) {
+        const v16 = raw16[i];
+        const clampedV = v16 > ceiling ? ceiling : v16;
+        const gray8 = whiteIsZero
+          ? clamp(Math.round((ceiling - clampedV) * invCeil), 0, 255)
+          : clamp(Math.round(clampedV * invCeil), 0, 255);
+        const outIdx = i * 4;
+        dst[outIdx] = gray8;
+        dst[outIdx + 1] = gray8;
+        dst[outIdx + 2] = gray8;
+        dst[outIdx + 3] = 255;
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
     return canvas;
   }
 
@@ -1055,15 +1332,46 @@
   }
 
   /**
+   * 從 16-bit 原始陣列（單通道或 3 通道交錯 RGB）抽取定量用單通道訊號陣列與 RGB 過曝極值陣列
+   */
+  function extractRaw16Channel(raw16, width, height, channel = "luma", raw16Channels = 1, polarity = "dark") {
+    const n = width * height;
+    const isRgb3 = raw16Channels === 3 && raw16 && raw16.length === n * 3;
+    if (!isRgb3) {
+      return { data: raw16, satData: null };
+    }
+    const ch = channel === "r" || channel === "g" || channel === "b" ? channel : "luma";
+    if (ch !== "luma") {
+      const off = ch === "r" ? 0 : ch === "g" ? 1 : 2;
+      const out = new Uint16Array(n);
+      for (let i = 0; i < n; i++) out[i] = raw16[i * 3 + off];
+      return { data: out, satData: null };
+    }
+    const luma = new Uint16Array(n);
+    const sat = new Uint16Array(n);
+    const isLight = polarity === "light";
+    for (let i = 0; i < n; i++) {
+      const o = i * 3;
+      const r = raw16[o];
+      const g = raw16[o + 1];
+      const b = raw16[o + 2];
+      luma[i] = clamp(Math.round(0.299 * r + 0.587 * g + 0.114 * b), 0, 65535);
+      sat[i] = isLight ? Math.max(r, g, b) : Math.min(r, g, b);
+    }
+    return { data: luma, satData: sat };
+  }
+
+  /**
    * 期刊級嚴謹定量引擎（永遠讀取未調色原圖像素）
    * @param {HTMLCanvasElement} rawGeoCanvas - 僅做幾何旋轉/翻轉的未調色原圖 Canvas
    * @param {Array} rois - 標準化 0..1 泳道框選區域
-   * @param {Object} options - { polarity, bgMode, rollingRadius, raw16Info, bitDepthMode }
+   * @param {Object} options - { polarity, bgMode, rollingRadius, raw16Info, bitDepthMode, channel }
    */
   function quantifyBlot(rawGeoCanvas, rois, options = {}) {
     const polarity = options.polarity || "dark";
     const bgMode = options.bgMode || "profile_baseline";
     const rollingRadius = Math.max(10, Math.min(500, Number(options.rollingRadius) || 100));
+    const channel = options.channel === "r" || options.channel === "g" || options.channel === "b" ? options.channel : "luma";
     const raw16Info = options.raw16Info || null;
     const modeStr = options.bitDepthMode || "8bit";
     const wantsHighBit = modeStr === "16bit" || modeStr === "14bit" || modeStr === "12bit";
@@ -1073,6 +1381,11 @@
         raw16Info.width &&
         raw16Info.height &&
         raw16Info.data.length === raw16Info.width * raw16Info.height
+    );
+    const hasSatData16 = Boolean(
+      hasNative16 &&
+        raw16Info.satData &&
+        raw16Info.satData.length === raw16Info.width * raw16Info.height
     );
     const useNative16 = wantsHighBit && hasNative16;
 
@@ -1087,27 +1400,52 @@
       rgbaData = ctx.getImageData(0, 0, w, h).data;
     }
 
+    function mapRaw16Val(v16) {
+      const isWiz = Boolean(raw16Info.whiteIsZero);
+      // 高位元模式依所選滿量程（12/14/16-bit）截齊；若為 WhiteIsZero TIFF 則以對應滿量程正確反轉為標準亮度
+      if (useNative16) {
+        const clamped = Math.min(v16, ceiling16.maxLevel);
+        return isWiz ? ceiling16.maxLevel - clamped : clamped;
+      }
+      const scaled = (v16 / 65535) * 255;
+      return isWiz ? 255 - scaled : scaled;
+    }
+
     function pixelGray(px, py) {
       const x = clamp(px, 0, w - 1);
       const y = clamp(py, 0, h - 1);
       if (hasNative16) {
-        const v16 = raw16Info.data[y * w + x];
-        const isWiz = Boolean(raw16Info.whiteIsZero);
-        // 高位元模式依所選滿量程（12/14/16-bit）截齊；若為 WhiteIsZero TIFF 則以對應滿量程正確反轉為標準亮度
-        if (useNative16) {
-          const clamped = Math.min(v16, ceiling16.maxLevel);
-          return isWiz ? ceiling16.maxLevel - clamped : clamped;
-        }
-        const scaled = (v16 / 65535) * 255;
-        return isWiz ? 255 - scaled : scaled;
+        return mapRaw16Val(raw16Info.data[y * w + x]);
       }
       const idx = (y * w + x) * 4;
+      if (channel === "r") return rgbaData[idx];
+      if (channel === "g") return rgbaData[idx + 1];
+      if (channel === "b") return rgbaData[idx + 2];
       return 0.299 * rgbaData[idx] + 0.587 * rgbaData[idx + 1] + 0.114 * rgbaData[idx + 2];
     }
 
     function pixelSignal(px, py) {
       const g = pixelGray(px, py);
       return polarity === "light" ? g : maxLevel - g;
+    }
+
+    // 過曝檢測用訊號：RGB 綜合灰階模式下同步檢查單通道極值，避免單色螢光飽和被 Rec.601 加權縮水而繞過過曝警示
+    function pixelSatSignal(px, py) {
+      const x = clamp(px, 0, w - 1);
+      const y = clamp(py, 0, h - 1);
+      if (hasNative16) {
+        const src = hasSatData16 ? raw16Info.satData : raw16Info.data;
+        const g = mapRaw16Val(src[y * w + x]);
+        return polarity === "light" ? g : maxLevel - g;
+      }
+      if (channel === "luma") {
+        const idx = (y * w + x) * 4;
+        const r = rgbaData[idx];
+        const g = rgbaData[idx + 1];
+        const b = rgbaData[idx + 2];
+        return polarity === "light" ? Math.max(r, g, b) : 255 - Math.min(r, g, b);
+      }
+      return pixelSignal(x, y);
     }
 
     function sampleSignalBilinear(sx, sy) {
@@ -1126,6 +1464,23 @@
       const g11 = pixelGray(x1, y1);
       const g = (g00 * (1 - fx) + g10 * fx) * (1 - fy) + (g01 * (1 - fx) + g11 * fx) * fy;
       return polarity === "light" ? g : maxLevel - g;
+    }
+
+    function sampleSatSignalBilinear(sx, sy) {
+      if (sx < -1e-6 || sx > w - 1 + 1e-6 || sy < -1e-6 || sy > h - 1 + 1e-6) return null;
+      const csx = clamp(sx, 0, w - 1);
+      const csy = clamp(sy, 0, h - 1);
+      const x0 = Math.floor(csx);
+      const y0 = Math.floor(csy);
+      const x1 = Math.min(w - 1, x0 + 1);
+      const y1 = Math.min(h - 1, y0 + 1);
+      const fx = csx - x0;
+      const fy = csy - y0;
+      const s00 = pixelSatSignal(x0, y0);
+      const s10 = pixelSatSignal(x1, y0);
+      const s01 = pixelSatSignal(x0, y1);
+      const s11 = pixelSatSignal(x1, y1);
+      return (s00 * (1 - fx) + s10 * fx) * (1 - fy) + (s01 * (1 - fx) + s11 * fx) * fy;
     }
 
     const satThreshold = useNative16 ? ceiling16.satThreshold : 254; // 接近有效滿量程視為飽和過曝
@@ -1177,6 +1532,14 @@
           return sampleSignalBilinear(sx, sy);
         };
 
+        const sampleSatAt = (uIdx, vIdx) => {
+          const lx = uStart + uIdx + 0.5;
+          const ly = vStart + vIdx + 0.5;
+          const sx = bxC + lx * cos - ly * sin - 0.5;
+          const sy = byC + lx * sin + ly * cos - 0.5;
+          return sampleSatSignalBilinear(sx, sy);
+        };
+
         const rowMeanAt = (vIdx) => {
           let sum = 0;
           let cnt = 0;
@@ -1195,6 +1558,7 @@
         let area = 0;
         const rowValidCounts = new Int32Array(roiH);
         const roiRowMeans = new Float64Array(roiH);
+        const needsSeparateSatSample = (!hasNative16 && channel === "luma") || hasSatData16;
         for (let v = 0; v < roiH; v++) {
           let rowSum = 0;
           let validCnt = 0;
@@ -1204,7 +1568,8 @@
               rawSum += sig;
               rowSum += sig;
               validCnt += 1;
-              if (sig >= satThreshold) saturatedPixels += 1;
+              const satSig = needsSeparateSatSample ? sampleSatAt(u, v) : sig;
+              if (satSig !== null && satSig >= satThreshold) saturatedPixels += 1;
             }
           }
           rowValidCounts[v] = validCnt;
@@ -1270,8 +1635,9 @@
 
         const laneMidLx = ((f0 + f1) / 2 - 0.5) * bwPx;
         const laneCy = byC + laneMidLx * sin;
-        const y0Approx = clamp(Math.round(laneCy - bhPx / 2), 0, Math.max(0, h - 1));
-        const y1Approx = clamp(y0Approx + roiH, y0Approx + 1, h);
+        const maxY0 = Math.max(0, h - roiH);
+        const y0Approx = clamp(Math.round(laneCy - bhPx / 2), 0, maxY0);
+        const y1Approx = Math.min(h, y0Approx + roiH);
         return {
           isRotated: true,
           angle,
@@ -1294,13 +1660,40 @@
         };
       }
 
-      const x0 = clamp(Math.round(roi.x * w), 0, w - 1);
-      const y0 = clamp(Math.round(roi.y * h), 0, h - 1);
-      const x1 = clamp(Math.round((roi.x + roi.w) * w), x0 + 1, w);
-      const y1 = clamp(Math.round((roi.y + roi.h) * h), y0 + 1, h);
-      const roiW = x1 - x0;
-      const roiH = y1 - y0;
+      let rawX0 = Math.round(roi.x * w);
+      let rawX1 = Math.round((roi.x + roi.w) * w);
+      let rawY0 = Math.round(roi.y * h);
+      let rawY1 = Math.round((roi.y + roi.h) * h);
+      if (rawX1 === rawX0 && rawX0 >= 0 && rawX0 < w) rawX1 = rawX0 + 1;
+      if (rawY1 === rawY0 && rawY0 >= 0 && rawY0 < h) rawY1 = rawY0 + 1;
+      const expectedW = Math.max(1, rawX1 - rawX0);
+      const expectedH = Math.max(1, rawY1 - rawY0);
+      const expectedArea = expectedW * expectedH;
+      const x0 = clamp(rawX0, 0, w);
+      const y0 = clamp(rawY0, 0, h);
+      const x1 = clamp(rawX1, 0, w);
+      const y1 = clamp(rawY1, 0, h);
+      const roiW = Math.max(0, x1 - x0);
+      const roiH = Math.max(0, y1 - y0);
       const area = roiW * roiH;
+      const clippedPixels = Math.max(0, expectedArea - area);
+      const clippedPct = expectedArea > 0 ? (clippedPixels / expectedArea) * 100 : 0;
+      const outOfBoundsWarning = clippedPct >= 5;
+      if (area === 0) {
+        return {
+          isTotalOob: true,
+          x0,
+          y0,
+          x1,
+          y1,
+          roiW: 0,
+          roiH: 0,
+          area: 0,
+          clippedPixels: expectedArea,
+          clippedPct: 100,
+          outOfBoundsWarning: true,
+        };
+      }
 
       let rawSum = 0;
       let saturatedPixels = 0;
@@ -1311,7 +1704,7 @@
           const sig = pixelSignal(x, y);
           rawSum += sig;
           rowSum += sig;
-          if (sig >= satThreshold) saturatedPixels += 1;
+          if (pixelSatSignal(x, y) >= satThreshold) saturatedPixels += 1;
         }
         const rowMean = rowSum / roiW;
         roiRowMeans[y - y0] = rowMean;
@@ -1338,7 +1731,7 @@
         }
       }
 
-      return { isRotated: false, x0, y0, x1, y1, roiW, roiH, area, rawSum, saturatedPixels, roiRowMeans, extTop, extBot, extProfile };
+      return { isRotated: false, x0, y0, x1, y1, roiW, roiH, area, clippedPixels, clippedPct, outOfBoundsWarning, rawSum, saturatedPixels, roiRowMeans, extTop, extBot, extProfile };
     });
 
     let rollingScale =
@@ -1570,6 +1963,25 @@
         };
       }
 
+      if (lane.isTotalOob) {
+        return {
+          area: 0,
+          clippedPixels: lane.clippedPixels,
+          clippedPct: 100,
+          outOfBoundsWarning: true,
+          bitDepth: useNative16 ? ceiling16.effectiveBits : 8,
+          native16Bit: useNative16,
+          bgMean: 0,
+          rawIntDen: 0,
+          netIntDen: 0,
+          meanSignal: 0,
+          saturatedPixels: 0,
+          saturatedPct: 0,
+          zeroNetWarning: false,
+          profile: null,
+        };
+      }
+
       const { x0, y0, x1, y1, roiW, roiH, area, rawSum, saturatedPixels, roiRowMeans, extTop, extProfile } = lane;
       const saturatedPct = area > 0 ? (saturatedPixels / area) * 100 : 0;
 
@@ -1696,9 +2108,9 @@
 
       return {
         area,
-        clippedPixels: 0,
-        clippedPct: 0,
-        outOfBoundsWarning: false,
+        clippedPixels: lane.clippedPixels || 0,
+        clippedPct: lane.clippedPct || 0,
+        outOfBoundsWarning: Boolean(lane.outOfBoundsWarning),
         bitDepth: useNative16 ? ceiling16.effectiveBits : 8,
         native16Bit: useNative16,
         bgMean,
@@ -1958,10 +2370,18 @@
       }
     } else {
       const grid = sample8BitSourceGrid(unrotatedImgOrCanvas, 80, 48);
+      const ch = options.channel === "r" || options.channel === "g" || options.channel === "b" ? options.channel : "luma";
       if (grid) {
         const rgba = grid.data;
         for (let i = 0; i < rgba.length; i += 4) {
-          const g = 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
+          const g =
+            ch === "r"
+              ? rgba[i]
+              : ch === "g"
+                ? rgba[i + 1]
+                : ch === "b"
+                  ? rgba[i + 2]
+                  : 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
           samples.push(polarity === "light" ? g : 255 - g);
         }
       }
@@ -1974,7 +2394,8 @@
     return Math.max(1, maxLevel * 0.05, p998 - p05) / 255;
   }
 
-  function detectImagePolarityMeta(rawSourceCanvasOrImg, raw16Info = null, bitDepthMode = "8bit") {
+  function detectImagePolarityMeta(rawSourceCanvasOrImg, raw16Info = null, bitDepthMode = "8bit", channel = "luma") {
+    const ch = channel === "r" || channel === "g" || channel === "b" ? channel : "luma";
     const wantsHighBit = bitDepthMode === "16bit" || bitDepthMode === "14bit" || bitDepthMode === "12bit";
     const hasNative16 = Boolean(
       raw16Info &&
@@ -1999,6 +2420,7 @@
           suspectedBitClipped: false,
           isDarkBackground: false,
           overflowBitMode: "",
+          isColor: false,
         };
       }
     }
@@ -2014,6 +2436,7 @@
         suspectedBitClipped: false,
         isDarkBackground: false,
         overflowBitMode: "",
+        isColor: false,
       };
     }
 
@@ -2021,7 +2444,8 @@
     let near4095Count = 0;
     let near16383Count = 0;
     if (hasNative16) {
-      const data = raw16Info.data;
+      // RGB 16-bit 綜合灰階模式下改以各像素通道最大值（satData）檢查滿量程與削頂，避免單色螢光被 Rec.601 縮水誤判
+      const data = raw16Info.satMaxData && raw16Info.satMaxData.length === w * h ? raw16Info.satMaxData : raw16Info.data;
       for (let i = 0; i < data.length; i++) {
         const v = data[i];
         if (v > raw16Max) raw16Max = v;
@@ -2032,6 +2456,7 @@
 
     const samples = [];
     const relSamples = [];
+    let detectedColor8 = false;
     const isWiz = Boolean(hasNative16 && raw16Info.whiteIsZero);
     if (hasNative16) {
       const stepX = Math.max(1, Math.floor(w / 40));
@@ -2059,7 +2484,20 @@
     } else {
       const rgba = grid8.data;
       for (let i = 0; i < rgba.length; i += 4) {
-        const g = 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
+        const r = rgba[i];
+        const gCh = rgba[i + 1];
+        const b = rgba[i + 2];
+        if (!detectedColor8 && (Math.abs(r - gCh) > 6 || Math.abs(gCh - b) > 6)) {
+          detectedColor8 = true;
+        }
+        const g =
+          ch === "r"
+            ? r
+            : ch === "g"
+              ? gCh
+              : ch === "b"
+                ? b
+                : 0.299 * r + 0.587 * gCh + 0.114 * b;
         relSamples.push(g / 255);
         samples.push(g / 255);
       }
@@ -2109,11 +2547,14 @@
       suspectedBitClipped,
       isDarkBackground,
       overflowBitMode,
+      isColor: detectedColor8,
     };
   }
 
   global.BlotQuant = {
     readImageFile,
+    inspectTiffPages,
+    tiffOrientationToAdj,
     decodeBasicTiffToDataUrl,
     decompressPackBits,
     decompressLzw,
@@ -2124,7 +2565,9 @@
     loadImageFromBlob,
     computeRotatedDims,
     renderRawGeometryCanvas,
+    renderRaw16PreviewCanvas,
     renderAdjustedCanvas,
+    extractRaw16Channel,
     transformRaw16,
     rollingBall1D,
     computeImageRollingScale,

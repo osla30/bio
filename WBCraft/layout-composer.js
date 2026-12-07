@@ -511,6 +511,10 @@
         : { fL: -0.04, fR: 1.04 };
     const fracToX = (f) => leftPad + ((f - win.fL) / (win.fR - win.fL)) * stripW;
     const showSpliceLine = Boolean(cfg.showSpliceLine);
+    const spliceLineStyle =
+      cfg.spliceLineStyle === "black_solid" || cfg.spliceLineStyle === "black_dashed"
+        ? cfg.spliceLineStyle
+        : "white";
     const spliceFracs = Array.isArray(cfg.spliceFracs) ? cfg.spliceFracs : [];
 
     // 預先計算泳道邊界、分組區段與全列統一字級（避免同列中短組名很大、長組名縮小造成字體大小不一）
@@ -673,13 +677,16 @@
         `<image x="${leftPad}" y="${y}" width="${stripW}" height="${stripH}" preserveAspectRatio="none" clip-path="url(#${clipId})" href="${strip.dataUrl}"${xlinkAttr}/>`
       );
 
-      // 每條蛋白使用自身的實際多框拼接比例，確保拼接白線精準落在該條帶的真實接縫
+      // 每條蛋白使用自身的實際多框拼接比例，確保拼接分隔線精準落在該條帶的真實接縫
       const rowSplices = Array.isArray(strip.spliceFracs) ? strip.spliceFracs : spliceFracs;
       if (showSpliceLine && rowSplices.length) {
+        const spliceStroke = spliceLineStyle === "white" ? "#ffffff" : "#0f172a";
+        const spliceWidth = spliceLineStyle === "white" ? "2.4" : spliceLineStyle === "black_dashed" ? "1.8" : "2";
+        const spliceDash = spliceLineStyle === "black_dashed" ? ' stroke-dasharray="4 3"' : "";
         for (const sf of rowSplices) {
           const sx = fracToX(sf);
           parts.push(
-            `<line x1="${sx.toFixed(1)}" y1="${y}" x2="${sx.toFixed(1)}" y2="${y + stripH}" stroke="#ffffff" stroke-width="2.4" clip-path="url(#${clipId})"/>`
+            `<line x1="${sx.toFixed(1)}" y1="${y}" x2="${sx.toFixed(1)}" y2="${y + stripH}" stroke="${spliceStroke}" stroke-width="${spliceWidth}"${spliceDash} clip-path="url(#${clipId})"/>`
           );
         }
       }

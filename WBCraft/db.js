@@ -241,6 +241,7 @@
               b.hasRaw16 = true;
             } else {
               b.hasRaw16 = false;
+              b.raw16Missing = true;
               lastMissingRaw16Count += 1;
             }
           }
