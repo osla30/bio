@@ -1897,7 +1897,7 @@
       pointGrid.push(pts);
 
       // 非 Tukey 模式（Dunnett / Welch / Paired t）：於柱上方標示 vs 對照組顯著性
-      if (showSig && !isTukey && !s.isCtrl && s.sig && s.sig !== "—") {
+      if (showSig && !isTukey && !s.isCtrl && s.sig && s.sig !== "ns" && s.sig !== "—") {
         const topVal = Math.max(s.mean + err, (showDots || activePairLines) && s.values.length ? Math.max(...s.values) : 0);
         const ySig = yToPx(topVal) - 10;
         parts.push(
@@ -2237,7 +2237,7 @@
           });
         }
 
-        if (showSig && !isTukey && !s.isCtrl && s.sig && s.sig !== "—") {
+        if (showSig && !isTukey && !s.isCtrl && s.sig && s.sig !== "ns" && s.sig !== "—") {
           const topVal = Math.max(s.mean + err, showDots && s.values && s.values.length ? Math.max(...s.values) : 0);
           const ySig = yToPx(topVal) - 8;
           const pitch = barW + innerGap;
