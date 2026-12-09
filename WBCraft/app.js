@@ -120,6 +120,8 @@
   const verifiedDataUrls = new Set();
   const roiUndoStack = [];
   const MAX_ROI_UNDO = 30;
+  let lastUncroppedSvg = null;
+  let lastUncroppedItems = [];
 
   // Canvas drag & zoom state
   let dragState = null;
@@ -150,11 +152,42 @@
     return String.fromCharCode(65 + (boxIdx % 26));
   }
 
+  function isNormalizationRole(role) {
+    return role === "reference" || role === "total_protein";
+  }
+
+  function getBlotRoleLabel(role, short = false) {
+    if (role === "total_protein") return "總蛋白 (TPN)";
+    if (role === "reference") return short ? "內參" : "內參蛋白";
+    return short ? "目標" : "目標蛋白";
+  }
+
+  function getBlotRoleTagClass(role) {
+    if (role === "total_protein") return "tag-tpn";
+    if (role === "reference") return "tag-ref";
+    return "tag-target";
+  }
+
+  function formatRatioNumber(val) {
+    if (val == null || !Number.isFinite(val)) return "—";
+    if (val === 0) return "0.0000";
+    const abs = Math.abs(val);
+    if (abs < 0.001) return val.toPrecision(4);
+    if (abs < 0.01) return val.toFixed(5);
+    return val.toFixed(4);
+  }
+
   function getBoxAccent(boxIdx, boxCount, blotRole) {
     if (boxCount <= 1) {
+      if (blotRole === "total_protein") {
+        return { stroke: "#7c3aed", fill: "rgba(124, 58, 237, 0.10)" };
+      }
       return blotRole === "reference"
         ? { stroke: "#0d9488", fill: "rgba(13, 148, 136, 0.10)" }
         : { stroke: "#2563eb", fill: "rgba(37, 99, 235, 0.10)" };
+    }
+    if (boxIdx === 0 && blotRole === "total_protein") {
+      return { stroke: "#7c3aed", fill: "rgba(124, 58, 237, 0.10)" };
     }
     if (boxIdx === 0 && blotRole === "reference") {
       return { stroke: "#0d9488", fill: "rgba(13, 148, 136, 0.10)" };
@@ -263,6 +296,8 @@
   let selectedProfileLaneIdx = 0;
   let profileCardCollapsed = false;
   let profileRenderToken = 0;
+  let profileDragState = null;
+  let profileDragRafId = 0;
 
   function uid(prefix = "id") {
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -529,8 +564,148 @@
         groupBrackets: true,
         showSpliceLine: false,
         spliceLineStyle: "white",
+        treatmentRows: [],
+        hiddenLanes: [],
       },
     };
+  }
+
+  function createDefaultStatsConfig() {
+    return {
+      selectedGroupIds: null, // null 表示預設全選（排除 excludeFromStatsDefault）
+      selectedProteins: null, // null 表示預設自動勾選第 1 個蛋白
+      proteinOrder: [],
+      proteinExplicitEmpty: false,
+      metric: "ratio",
+      designMode: "unpaired",
+      useGG: true,
+      useWelchAnova: false,
+      testMethod: "anova_dunnett",
+      normalize: true,
+      perBatchNorm: true,
+      useLog2: false,
+      controlGroup: "",
+      errorType: "sd",
+      showDots: false,
+      showPairLines: false,
+      showSig: true,
+      journalBw: false,
+    };
+  }
+
+  function normalizeStatsConfig(raw, groups = []) {
+    const def = createDefaultStatsConfig();
+    if (!raw || typeof raw !== "object") return def;
+    const validGroupIds = new Set((groups || []).map((g) => g?.id).filter(Boolean));
+    const rawSelGroups = Array.isArray(raw.selectedGroupIds) ? raw.selectedGroupIds : null;
+    let selGroups = rawSelGroups
+      ? [...new Set(rawSelGroups.filter((id) => typeof id === "string" && validGroupIds.has(id)))]
+      : null;
+    if (rawSelGroups && rawSelGroups.length > 0 && selGroups.length === 0) {
+      // 原先勾選的圖組已全數刪除時退回預設全選，避免統計頁空白
+      selGroups = null;
+    }
+    const selProteins = Array.isArray(raw.selectedProteins)
+      ? [...new Set(raw.selectedProteins.filter((p) => typeof p === "string" && p.trim()))]
+      : null;
+    const protOrder = Array.isArray(raw.proteinOrder)
+      ? [...new Set(raw.proteinOrder.filter((p) => typeof p === "string" && p.trim()))]
+      : [];
+    return {
+      selectedGroupIds: selGroups,
+      selectedProteins: selProteins,
+      proteinOrder: protOrder,
+      proteinExplicitEmpty: Boolean(raw.proteinExplicitEmpty),
+      metric: raw.metric === "raw" ? "raw" : "ratio",
+      designMode: raw.designMode === "paired" ? "paired" : "unpaired",
+      useGG: raw.useGG !== false,
+      useWelchAnova: Boolean(raw.useWelchAnova),
+      testMethod: ["anova_dunnett", "anova_tukey", "welch"].includes(raw.testMethod)
+        ? raw.testMethod
+        : "anova_dunnett",
+      normalize: raw.normalize !== false,
+      perBatchNorm: raw.perBatchNorm !== false,
+      useLog2: Boolean(raw.useLog2),
+      controlGroup: typeof raw.controlGroup === "string" ? raw.controlGroup : "",
+      errorType: raw.errorType === "sem" ? "sem" : "sd",
+      showDots: Boolean(raw.showDots),
+      showPairLines: Boolean(raw.showPairLines),
+      showSig: raw.showSig !== false,
+      journalBw: Boolean(raw.journalBw),
+    };
+  }
+
+  function applyStatsConfigToDom() {
+    const cfg = normalizeStatsConfig(state?.statsConfig, state?.groups || []);
+    if (state) state.statsConfig = cfg;
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = v;
+    };
+    const setChk = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = Boolean(v);
+    };
+    setVal("statsMetricSelect", cfg.metric);
+    setVal("statsDesignModeSelect", cfg.designMode);
+    setChk("statsGgCheck", cfg.useGG);
+    setChk("statsWelchCheck", cfg.useWelchAnova);
+    setVal("statsTestMethodSelect", cfg.testMethod);
+    setChk("statsNormalizeCheck", cfg.normalize);
+    setChk("statsPerBatchNormCheck", cfg.perBatchNorm);
+    setChk("statsLog2Check", cfg.useLog2);
+    setVal("statsErrorBarSelect", cfg.errorType);
+    setChk("statsShowDotsCheck", cfg.showDots);
+    setChk("statsShowPairLinesCheck", cfg.showPairLines);
+    setChk("statsShowSigCheck", cfg.showSig);
+    setChk("statsJournalBwCheck", cfg.journalBw);
+
+    statsGroupsInitialized = false;
+    knownStatsGroupIds.clear();
+    selectedStatsProteins.clear();
+    statsProteinOrder = Array.isArray(cfg.proteinOrder) ? cfg.proteinOrder.slice() : [];
+    if (Array.isArray(cfg.selectedProteins)) {
+      cfg.selectedProteins.forEach((p) => selectedStatsProteins.add(p));
+      statsProteinsInitialized = true;
+      statsProteinExplicitEmpty = Boolean(cfg.proteinExplicitEmpty && cfg.selectedProteins.length === 0);
+    } else {
+      statsProteinsInitialized = false;
+      statsProteinExplicitEmpty = false;
+    }
+  }
+
+  function captureStatsConfigFromDom() {
+    if (!state) return;
+    const checksHost = document.getElementById("statsGroupCheckboxes");
+    const hasGroupCheckboxes = Boolean(checksHost && checksHost.querySelector(".stats-grp-cb"));
+    const selectedGroupIds = hasGroupCheckboxes
+      ? [...checksHost.querySelectorAll(".stats-grp-cb:checked")].map((el) => el.value)
+      : state.statsConfig?.selectedGroupIds ?? null;
+    const ctrlSel = document.getElementById("statsControlSelect");
+    const nextCfg = normalizeStatsConfig(
+      {
+        selectedGroupIds,
+        selectedProteins: statsProteinsInitialized ? [...selectedStatsProteins] : state.statsConfig?.selectedProteins ?? null,
+        proteinOrder: statsProteinOrder.slice(),
+        proteinExplicitEmpty: statsProteinExplicitEmpty,
+        metric: document.getElementById("statsMetricSelect")?.value || "ratio",
+        designMode: document.getElementById("statsDesignModeSelect")?.value || "unpaired",
+        useGG: document.getElementById("statsGgCheck")?.checked !== false,
+        useWelchAnova: Boolean(document.getElementById("statsWelchCheck")?.checked),
+        testMethod: document.getElementById("statsTestMethodSelect")?.value || "anova_dunnett",
+        normalize: document.getElementById("statsNormalizeCheck")?.checked !== false,
+        perBatchNorm: document.getElementById("statsPerBatchNormCheck")?.checked !== false,
+        useLog2: Boolean(document.getElementById("statsLog2Check")?.checked),
+        controlGroup: ctrlSel && ctrlSel.value ? ctrlSel.value : state.statsConfig?.controlGroup || "",
+        errorType: document.getElementById("statsErrorBarSelect")?.value || "sd",
+        showDots: Boolean(document.getElementById("statsShowDotsCheck")?.checked),
+        showPairLines: Boolean(document.getElementById("statsShowPairLinesCheck")?.checked),
+        showSig: document.getElementById("statsShowSigCheck")?.checked !== false,
+        journalBw: Boolean(document.getElementById("statsJournalBwCheck")?.checked),
+      },
+      state.groups || []
+    );
+    state.statsConfig = nextCfg;
   }
 
   function createInitialState() {
@@ -540,6 +715,7 @@
       activeGroupId: g.id,
       activeBlotId: "",
       groups: [g],
+      statsConfig: createDefaultStatsConfig(),
     };
   }
 
@@ -899,6 +1075,41 @@
   }
 
   /**
+   * 取得僅套用幾何方向（旋轉/翻轉）、完全未套用亮度/對比/反相之原始原膜 Canvas，專供期刊 Source Data 附圖匯出使用。
+   */
+  async function getRawUncroppedPreviewCanvas(blot) {
+    const polarity = blot.polarity || "dark";
+    const useRaw16Preview = Boolean(
+      canUseRaw16Preview(blot) &&
+        blot.bitDepthMode !== "8bit" &&
+        typeof window.BlotQuant.renderRaw16PreviewCanvas === "function"
+    );
+    const effectiveBitMode = useRaw16Preview ? blot.bitDepthMode || "16bit" : "8bit";
+    if (useRaw16Preview) {
+      const raw16 = await ensureRaw16Loaded(blot);
+      const rawCh = getBlotRaw16Channels(blot);
+      if (raw16 && blot.width > 0 && blot.height > 0 && (!blot.isColor16 || rawCh === 3)) {
+        const rawPreviewCanvas = window.BlotQuant.renderRaw16PreviewCanvas(
+          raw16,
+          blot.width,
+          blot.height,
+          effectiveBitMode,
+          Boolean(blot.whiteIsZero),
+          rawCh
+        );
+        try {
+          return window.BlotQuant.renderRawGeometryCanvas(rawPreviewCanvas, blot.adj || {}, polarity);
+        } finally {
+          rawPreviewCanvas.width = 0;
+          rawPreviewCanvas.height = 0;
+        }
+      }
+    }
+    const img = await ensureImageLoaded(blot);
+    return window.BlotQuant.renderRawGeometryCanvas(img, blot.adj || {}, polarity);
+  }
+
+  /**
    * 取得僅套用幾何變換（旋轉/翻轉）的原圖資料，嚴格排除亮度/對比/反相，專供定量使用。
    * 若為 16-bit 原圖（TIFF / 16-bit PNG），直接以原始 Uint16Array 計算，無需額外解碼 HTMLImage 與配置全尺寸 Canvas。
    */
@@ -970,6 +1181,9 @@
           ceiling.maxLevel,
           whiteIsZero
         );
+        const globalRot = Number(blot.adj?.rotate || 0);
+        const rotMod90 = Math.abs(globalRot % 90);
+        const needsNearestSatTransform = rotMod90 > 1e-4 && Math.abs(90 - rotMod90) > 1e-4;
         if (extracted.satData) {
           const satTransformed = window.BlotQuant.transformRaw16(
             extracted.satData,
@@ -978,7 +1192,21 @@
             blot.adj || {},
             polarity,
             ceiling.maxLevel,
-            whiteIsZero
+            whiteIsZero,
+            true
+          );
+          raw16Info.satData = satTransformed.data;
+        } else if (needsNearestSatTransform) {
+          // 單通道 16-bit 全圖微調旋轉時另備最近鄰版本供飽和偵測，避免雙線性平滑稀釋 65535/4095 過曝像素
+          const satTransformed = window.BlotQuant.transformRaw16(
+            extracted.data,
+            blot.width,
+            blot.height,
+            blot.adj || {},
+            polarity,
+            ceiling.maxLevel,
+            whiteIsZero,
+            true
           );
           raw16Info.satData = satTransformed.data;
         }
@@ -1172,8 +1400,17 @@
         banner.innerHTML = `<span>⚠️ 本圖組另有其他條帶偵測到疑似極性或位元深度異常：<b>${escapeHtml(previewNames)}</b>${moreTxt}，未修正可能影響定量表與統計結果。</span><button type="button" class="btn-secondary xs" data-fix-group-alerts="1">一鍵修正這 ${otherAlertBlots.length} 張疑似圖片</button>`;
         banner.hidden = false;
       } else {
-        banner.hidden = true;
-        banner.innerHTML = "";
+        const globalRot = Number(blot.adj?.rotate || 0);
+        const rotMod90 = Math.abs(globalRot % 90);
+        const hasFineGlobalRot = rotMod90 >= 0.1 && Math.abs(90 - rotMod90) >= 0.1;
+        const hasBoxRot = (blot.stripBoxes || []).some((b) => b && Math.abs(normalizeBoxAngle(b.angle)) >= 0.1);
+        if (hasFineGlobalRot && hasBoxRot) {
+          banner.innerHTML = `<span>💡 偵測到此圖同時啟用了「全圖微調旋轉 (${globalRot.toFixed(1)}°)」與「測量框獨立旋轉」，會經過兩次雙線性內插而略微平滑條帶尖峰（系統已針對過曝判定啟用最近鄰防稀釋保護）。建議將全圖旋轉歸零（0° 或 ±90°），僅使用各框獨立 ↻ 旋轉即可單次重採樣對齊。</span>`;
+          banner.hidden = false;
+        } else {
+          banner.hidden = true;
+          banner.innerHTML = "";
+        }
       }
     } catch {
       banner.hidden = true;
@@ -1383,14 +1620,21 @@
       const angle = normalizeBoxAngle(box.angle);
       const boxCx = box.x + box.w / 2;
       const boxCy = box.y + box.h / 2;
+      if (box && box.laneYOffsets) delete box.laneYOffsets;
       for (let i = 0; i < bLanes; i++) {
         const f0 = edges[i];
         const f1 = edges[i + 1];
+        const peakWin =
+          Array.isArray(box.lanePeakWindows) && box.lanePeakWindows[i] && typeof box.lanePeakWindows[i] === "object"
+            ? box.lanePeakWindows[i]
+            : null;
         rois.push({
           x: box.x + f0 * box.w,
           y: box.y,
           w: Math.max(0.005, (f1 - f0) * box.w),
           h: box.h,
+          peakWindow: peakWin,
+          boxIdx: bIdx,
           angle,
           boxCx,
           boxCy,
@@ -1408,7 +1652,7 @@
     syncRoisFromStripBoxes(blot, grpOrLaneCount);
   }
 
-  async function recomputeBlotQuant(blot, grpOrLaneCount) {
+  async function recomputeBlotQuant(blot, grpOrLaneCount, quantOpts = null) {
     ensureBlotRoisMatchLaneCount(blot, grpOrLaneCount);
     if (!blot.rois || !blot.rois.length || blot.rois.every((r) => !r)) {
       blot.quant = [];
@@ -1435,6 +1679,10 @@
         bitDepthMode,
         channel: blot.quantChannel || "luma",
         raw16Info: is16BitSource ? raw16Info : null,
+        lockedCtxPad:
+          quantOpts && Number.isFinite(quantOpts.lockedCtxPad) && quantOpts.lockedCtxPad >= 0
+            ? quantOpts.lockedCtxPad
+            : null,
       });
     } catch (err) {
       console.warn(`條帶「${blot.name || blot.id}」定量失敗：`, err);
@@ -1665,7 +1913,6 @@
     let needsBackfill = false;
     listEl.innerHTML = grp.blots
       .map((b, idx) => {
-        const isRef = b.role === "reference";
         const safeThumb = escapeHtml(sanitizeImageUrl(b.thumbDataUrl || ""));
         if (!safeThumb) needsBackfill = true;
         const thumbHtml = safeThumb
@@ -1706,7 +1953,7 @@
           <div class="blot-item-info">
             <div class="blot-item-name">${escapeHtml(b.name)}</div>
             <div class="blot-item-tags">
-              <span class="tag-pill ${isRef ? "tag-ref" : "tag-target"}">${isRef ? "內參" : "目標蛋白"}</span>
+              <span class="tag-pill ${getBlotRoleTagClass(b.role)}">${getBlotRoleLabel(b.role, b.role === "reference")}</span>
               ${formatMwLabel(b.mw) ? `<span class="tag-mw">${escapeHtml(formatMwLabel(b.mw))}</span>` : ""}
               ${roiTag}
               ${warnTag}
@@ -1714,6 +1961,7 @@
           </div>
           <div class="blot-item-actions">
             <button type="button" class="btn-ghost xs" data-move-analysis-blot="${idx}" data-dir="-1" title="上移" ${idx === 0 ? "disabled" : ""}>↑</button>
+            <button type="button" class="btn-ghost xs" data-clone-blot="${escapeHtml(b.id)}" title="同圖新增分析條帶（共用同一張原圖、零重複佔用儲存，適用 LC3-I/II、Full/Cleaved PARP、ERK1/2 等雙條帶分析）">⧉</button>
             <button type="button" class="btn-ghost xs" data-move-analysis-blot="${idx}" data-dir="1" title="下移" ${idx === grp.blots.length - 1 ? "disabled" : ""}>↓</button>
             <button type="button" class="btn-ghost xs danger" data-delete-blot="${escapeHtml(b.id)}" title="刪除此圖片">✕</button>
           </div>
@@ -1903,6 +2151,7 @@
       "rotate90Btn",
       "flipHBtn",
       "autoAlignRoiBtn",
+      "autoDetectDividersBtn",
       "applyRoiAllBtn",
       "applyBgAllBtn",
       "clearRoiBtn",
@@ -1913,6 +2162,29 @@
       const el = document.getElementById(id);
       if (el) el.disabled = disabled;
     });
+    renderTpnGuideBanner(blot);
+  }
+
+  function renderTpnGuideBanner(blot) {
+    const banner = document.getElementById("tpnGuideBanner");
+    if (!banner) return;
+    if (!blot || blot.role !== "total_protein") {
+      banner.hidden = true;
+      banner.innerHTML = "";
+      return;
+    }
+    const isColor = Boolean(blot.isColor || (blot.isColor16 && getBlotRaw16Channels(blot) === 3));
+    const showGreenBtn = isColor && blot.quantChannel !== "g";
+    const showRollingBtn = (blot.bgMode || "profile_baseline") !== "rolling_ball";
+    banner.innerHTML = `
+      <span>🧬 <b>Total Protein Normalization（Stain-Free / Ponceau S 全泳道總蛋白歸一化）</b>：請將測量框垂直拉開涵蓋整道總蛋白區（避開點樣孔與染料前緣），全泳道建議採 <b>1D 滑動拋物面滾球（大半徑 R≈200px）</b>貼合背景並於下方 1D 輪廓曲線核對。</span>
+      <span class="tpn-guide-actions">
+        <button type="button" class="btn-secondary xs" data-tpn-expand-roi="1" title="將目前測量框垂直延展至全泳道高度（8%–92%），保留目前泳道分隔線">一鍵全泳道高度框選</button>
+        ${showRollingBtn ? `<button type="button" class="btn-secondary xs" data-tpn-rolling-bg="1" title="全泳道總蛋白易貼近點樣孔與染料前緣，改採大滾球半徑 (R=200px) 1D 滾球背景扣除（同 Bio-Rad Image Lab TPN 建議）">切換 1D 滾球背景 (R=200px，TPN 推薦)</button>` : ""}
+        ${showGreenBtn ? `<button type="button" class="btn-secondary xs" data-tpn-green-ch="1" title="Ponceau S 麗春紅對綠光吸收最強，切換至 G 綠通道可大幅提升定量對比與信噪比">切換 G 綠通道 (Ponceau S 推薦)</button>` : ""}
+      </span>
+    `;
+    banner.hidden = false;
   }
 
   function drawRoundedRect(ctx, x, y, w, h, r) {
@@ -2129,7 +2401,7 @@
       ctx.fillStyle = fillTint;
       ctx.fillRect(0, 0, bw, bh);
 
-      // 2. 內部泳道垂直分隔線
+      // 2. 內部泳道垂直分隔線與波峰層級（Band-level）單道定量區間導引線
       const edges = [0, ...(box.dividers || []), 1];
       ctx.strokeStyle = accent;
       ctx.lineWidth = 1.4;
@@ -2139,6 +2411,25 @@
         ctx.moveTo(lx, 0);
         ctx.lineTo(lx, bh);
         ctx.stroke();
+      }
+      if (Array.isArray(box.lanePeakWindows) && box.lanePeakWindows.some(Boolean)) {
+        ctx.save();
+        for (let i = 0; i < edges.length - 1; i++) {
+          const pw = box.lanePeakWindows[i];
+          if (!pw || !Number.isFinite(pw.startFrac) || !Number.isFinite(pw.endFrac)) continue;
+          const cellX = edges[i] * bw;
+          const cellW = (edges[i + 1] - edges[i]) * bw;
+          const yTop = pw.startFrac * bh;
+          const yBot = pw.endFrac * bh;
+          const segH = Math.max(2, yBot - yTop);
+          ctx.fillStyle = "rgba(13, 148, 136, 0.16)";
+          ctx.fillRect(cellX + 1.5, yTop, Math.max(1, cellW - 3), segH);
+          ctx.strokeStyle = "#f59e0b";
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([3, 2]);
+          ctx.strokeRect(cellX + 1.5, yTop, Math.max(1, cellW - 3), segH);
+        }
+        ctx.restore();
       }
 
       // 每個泳道的樣本標籤（置於框下，預留底距確保扁長條帶也不重疊或裁切）
@@ -2455,9 +2746,9 @@
     if (!grp) return;
 
     const refSel = document.getElementById("refBlotSelect");
-    const refs = grp.blots.filter((b) => b.role === "reference");
+    const refs = grp.blots.filter((b) => isNormalizationRole(b.role));
 
-    // 若原內參已被刪除則清空；僅在未手動選「不除內參」時自動帶入第一張內參
+    // 若原內參／總蛋白基準已被刪除則清空；僅在未手動選「不除基準」時自動帶入第一張內參或總蛋白
     if (grp.refBlotId && !grp.blots.some((b) => b.id === grp.refBlotId)) {
       grp.refBlotId = "";
     }
@@ -2466,12 +2757,13 @@
     }
 
     refSel.innerHTML =
-      `<option value="">（不除內參）</option>` +
+      `<option value="">（不除內參 / 總蛋白）</option>` +
       grp.blots
-        .map(
-          (b) =>
-            `<option value="${escapeHtml(b.id)}" ${b.id === grp.refBlotId ? "selected" : ""}>${escapeHtml(b.name)}${b.role === "reference" ? " [內參]" : ""}</option>`
-        )
+        .map((b) => {
+          const suffix =
+            b.role === "total_protein" ? " [總蛋白 TPN]" : b.role === "reference" ? " [內參]" : "";
+          return `<option value="${escapeHtml(b.id)}" ${b.id === grp.refBlotId ? "selected" : ""}>${escapeHtml(b.name)}${suffix}</option>`;
+        })
         .join("");
 
     const ctrlSel = document.getElementById("controlGroupSelect");
@@ -2488,6 +2780,18 @@
 
   function computeGroupMetrics(grp) {
     const refBlot = grp.blots.find((b) => b.id === grp.refBlotId) || null;
+    const isTpnRef = Boolean(refBlot && refBlot.role === "total_protein");
+    const refQListAll = refBlot?.quant || [];
+    const validRefNets = [];
+    if (isTpnRef) {
+      for (let i = 0; i < grp.laneCount; i++) {
+        const rq = refQListAll[i];
+        const ok = Boolean(rq) && (rq.area == null || rq.area > 0) && Number.isFinite(rq.netIntDen) && rq.netIntDen > 0;
+        if (ok) validRefNets.push(rq.netIntDen);
+      }
+    }
+    const tpnMaxNet = validRefNets.length ? Math.max(...validRefNets) : 0;
+    const tpnMeanNet = validRefNets.length ? validRefNets.reduce((s, v) => s + v, 0) / validRefNets.length : 0;
     const rows = [];
 
     for (const blot of grp.blots) {
@@ -2504,6 +2808,8 @@
         const q = qRaw || {};
         const net = hasQ ? q.netIntDen : null;
         const raw = hasQ ? q.rawIntDen ?? null : null;
+        const area = hasQ && Number.isFinite(q.area) ? q.area : null;
+        const roiW = hasQ && Number.isFinite(q.roiW) ? q.roiW : null;
         const bgMean = q.bgMean ?? 0;
         const satPixels = q.saturatedPixels ?? 0;
         const satPct = q.saturatedPct ?? 0;
@@ -2513,8 +2819,28 @@
         const refQ = refBlot ? refQList[i] : null;
         const refValid = Boolean(refQ) && (refQ.area == null || refQ.area > 0) && Number.isFinite(refQ.netIntDen);
         const refNet = refValid ? refQ.netIntDen : 0;
+        const lnf = isTpnRef && refNet > 0 && tpnMaxNet > 0 ? refNet / tpnMaxNet : null;
+        const tpnPctOfMean = isTpnRef && refNet > 0 && tpnMeanNet > 0 ? (refNet / tpnMeanNet) * 100 : null;
+        const tpnNormVol = !isSelfRef && hasQ && lnf != null && lnf > 0 ? net / lnf : null;
         const ratio = !hasQ || isSelfRef ? null : refBlot ? (refNet > 0 ? net / refNet : null) : net;
-        ratios.push({ laneIdx: i, net, raw, bgMean, satPixels, satPct, clippedPct, outOfBoundsWarning, isTotalOob, zeroNetWarning, ratio });
+        ratios.push({
+          laneIdx: i,
+          net,
+          raw,
+          area,
+          roiW,
+          bgMean,
+          satPixels,
+          satPct,
+          clippedPct,
+          outOfBoundsWarning,
+          isTotalOob,
+          zeroNetWarning,
+          ratio,
+          lnf,
+          tpnPctOfMean,
+          tpnNormVol,
+        });
       }
 
       // 對照組均值歸一化（納入所有有限非空值再驗證均值 > 0，確保對照組歸一化均值 = 1.0；空組名統一視同「未分組」）
@@ -2554,6 +2880,8 @@
           laneName: (grp.lanes[r.laneIdx]?.name || `L${r.laneIdx + 1}`).trim(),
           group: (grp.lanes[r.laneIdx]?.group || "未分組").trim() || "未分組",
           pairId: (grp.lanes[r.laneIdx]?.pairId || "").trim(),
+          area: r.area,
+          roiW: r.roiW,
           rawIntDen: r.raw,
           bgMean: r.bgMean,
           netIntDen: r.net,
@@ -2563,6 +2891,13 @@
           outOfBoundsWarning: r.outOfBoundsWarning,
           isTotalOob: r.isTotalOob,
           zeroNetWarning: r.zeroNetWarning,
+          hasPeakWindow: Boolean(laneQuant?.hasPeakWindow),
+          hasCustomBaseline: Boolean(laneQuant?.hasCustomBaseline),
+          peakBaselineMode: laneQuant?.peakBaselineMode || null,
+          isTpnRef,
+          lnf: r.lnf,
+          tpnPctOfMean: r.tpnPctOfMean,
+          tpnNormVol: r.tpnNormVol,
           ratio: refBlot && !isSelfRef ? r.ratio : null,
           normalized: !isSelfRef && ctrlMean > 0 && r.ratio != null ? r.ratio / ctrlMean : null,
         });
@@ -2582,6 +2917,8 @@
     }
 
     const showPairCol = Boolean(grp.enablePairId);
+    const refBlotObj = grp.refBlotId ? grp.blots.find((b) => b.id === grp.refBlotId) || null : null;
+    const isTpnRef = Boolean(refBlotObj && refBlotObj.role === "total_protein");
     head.innerHTML = `
       <tr>
         <th>蛋白名稱</th>
@@ -2589,14 +2926,47 @@
         <th>泳道</th>
         <th>實驗分組</th>
         ${showPairCol ? "<th>配對編號</th>" : ""}
+        <th class="num-cell" title="實際積分有效像素面積（泳道寬度 × 有效積分高度）">面積 (px)</th>
         <th class="num-cell">原始積分 (Raw Vol.)</th>
         <th class="num-cell">扣除背景體積 (Adj. Vol.)</th>
         <th>訊號狀態</th>
-        <th class="num-cell">目標 / 內參比值</th>
+        <th class="num-cell">${isTpnRef ? "目標 / 總蛋白比值 (TPN)" : "目標 / 內參比值"}</th>
         <th class="num-cell">歸一化相對表達量</th>
       </tr>`;
 
     const rows = computeGroupMetrics(grp);
+    const tpnQcBanner = document.getElementById("tpnQcBanner");
+    if (tpnQcBanner) {
+      if (isTpnRef && refBlotObj) {
+        const refVals = (refBlotObj.quant || [])
+          .filter((q) => q && (q.area == null || q.area > 0) && Number.isFinite(q.netIntDen) && q.netIntDen > 0)
+          .map((q) => q.netIntDen);
+        if (refVals.length >= 2) {
+          const meanV = refVals.reduce((s, v) => s + v, 0) / refVals.length;
+          const sdV = Math.sqrt(refVals.reduce((s, v) => s + (v - meanV) ** 2, 0) / (refVals.length - 1));
+          const cvPct = meanV > 0 ? (sdV / meanV) * 100 : 0;
+          const maxV = Math.max(...refVals);
+          const minLnf = maxV > 0 ? Math.min(...refVals) / maxV : 0;
+          const maxDevPct = meanV > 0 ? Math.max(...refVals.map((v) => Math.abs((v - meanV) / meanV) * 100)) : 0;
+          const isWarn = cvPct > 15 || maxDevPct > 25;
+          tpnQcBanner.classList.toggle("is-warn", isWarn);
+          tpnQcBanner.innerHTML = `
+            <span>${isWarn ? "⚠️" : "🧬"} <b>Total Protein Normalization (TPN) 已啟用</b>：基準「<b>${escapeHtml(refBlotObj.name || "總蛋白")}</b>」</span>
+            <span>· 有效泳道 <b>${refVals.length}/${grp.laneCount}</b></span>
+            <span>· 總蛋白上樣變異係數 <b>CV = ${cvPct.toFixed(1)}%</b>${isWarn ? "（上樣量差異偏大，建議核對全泳道框選與膜轉印均勻度）" : "（上樣均勻度良好，符合 JBC / Nature 建議 < 15%）"}</span>
+            <span>· LNF 範圍 <b>${minLnf.toFixed(3)} – 1.000</b></span>
+          `;
+          tpnQcBanner.hidden = false;
+        } else {
+          tpnQcBanner.classList.add("is-warn");
+          tpnQcBanner.innerHTML = `<span>⚠️ <b>Total Protein Normalization (TPN)</b>：總蛋白基準「<b>${escapeHtml(refBlotObj.name || "總蛋白")}</b>」尚未完成有效全泳道框選或淨訊號為 0，請先於上方畫布框選全泳道區域。</span>`;
+          tpnQcBanner.hidden = false;
+        }
+      } else {
+        tpnQcBanner.hidden = true;
+        tpnQcBanner.innerHTML = "";
+      }
+    }
     const bitWarnBox = document.getElementById("quantBitDepthWarnBox");
     if (bitWarnBox) {
       const bitWarns = [];
@@ -2618,6 +2988,30 @@
             `本圖組內混用了不同定量位元深度的條帶圖片（${[...bitSet].sort((a, b) => a - b).map((v) => `${v}-bit`).join(" / ")}），跨蛋白直接比較原始灰階值將受滿量程倍率影響，建議確認各圖片的位元深度設定。`
           );
         }
+      }
+      const unequalWidthBlots = [];
+      for (const b of grp.blots || []) {
+        if (!Array.isArray(b.quant) || b.quant.length < 2) continue;
+        const widths = [];
+        for (let i = 0; i < grp.laneCount; i++) {
+          const q = b.quant[i];
+          if (q && (q.area == null || q.area > 0) && Number.isFinite(q.roiW) && q.roiW > 0) {
+            widths.push(q.roiW);
+          }
+        }
+        if (widths.length >= 2) {
+          const minW = Math.min(...widths);
+          const maxW = Math.max(...widths);
+          if (minW > 0 && (maxW - minW) / minW > 0.2) {
+            const diffPct = Math.round(((maxW - minW) / minW) * 100);
+            unequalWidthBlots.push(`${b.name || "未命名蛋白"} (${minW}–${maxW} px，差 ${diffPct}%)`);
+          }
+        }
+      }
+      if (unequalWidthBlots.length) {
+        bitWarns.push(
+          `偵測到部分條帶存在「不等寬泳道」（寬度差異 > 20%）：${unequalWidthBlots.join("、")}。由於體積積分 (Adj. Vol.) 隨泳道寬度累加，若背景仍有微弱非零殘值，較寬泳道可能累積較多誤差；若非因應嚴重擠壓膠道，建議點選上方「均分分隔線」維持各道等寬（可於「面積 (px)」欄核對）。`
+        );
       }
       if (bitWarns.length) {
         bitWarnBox.innerHTML = bitWarns.map((w) => `<div class="stats-warn-item">⚠️ ${escapeHtml(w)}</div>`).join("");
@@ -2649,6 +3043,14 @@
           if (isOob) {
             badges.push(`<span class="tag-pill tag-sat" title="此泳道旋轉測量框有 ${r.clippedPct.toFixed(1)}% 區域超出圖片邊界（系統已自動排除越界像素，建議微調框框位置）">⚠️ 超出邊界 ${r.clippedPct.toFixed(0)}%</span>`);
           }
+          if (r.hasPeakWindow) {
+            const pkTitle = r.hasCustomBaseline
+              ? "此泳道已套用波峰層級分割與自訂局部基線（於 1D 輪廓曲線手動調整）"
+              : r.peakBaselineMode === "blot_bg"
+                ? "此泳道已套用波峰起終點分割（沿用全圖背景扣除法）"
+                : "此泳道已套用波峰起終點分割（valley-to-valley 局部基線）";
+            badges.push(`<span class="tag-pill" style="background:#fef3c7;color:#b45309;" title="${pkTitle}">${r.hasCustomBaseline ? "✂ 手動基線" : "✂ 波峰分割"}</span>`);
+          }
           satBadge = badges.length ? badges.join(" ") : `<span class="tag-pill tag-ok">正常</span>`;
         }
         const depthBadge = r.native16Bit
@@ -2666,20 +3068,25 @@
           ? ' <span class="tag-pill tag-sat" title="此圖片仍使用預設測量框，尚未手動確認 ROI">待確認 ROI</span>'
           : "";
         const ratioCell = r.isSelfRef
-          ? `<span style="color:#94a3b8;" title="此蛋白已設為內參基準，不與自身計算比值">— (基準)</span>`
+          ? r.isTpnRef && r.lnf != null
+            ? `<span style="color:#6d28d9;font-weight:600;" title="泳道歸一化因子 LNF = 該道總蛋白 / 全膜最大總蛋白（Bio-Rad Image Lab / LI-COR 標準）">LNF ${r.lnf.toFixed(3)}</span>`
+            : `<span style="color:#94a3b8;" title="此蛋白已設為歸一化基準，不與自身計算比值">— (基準)</span>`
           : r.ratio != null
-            ? r.ratio.toFixed(4)
+            ? `<span title="${r.isTpnRef && r.lnf != null ? `LNF = ${r.lnf.toFixed(3)} ｜ TPN 校正體積 (Target / LNF) = ${Math.round(r.tpnNormVol || 0).toLocaleString()}` : ""}">${formatRatioNumber(r.ratio)}</span>`
             : "—";
         const normCell = r.isSelfRef
-          ? `<span style="color:#94a3b8;" title="內參基準本身不顯示 1.000 歸一化值；若需檢驗內參穩定度，請至統計頁切換「扣除背景原始灰階值」">—</span>`
+          ? r.isTpnRef && r.tpnPctOfMean != null
+            ? `<span style="color:${Math.abs(r.tpnPctOfMean - 100) > 25 ? "#b45309" : "#475569"};" title="該泳道總蛋白訊號相對於全膜總蛋白均值的百分比（100% 為平均上樣量）">載量 ${r.tpnPctOfMean.toFixed(0)}%</span>`
+            : `<span style="color:#94a3b8;" title="歸一化基準本身不顯示 1.000 歸一化值；若需檢驗上樣穩定度，請至統計頁切換「扣除背景原始灰階值」">—</span>`
           : `<b>${r.normalized != null ? r.normalized.toFixed(3) : "—"}</b>`;
         return `
       <tr>
         <td><b>${escapeHtml(r.protein)}</b>${depthBadge}${channelBadge}${roiBadge}</td>
-        <td><span class="tag-pill ${r.role === "reference" ? "tag-ref" : "tag-target"}">${r.role === "reference" ? "內參" : "目標"}</span></td>
+        <td><span class="tag-pill ${getBlotRoleTagClass(r.role)}">${getBlotRoleLabel(r.role, true)}</span></td>
         <td>${escapeHtml(r.laneName)}</td>
         <td>${escapeHtml(r.group)}</td>
         ${showPairCol ? `<td>${r.pairId ? escapeHtml(r.pairId) : `<span style="color:#94a3b8;">—</span>`}</td>` : ""}
+        <td class="num-cell">${r.area != null ? r.area.toLocaleString() : "—"}</td>
         <td class="num-cell">${r.rawIntDen != null ? r.rawIntDen.toLocaleString() : "—"}</td>
         <td class="num-cell">${r.netIntDen != null ? r.netIntDen.toLocaleString() : "—"}</td>
         <td>${satBadge}</td>
@@ -2691,17 +3098,99 @@
   }
 
   const BG_MODE_LABELS = {
-    profile_baseline: "ROI 上下緣線性基線（上下外緣 2px）",
+    profile_baseline: "ROI 上下緣線性基線（上下外緣 2–5px 自適應）",
     rolling_ball: "1D 滑動拋物面滾球（類似 Bio-Rad 原理）",
     local_border: "局部上下邊界中位數扣除",
     border: "局部上下邊界中位數扣除",
     none: "不扣除背景 (Raw IntDen)",
   };
 
-  async function renderLaneProfilePreview() {
+  function getLanePeakWindow(blot, grp, laneIdx) {
+    if (!blot || !grp || !Array.isArray(blot.stripBoxes)) return null;
+    const { boxIdx, localIdx } = getLaneBoxIndex(grp.boxLaneCounts, laneIdx);
+    const box = blot.stripBoxes[boxIdx];
+    if (!box || !Array.isArray(box.lanePeakWindows)) return null;
+    const pw = box.lanePeakWindows[localIdx];
+    return pw && typeof pw === "object" && Number.isFinite(pw.startFrac) && Number.isFinite(pw.endFrac) ? pw : null;
+  }
+
+  function setLanePeakWindow(blot, grp, laneIdx, pw) {
+    if (!blot || !grp || !Array.isArray(blot.stripBoxes)) return false;
+    const { boxIdx, localIdx } = getLaneBoxIndex(grp.boxLaneCounts, laneIdx);
+    const box = blot.stripBoxes[boxIdx];
+    const bLanes = grp.boxLaneCounts[boxIdx] || 1;
+    if (!box) return false;
+    if (!pw) {
+      if (Array.isArray(box.lanePeakWindows)) {
+        box.lanePeakWindows[localIdx] = null;
+        if (box.lanePeakWindows.every((v) => !v)) delete box.lanePeakWindows;
+      }
+      return true;
+    }
+    if (!Array.isArray(box.lanePeakWindows) || box.lanePeakWindows.length !== bLanes) {
+      box.lanePeakWindows = new Array(bLanes).fill(null);
+    }
+    box.lanePeakWindows[localIdx] = {
+      startFrac: Number(pw.startFrac),
+      endFrac: Number(pw.endFrac),
+      baseStartFrac: Number.isFinite(pw.baseStartFrac) ? Number(pw.baseStartFrac) : null,
+      baseEndFrac: Number.isFinite(pw.baseEndFrac) ? Number(pw.baseEndFrac) : null,
+      useBlotBg: Boolean(pw.useBlotBg),
+    };
+    return true;
+  }
+
+  function countBlotPeakWindows(blot) {
+    let cnt = 0;
+    for (const box of blot?.stripBoxes || []) {
+      if (!box || !Array.isArray(box.lanePeakWindows)) continue;
+      for (const pw of box.lanePeakWindows) {
+        if (pw && Number.isFinite(pw.startFrac) && Number.isFinite(pw.endFrac)) cnt++;
+      }
+    }
+    return cnt;
+  }
+
+  function countBlotLocalPeakBaselines(blot) {
+    let cnt = 0;
+    for (const box of blot?.stripBoxes || []) {
+      if (!box || !Array.isArray(box.lanePeakWindows)) continue;
+      for (const pw of box.lanePeakWindows) {
+        if (pw && Number.isFinite(pw.startFrac) && Number.isFinite(pw.endFrac) && !pw.useBlotBg) cnt++;
+      }
+    }
+    return cnt;
+  }
+
+  function setBlotPeakWindowsUseBlotBg(blot, useBlotBg) {
+    let changed = 0;
+    for (const box of blot?.stripBoxes || []) {
+      if (!box || !Array.isArray(box.lanePeakWindows)) continue;
+      for (const pw of box.lanePeakWindows) {
+        if (pw && Number.isFinite(pw.startFrac) && Number.isFinite(pw.endFrac) && Boolean(pw.useBlotBg) !== Boolean(useBlotBg)) {
+          pw.useBlotBg = Boolean(useBlotBg);
+          changed++;
+        }
+      }
+    }
+    return changed;
+  }
+
+  async function renderLaneProfilePreview(renderOpts = {}) {
     const bodyEl = document.getElementById("laneProfileBody");
     const stageEl = document.getElementById("laneProfileStage");
     const metricsEl = document.getElementById("laneProfileMetrics");
+    const toolsBar = document.getElementById("profileBandToolsBar");
+    const laneNavWrap = document.getElementById("profileLaneNavWrap");
+    const prevLaneBtn = document.getElementById("profilePrevLaneBtn");
+    const nextLaneBtn = document.getElementById("profileNextLaneBtn");
+    const autoPeakLaneBtn = document.getElementById("autoDetectPeakLaneBtn");
+    const autoPeakAllBtn = document.getElementById("autoDetectPeakAllBtn");
+    const baseModeWrap = document.getElementById("peakBaselineModeWrap");
+    const baseModeSel = document.getElementById("peakBaselineModeSelect");
+    const resetPeakLaneBtn = document.getElementById("resetPeakLaneBtn");
+    const resetPeakAllBtn = document.getElementById("resetPeakAllBtn");
+    const bandStatusPill = document.getElementById("profileBandStatusPill");
     const laneSel = document.getElementById("profileLaneSelect");
     const laneSelWrap = document.getElementById("profileLaneSelectWrap");
     const sharedYWrap = document.getElementById("profileSharedYWrap");
@@ -2725,6 +3214,7 @@
     if (!grp || !blot) {
       if (laneSelWrap) laneSelWrap.hidden = true;
       if (sharedYWrap) sharedYWrap.hidden = true;
+      if (toolsBar) toolsBar.hidden = true;
       if (metricsEl) metricsEl.hidden = true;
       stageEl.innerHTML = `<div class="profile-empty">上傳並選取條帶圖片後，此處將顯示各泳道的灰階波峰與背景扣除基線曲線</div>`;
       return;
@@ -2734,6 +3224,7 @@
     if (!blot.rois || !blot.rois.length || blot.rois.every((r) => !r)) {
       if (laneSelWrap) laneSelWrap.hidden = true;
       if (sharedYWrap) sharedYWrap.hidden = true;
+      if (toolsBar) toolsBar.hidden = true;
       if (metricsEl) metricsEl.hidden = true;
       stageEl.innerHTML = `<div class="profile-empty">目前尚未拉出測量框（ROI），請在上方畫布拖曳拉出測量框以預覽泳道輪廓曲線</div>`;
       return;
@@ -2757,7 +3248,10 @@
     }
 
     const qList = blot.quant || [];
-    if (!qList.length || qList.every((q) => !q)) return;
+    if (!qList.length || qList.every((q) => !q)) {
+      if (toolsBar) toolsBar.hidden = true;
+      return;
+    }
     if (selectedProfileLaneIdx >= qList.length || !qList[selectedProfileLaneIdx]) {
       const firstValid = qList.findIndex((q) => Boolean(q));
       selectedProfileLaneIdx = firstValid >= 0 ? firstValid : 0;
@@ -2768,14 +3262,40 @@
         .map((q, idx) => {
           const ln = (grp.lanes[idx]?.name || `L${idx + 1}`).trim();
           const lg = (grp.lanes[idx]?.group || "未分組").trim();
-          const suffix = q ? "" : "（未框選）";
+          const suffix = !q ? "（未框選）" : q.hasPeakWindow ? " ✂" : "";
           return `<option value="${idx}" ${idx === selectedProfileLaneIdx ? "selected" : ""} ${!q ? "disabled" : ""}>泳道 ${idx + 1}：${escapeHtml(ln)} (${escapeHtml(lg)})${suffix}</option>`;
         })
         .join("");
     }
 
-    if (laneSelWrap) laneSelWrap.hidden = profileViewMode !== "detail";
-    if (sharedYWrap) sharedYWrap.hidden = profileViewMode !== "grid";
+    const isDetail = profileViewMode === "detail";
+    const totalPeakCount = countBlotPeakWindows(blot);
+    const curPeakWin = getLanePeakWindow(blot, grp, selectedProfileLaneIdx);
+    const validLaneIndices = qList.map((q, i) => (q ? i : -1)).filter((i) => i >= 0);
+    const curValidPos = validLaneIndices.indexOf(selectedProfileLaneIdx);
+
+    if (laneSelWrap) laneSelWrap.hidden = !isDetail;
+    if (sharedYWrap) sharedYWrap.hidden = isDetail;
+    if (toolsBar) toolsBar.hidden = false;
+    if (laneNavWrap) laneNavWrap.hidden = !isDetail || validLaneIndices.length <= 1;
+    if (prevLaneBtn) prevLaneBtn.disabled = curValidPos <= 0;
+    if (nextLaneBtn) nextLaneBtn.disabled = curValidPos < 0 || curValidPos >= validLaneIndices.length - 1;
+    if (autoPeakLaneBtn) autoPeakLaneBtn.hidden = !isDetail;
+    if (autoPeakAllBtn) autoPeakAllBtn.hidden = false;
+    if (baseModeWrap) baseModeWrap.hidden = !isDetail || !curPeakWin;
+    if (baseModeSel && curPeakWin) {
+      baseModeSel.value = curPeakWin.useBlotBg ? "blot_bg" : "local_linear";
+    }
+    if (resetPeakLaneBtn) resetPeakLaneBtn.hidden = !isDetail || !curPeakWin;
+    if (resetPeakAllBtn) resetPeakAllBtn.hidden = totalPeakCount === 0;
+    if (bandStatusPill) {
+      if (totalPeakCount > 0) {
+        bandStatusPill.textContent = `✂ 已套用波峰精細分割：${totalPeakCount} / ${validLaneIndices.length} 道`;
+        bandStatusPill.hidden = false;
+      } else {
+        bandStatusPill.hidden = true;
+      }
+    }
 
     let maxPeak = 1;
     let maxLvl = qList.find((q) => q?.profile?.maxLevel)?.profile?.maxLevel || 255;
@@ -2826,7 +3346,7 @@
             ? "⚠️ 完全越界"
             : `${isSat || isZeroNet || isOob ? "⚠️ " : ""}${q.netIntDen.toLocaleString()}`;
           return `
-            <button type="button" class="profile-mini-card ${idx === selectedProfileLaneIdx ? "is-selected" : ""}" data-profile-lane="${idx}" title="點擊放大檢視泳道 ${idx + 1} 細部基線">
+            <button type="button" class="profile-mini-card ${idx === selectedProfileLaneIdx ? "is-selected" : ""} ${q.hasPeakWindow ? "has-peak-window" : ""}" data-profile-lane="${idx}" title="點擊放大並手動拖拉泳道 ${idx + 1} 波峰起終點與局部基線">
               <div class="profile-mini-head">
                 <span class="profile-mini-title">${escapeHtml(ln)}${lg ? ` · ${escapeHtml(lg)}` : ""}</span>
                 <span class="profile-mini-vol">${volLabel}</span>
@@ -2840,7 +3360,11 @@
       if (!q) return;
       const ln = (grp.lanes[selectedProfileLaneIdx]?.name || `L${selectedProfileLaneIdx + 1}`).trim();
       const lg = (grp.lanes[selectedProfileLaneIdx]?.group || "未分組").trim();
-      const bgLabel = BG_MODE_LABELS[blot.bgMode || "profile_baseline"] || blot.bgMode;
+      const bgLabel = q.hasPeakWindow && !q.profile?.useBlotBg
+        ? q.hasCustomBaseline
+          ? "波峰分割（手動局部基線）"
+          : "波峰分割（Valley-to-Valley 基線）"
+        : `${BG_MODE_LABELS[blot.bgMode || "profile_baseline"] || blot.bgMode}${blot.bgMode === "rolling_ball" ? ` (R=${blot.rollingRadius || 100}px)` : ""}${q.hasPeakWindow ? " ＋ 波峰視窗" : ""}`;
       const isTotalOob = Boolean(q.area === 0 && q.outOfBoundsWarning);
       const isSat = !isTotalOob && q.saturatedPixels >= 3 && q.saturatedPct >= 0.5;
       const isZeroNet = !isTotalOob && Boolean(q.zeroNetWarning);
@@ -2850,7 +3374,7 @@
         statusParts.push("⚠️ 測量框完全超出圖片邊界（有效像素為 0，已排除統計）");
       } else {
         if (isSat) statusParts.push(`⚠️ 過曝 ${q.saturatedPct.toFixed(1)}% (${q.saturatedPixels}px)`);
-        if (isZeroNet) statusParts.push("⚠️ 扣除背景後淨值為 0（請檢查 ROI 上下緣是否切到條帶）");
+        if (isZeroNet) statusParts.push("⚠️ 扣除背景後淨值為 0（請檢查波峰起終點或局部基線高度）");
         if (isOob) statusParts.push(`⚠️ 測量框超出圖片邊界 ${(q.clippedPct || 0).toFixed(1)}%（已排除越界像素）`);
       }
       const statusText = statusParts.length ? statusParts.join("；") : "正常";
@@ -2858,7 +3382,7 @@
         metricsEl.hidden = false;
         metricsEl.innerHTML = `
           <span class="profile-metric-pill">蛋白：<b>${escapeHtml(blot.name || "未命名")}</b></span>
-          <span class="profile-metric-pill">背景法：<b>${escapeHtml(bgLabel)}${blot.bgMode === "rolling_ball" ? ` (R=${blot.rollingRadius || 100}px)` : ""}</b></span>
+          <span class="profile-metric-pill">基線模式：<b>${escapeHtml(bgLabel)}</b></span>
           <span class="profile-metric-pill">淨積分 (Adj. Vol.)：<b>${q.netIntDen.toLocaleString()}</b></span>
           <span class="profile-metric-pill">背景均值：<b>${q.bgMean.toFixed(1)}</b></span>
           <span class="profile-metric-pill">峰值強度：<b>${(q.profile?.peakSignal || 0).toFixed(1)} / ${q.profile?.maxLevel || 255}</b></span>
@@ -2868,8 +3392,9 @@
       const svg = window.BlotQuant.renderLaneProfileSvg(q, {
         compact: false,
         laneTitle: `泳道 ${selectedProfileLaneIdx + 1}：${ln} (${lg})`,
+        yMax: Number.isFinite(renderOpts.lockedYMax) && renderOpts.lockedYMax > 0 ? renderOpts.lockedYMax : 0,
       });
-      stageEl.innerHTML = `<div class="profile-detail-wrap">${svg}</div>`;
+      stageEl.innerHTML = `<div class="profile-detail-wrap">${svg}<div class="profile-detail-hint">💡 左右拖曳<b>三角形把手</b>可逐道精調波峰起點與終點（可延展至 ROI 外緣處理彎曲變形膠）；上下拖曳<b>橘色圓點</b>可繪製自訂局部基線（<b>雙擊橘點</b>自動貼回波谷曲線）；誤操作可按 <b>Ctrl+Z</b> 復原（僅套用於灰階定量，絕不更動排版原圖）。</div></div>`;
     }
   }
 
@@ -2897,6 +3422,18 @@
   /**
    * 精確判斷檔名是否為常見 Western Blot 內參（加嚴詞邊界並排除修飾態、切割態及 Actinin / Laminin / γ-Tubulin / F-Actin 等常見目標蛋白）
    */
+  function isLikelyTotalProteinBlotName(baseName) {
+    const name = String(baseName || "").trim();
+    if (!name) return false;
+    return /(?:^|[\s_\-/])(?:ponceau(?:[\s_\-]?s)?|stain[\s_\-]*free|total[\s_\-]*protein|tpn|revert(?:[\s_\-]?700)?|no[\s_\-]*stain|coomassie|sypro[\s_\-]*ruby|memcode|amido[\s_\-]*black)(?=$|[\s_\-/0-9])|總蛋白|麗春紅/i.test(
+      name
+    );
+  }
+
+  function isLikelyPonceauName(baseName) {
+    return /ponceau|麗春紅/i.test(String(baseName || ""));
+  }
+
   function isLikelyReferenceBlotName(baseName) {
     const name = String(baseName || "").trim();
     if (!name) return false;
@@ -3124,6 +3661,8 @@
 
     let added = 0;
     const autoRefNames = [];
+    const autoTpnNames = [];
+    const autoPonceauGreenNames = [];
     const orientedFiles = [];
     const native16PngFiles = [];
     const downgraded16PngFiles = [];
@@ -3198,13 +3737,26 @@
               }
             }
             const baseName = `${file.name.replace(/\.[^.]+$/, "")}${item.pageSuffix}`;
-            const guessRef = isLikelyReferenceBlotName(baseName);
+            const guessTpn = isLikelyTotalProteinBlotName(baseName);
+            const guessRef = !guessTpn && isLikelyReferenceBlotName(baseName);
             const is16BitRaw = Boolean(decoded.bitDepth === 16 && decoded.raw16 && decoded.raw16.length);
             const initBoxes = createDefaultStripBoxes(grp);
+            if (guessTpn) {
+              // 總蛋白（Stain-Free / Ponceau S）預設展開全泳道高度框（8%–92%）
+              initBoxes.forEach((b) => {
+                if (b) {
+                  b.y = 0.08;
+                  b.h = 0.84;
+                }
+              });
+            }
+            const isColorImg = Boolean(decoded.isColor || decoded.isColor16);
+            const autoGreenCh = Boolean(guessTpn && isColorImg && isLikelyPonceauName(baseName));
+            if (autoGreenCh) autoPonceauGreenNames.push(baseName);
             const blot = {
               id: uid("blot"),
               name: baseName,
-              role: guessRef ? "reference" : "target",
+              role: guessTpn ? "total_protein" : guessRef ? "reference" : "target",
               mw: "",
               visibleInLayout: true,
               roiConfirmed: false,
@@ -3219,12 +3771,12 @@
               raw16Channels: decoded.raw16Channels || (is16BitRaw ? 1 : 0),
               hasRaw16: is16BitRaw,
               whiteIsZero: Boolean(decoded.whiteIsZero),
-              isColor: Boolean(decoded.isColor || decoded.isColor16),
+              isColor: isColorImg,
               isColor16: Boolean(decoded.isColor16),
-              quantChannel: "luma",
+              quantChannel: autoGreenCh ? "g" : "luma",
               polarity: "dark",
-              bgMode: "profile_baseline",
-              rollingRadius: 100,
+              bgMode: guessTpn ? "rolling_ball" : "profile_baseline",
+              rollingRadius: guessTpn ? 200 : 100,
               adj: initAdj,
               ...(defaultOrientationAdj ? { defaultOrientationAdj } : {}),
               stripBoxes: initBoxes,
@@ -3234,9 +3786,10 @@
             };
             if (!state.groups.includes(grp)) break;
             grp.blots.push(blot);
-            if (guessRef && !grp.refBlotId && !grp.refManualNone) {
+            if ((guessTpn || guessRef) && !grp.refBlotId && !grp.refManualNone) {
               grp.refBlotId = blot.id;
-              autoRefNames.push(blot.name);
+              if (guessTpn) autoTpnNames.push(blot.name);
+              else autoRefNames.push(blot.name);
             }
             await recomputeBlotQuant(blot, grp);
             const upAlert = getBlotAlertState(blot);
@@ -3298,6 +3851,12 @@
         await renderAnalysisView();
       }
       showToast(`已成功匯入 ${added} 張條帶圖片（目前共 ${grp.blots.length} 張）`);
+      if (autoTpnNames.length) {
+        showToast(`已自動將「${autoTpnNames.join("、")}」辨識為總蛋白（Total Protein Normalization）基準並展開全泳道框選`);
+      }
+      if (autoPonceauGreenNames.length) {
+        showToast(`偵測到彩色 Ponceau S 染色膜「${autoPonceauGreenNames.join("、")}」，已自動選用 G 綠通道以獲得最佳對比`);
+      }
       if (autoRefNames.length) {
         showToast(`已自動將「${autoRefNames.join("、")}」辨識為內參基準（若非內參可於上方條帶角色調整）`);
       }
@@ -3437,6 +3996,7 @@
     renderBlotList();
     renderBoxConfigBar();
     await renderCanvas();
+    await updatePolarityWarning(blot);
     renderQuantTable();
     await renderLaneProfilePreview();
     scheduleSave();
@@ -3479,6 +4039,7 @@
             await recomputeBlotQuant(blot, grp);
             renderBoxConfigBar();
             await renderCanvas();
+            await updatePolarityWarning(blot);
             renderQuantTable();
             await renderLaneProfilePreview();
             scheduleSave();
@@ -3815,6 +4376,7 @@
         renderBlotList();
         renderBoxConfigBar();
         await renderCanvas();
+        await updatePolarityWarning(blot);
         renderQuantTable();
         await renderLaneProfilePreview();
         scheduleSave();
@@ -3878,7 +4440,189 @@
         raw?.spliceLineStyle === "black_solid" || raw?.spliceLineStyle === "black_dashed"
           ? raw.spliceLineStyle
           : "white",
+      treatmentRows: Array.isArray(raw?.treatmentRows)
+        ? raw.treatmentRows.map((tr) => ({
+            id: tr?.id || uid("tr"),
+            label: String(tr?.label ?? ""),
+            values: Array.isArray(tr?.values) ? tr.values.map((v) => String(v ?? "−")) : [],
+          }))
+        : [],
+      hiddenLanes: Array.isArray(raw?.hiddenLanes)
+        ? [...new Set(raw.hiddenLanes.filter((i) => Number.isInteger(i) && i >= 0))].sort((a, b) => a - b)
+        : [],
     };
+  }
+
+  function normalizeContiguousHiddenLanes(hiddenLanes, laneCount) {
+    const n = Math.max(0, Math.round(Number(laneCount) || 0));
+    if (n <= 1) return [];
+    const hiddenSet = new Set(
+      Array.isArray(hiddenLanes)
+        ? hiddenLanes.filter((i) => Number.isInteger(i) && i >= 0 && i < n)
+        : []
+    );
+    if (!hiddenSet.size) return [];
+    const visible = [];
+    for (let i = 0; i < n; i++) {
+      if (!hiddenSet.has(i)) visible.push(i);
+    }
+    if (!visible.length || visible.length === n) return [];
+
+    // 嚴格防呆：僅允許連續區間 [start, end] 顯示（只能隱藏左右兩側，禁止隱藏中間泳道以免拼接修圖）
+    let bestStart = visible[0];
+    let bestEnd = visible[0];
+    let runStart = visible[0];
+    let runPrev = visible[0];
+    for (let k = 1; k < visible.length; k++) {
+      if (visible[k] === runPrev + 1) {
+        runPrev = visible[k];
+      } else {
+        if (runPrev - runStart > bestEnd - bestStart) {
+          bestStart = runStart;
+          bestEnd = runPrev;
+        }
+        runStart = visible[k];
+        runPrev = visible[k];
+      }
+    }
+    if (runPrev - runStart > bestEnd - bestStart) {
+      bestStart = runStart;
+      bestEnd = runPrev;
+    }
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      if (i < bestStart || i > bestEnd) out.push(i);
+    }
+    return out;
+  }
+
+  function getEffectiveLaneDisplayOrder(grp) {
+    const n = grp?.laneCount || 0;
+    if (n <= 0) return [];
+    const normalizedHidden = normalizeContiguousHiddenLanes(grp?.layout?.hiddenLanes, n);
+    if (grp?.layout && Array.isArray(grp.layout.hiddenLanes)) {
+      if (
+        normalizedHidden.length !== grp.layout.hiddenLanes.length ||
+        normalizedHidden.some((v, idx) => grp.layout.hiddenLanes[idx] !== v)
+      ) {
+        grp.layout.hiddenLanes = normalizedHidden;
+      }
+    }
+    const hiddenSet = new Set(normalizedHidden);
+    const visible = [];
+    for (let i = 0; i < n; i++) {
+      if (!hiddenSet.has(i)) visible.push(i);
+    }
+    return visible.length ? visible : Array.from({ length: n }, (_, i) => i);
+  }
+
+  function getVisibleLaneRange(grp) {
+    const order = getEffectiveLaneDisplayOrder(grp);
+    if (!order.length) return { start: 0, end: -1, count: 0 };
+    return { start: order[0], end: order[order.length - 1], count: order.length };
+  }
+
+  function syncGroupLayoutAfterLaneCountChange(grp) {
+    if (!grp || !grp.layout) return;
+    const n = grp.laneCount || 0;
+    if (Array.isArray(grp.layout.hiddenLanes)) {
+      grp.layout.hiddenLanes = normalizeContiguousHiddenLanes(grp.layout.hiddenLanes, n);
+    }
+    if (Array.isArray(grp.layout.treatmentRows)) {
+      grp.layout.treatmentRows.forEach((tr) => {
+        if (!tr) return;
+        const vals = Array.isArray(tr.values) ? tr.values.slice(0, n) : [];
+        while (vals.length < n) vals.push("−");
+        tr.values = vals;
+      });
+    }
+  }
+
+  function hasNonContiguousDisplayedLanes(grp, order = null) {
+    const eff = order || getEffectiveLaneDisplayOrder(grp);
+    for (let k = 0; k < eff.length - 1; k++) {
+      if (eff[k + 1] !== eff[k] + 1) return true;
+    }
+    return false;
+  }
+
+  function renderTreatmentMatrixEditor(grp) {
+    const host = document.getElementById("treatmentMatrixList");
+    if (!host || !grp) return;
+    const rows = Array.isArray(grp.layout?.treatmentRows) ? grp.layout.treatmentRows : [];
+    if (!rows.length) {
+      host.innerHTML = `<div style="font-size:11.5px;color:#64748b;">尚無條件列；點「＋ 新增列」建立如 Drug A（− / +）之經典 WB 表頭。</div>`;
+      return;
+    }
+    host.innerHTML = rows
+      .map((tr, rIdx) => {
+        const vals = Array.isArray(tr.values) ? tr.values : [];
+        const cells = Array.from({ length: grp.laneCount }, (_, li) => {
+          const v = String(vals[li] ?? "−").trim() || "−";
+          const isPlus = v === "+";
+          return `<button type="button" class="treatment-cell-btn ${isPlus ? "is-plus" : ""}" data-tr-toggle="${rIdx}" data-tr-lane="${li}" title="點擊切換 − / +（按住 Shift 點擊可輸入自訂文字如 2h）">${escapeHtml(v)}</button>`;
+        }).join("");
+        return `
+      <div class="treatment-row-card">
+        <div class="treatment-row-top">
+          <input type="text" class="input-compact" style="flex:1;min-width:0;" value="${escapeHtml(tr.label || "")}" data-tr-label="${rIdx}" placeholder="條件名稱（如 Drug A）">
+          <button type="button" class="btn-ghost xs danger" data-tr-del="${rIdx}" title="刪除此條件列">✕</button>
+        </div>
+        <div class="treatment-cells-wrap">${cells}</div>
+      </div>`;
+      })
+      .join("");
+  }
+
+  function renderLayoutLaneOrderEditor(grp) {
+    const host = document.getElementById("layoutLaneOrderList");
+    if (!host || !grp) return;
+    const n = grp.laneCount || 0;
+    const { start, end, count } = getVisibleLaneRange(grp);
+    const rangeTxt =
+      count === n
+        ? `目前顯示全部連續泳道（#1～#${n}）。`
+        : `目前連續顯示：<b>泳道 #${start + 1}～#${end + 1}</b>（共 ${count} / ${n} 道）。`;
+    const hintHtml = `<div class="layout-lane-range-hint">🛡️ ${rangeTxt}為符合無修圖學術倫理，僅允許由<b>左右兩側</b>連續隱藏；隱藏某道時將自動連動隱藏該側所有外側泳道並鎖定，禁止跳過隱藏中間條帶。</div>`;
+    const itemsHtml = Array.from({ length: n }, (_, laneIdx) => {
+      const isVis = laneIdx >= start && laneIdx <= end;
+      const isAdjHidden = !isVis && (laneIdx === start - 1 || laneIdx === end + 1);
+      const isLockedHidden = !isVis && !isAdjHidden;
+      const lName = grp.lanes[laneIdx]?.name || `L${laneIdx + 1}`;
+      const lGrp = grp.lanes[laneIdx]?.group || "";
+      let badgeHtml = "";
+      let itemTitle = "";
+      if (isLockedHidden) {
+        badgeHtml = `<span class="layout-lane-badge is-lock" title="因內側泳道已隱藏而鎖定，避免跨道拼接修圖；須先依序展開相鄰泳道或點上方「全部顯示」">🔒 鎖定</span>`;
+        itemTitle = "因內側泳道已隱藏而無法單獨顯示（防修圖防呆）；請先恢復內側相鄰泳道或點「全部顯示」";
+      } else if (isAdjHidden) {
+        badgeHtml = `<span class="layout-lane-badge is-edge" title="點擊可依序恢復顯示此相鄰邊界泳道">可展開</span>`;
+        itemTitle = "點擊勾選即可恢復顯示此相鄰泳道";
+      } else if (count > 1) {
+        const distLeft = laneIdx - start;
+        const distRight = end - laneIdx;
+        if (distLeft <= distRight) {
+          itemTitle =
+            laneIdx === start
+              ? `取消勾選以從左側隱藏泳道 #${laneIdx + 1}`
+              : `取消勾選將連動隱藏左側泳道 #1～#${laneIdx + 1}（僅保留連續泳道 #${laneIdx + 2}～#${end + 1}）`;
+        } else {
+          itemTitle =
+            laneIdx === end
+              ? `取消勾選以從右側隱藏泳道 #${laneIdx + 1}`
+              : `取消勾選將連動隱藏右側泳道 #${laneIdx + 1}～#${n}（僅保留連續泳道 #${start + 1}～#${laneIdx}）`;
+        }
+      }
+      return `
+      <div class="layout-lane-order-item ${isLockedHidden ? "is-locked" : ""}" style="opacity:${isVis ? "1" : isAdjHidden ? "0.68" : "0.42"};" title="${escapeHtml(itemTitle)}">
+        <label style="display:flex;align-items:center;gap:6px;cursor:${isLockedHidden ? "not-allowed" : "pointer"};min-width:0;flex:1;">
+          <input type="checkbox" data-layout-lane-vis="${laneIdx}" ${isVis ? "checked" : ""} ${isLockedHidden ? "disabled" : ""}>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">#${laneIdx + 1} ${escapeHtml(lName)}${lGrp ? ` (${escapeHtml(lGrp)})` : ""}</span>
+        </label>
+        ${badgeHtml}
+      </div>`;
+    }).join("");
+    host.innerHTML = hintHtml + itemsHtml;
   }
 
   function syncLayoutControls(grp, force = false) {
@@ -3929,10 +4673,11 @@
     const spliceEl = document.getElementById("layoutShowSpliceLine");
     const spliceStyleRow = document.getElementById("layoutSpliceStyleRow");
     const spliceStyleSel = document.getElementById("layoutSpliceStyleSelect");
-    if (spliceRow) spliceRow.hidden = grp.boxCount <= 1;
+    const hasSpliceOption = grp.boxCount > 1 || hasNonContiguousDisplayedLanes(grp);
+    if (spliceRow) spliceRow.hidden = !hasSpliceOption;
     if (spliceEl) spliceEl.checked = Boolean(cfg.showSpliceLine);
     if (spliceStyleRow) {
-      spliceStyleRow.hidden = grp.boxCount <= 1;
+      spliceStyleRow.hidden = !hasSpliceOption;
       spliceStyleRow.style.opacity = cfg.showSpliceLine ? "1" : "0.45";
     }
     if (spliceStyleSel) {
@@ -3956,6 +4701,8 @@
 
     if (syncControls) {
       syncLayoutControls(grp);
+      renderTreatmentMatrixEditor(grp);
+      renderLayoutLaneOrderEditor(grp);
     } else {
       const clamped = clampLayoutConfig(grp.layout);
       const bw = clamped.borderWidth;
@@ -3976,9 +4723,10 @@
       const spliceRow = document.getElementById("layoutSpliceLineRow");
       const spliceStyleRow = document.getElementById("layoutSpliceStyleRow");
       const spliceStyleSel = document.getElementById("layoutSpliceStyleSelect");
-      if (spliceRow) spliceRow.hidden = grp.boxCount <= 1;
+      const hasSpliceOption = grp.boxCount > 1 || hasNonContiguousDisplayedLanes(grp);
+      if (spliceRow) spliceRow.hidden = !hasSpliceOption;
       if (spliceStyleRow) {
-        spliceStyleRow.hidden = grp.boxCount <= 1;
+        spliceStyleRow.hidden = !hasSpliceOption;
         spliceStyleRow.style.opacity = clamped.showSpliceLine ? "1" : "0.45";
       }
       if (spliceStyleSel) spliceStyleSel.disabled = !clamped.showSpliceLine;
@@ -4019,6 +4767,15 @@
     }
 
     const token = ++layoutRenderToken;
+    const laneDisplayOrder = getEffectiveLaneDisplayOrder(grp);
+    const hasCustomLaneDisplay =
+      laneDisplayOrder.length !== grp.laneCount || laneDisplayOrder.some((idx, pos) => idx !== pos);
+    const hasAnySpliceBoundary = grp.boxCount > 1 || hasNonContiguousDisplayedLanes(grp, laneDisplayOrder);
+    const displayedLanes = laneDisplayOrder.map((idx) => grp.lanes[idx] || { name: `L${idx + 1}`, group: "" });
+    const displayedTreatmentRows = (cfg.treatmentRows || []).map((tr) => ({
+      label: tr.label,
+      values: laneDisplayOrder.map((idx) => tr.values?.[idx] ?? "−"),
+    }));
     const prepared = [];
     const missingRoiNames = [];
     const brokenImageNames = [];
@@ -4066,6 +4823,7 @@
         height: dims.height,
         rois: blot.rois,
         boxes: blot.stripBoxes,
+        laneDisplayOrder: hasCustomLaneDisplay ? laneDisplayOrder : null,
         spliceFracs: ownSpliceFracs,
       });
       if (Array.isArray(mergedMeta.dividers) && mergedMeta.dividers.length === grp.laneCount - 1) {
@@ -4085,10 +4843,16 @@
       return;
     }
 
+    // 單條帶蛋白與全泳道總蛋白（Stain-Free / Ponceau S）之 ROI 高度天然差異極大：
+    // 計算單條帶共用高度與水平視窗時排除總蛋白，避免總蛋白全泳道高度拉高所有單條帶造成框外雜帶過度裁切；
+    // 總蛋白列本身則維持相同 sharedWin.spanX（確保泳道 100% 上下垂直對齊）並以自身自然長寬比高度繪製。
+    const singleBandPrepared = prepared.filter((it) => it.blot.role !== "total_protein");
+    const heightBasisItems = singleBandPrepared.length ? singleBandPrepared : prepared;
+
     // 若啟用「依 ROI 比例自動適配高度」，自動算出不帶入框外雜帶且零變形的最佳高度
     let effectiveStripHeight = cfg.stripHeight;
     if (cfg.autoFitHeight && window.BlotLayout.computeRecommendedStripHeight) {
-      const rec = window.BlotLayout.computeRecommendedStripHeight(prepared, cfg.padY, cfg.stripWidth);
+      const rec = window.BlotLayout.computeRecommendedStripHeight(heightBasisItems, cfg.padY, cfg.stripWidth);
       effectiveStripHeight = rec.height;
       const stripHInput = document.getElementById("layoutStripHeight");
       if (stripHInput && document.activeElement !== stripHInput) {
@@ -4097,11 +4861,40 @@
     }
 
     const stripAspect = cfg.stripWidth / effectiveStripHeight;
-    // 計算跨條帶共用的水平視窗比例，確保所有蛋白列的泳道位置與頂部標籤嚴格對齊（多框自動合併）
-    const sharedWin = window.BlotLayout.computeSharedHorizontalSpan(prepared, cfg.padY, stripAspect, cfg.stripWidth);
+    // 計算跨條帶共用的水平視窗比例，確保所有蛋白列（含總蛋白）的泳道位置與頂部標籤嚴格對齊
+    const sharedWin = window.BlotLayout.computeSharedHorizontalSpan(heightBasisItems, cfg.padY, stripAspect, cfg.stripWidth);
 
-    // Pass 2：逐張裁切並以輕量 layoutStripCache 快取結果；調整字體、間距、邊框、標籤時完全不需重開原圖
+    let tpnHeightClamped = false;
+    const TPN_MAX_STRIP_H = 420;
+    const computeRowStripHeight = (item) => {
+      if (item.blot.role !== "total_protein") return effectiveStripHeight;
+      const boxes = (item.boxes || []).filter((b) => b && Number.isFinite(b.w) && b.w > 0 && b.h > 0);
+      let roiWpx = 0;
+      let roiHpx = 0;
+      if (Array.isArray(item.laneDisplayOrder) && item.laneDisplayOrder.length && Array.isArray(item.rois)) {
+        for (const idx of item.laneDisplayOrder) {
+          const r = item.rois[idx];
+          if (!r || !Number.isFinite(r.w)) continue;
+          const hasBoxMeta = Number.isFinite(r.boxW) && r.boxW > 0 && Number.isFinite(r.laneF0) && Number.isFinite(r.laneF1);
+          roiWpx += (hasBoxMeta ? Math.max(1e-4, r.laneF1 - r.laneF0) * r.boxW : Math.max(1e-4, r.w)) * item.width;
+          const sh = Math.max(1e-4, hasBoxMeta && Number.isFinite(r.boxH) ? r.boxH : r.h) * item.height;
+          if (sh > roiHpx) roiHpx = sh;
+        }
+      } else if (boxes.length) {
+        roiWpx = boxes.reduce((s, b) => s + b.w * item.width, 0);
+        roiHpx = boxes.reduce((m, b) => Math.max(m, b.h * item.height), 0);
+      }
+      if (roiWpx <= 0 || roiHpx <= 0) return effectiveStripHeight;
+      const padYFrac = Math.max(0, Number(cfg.padY) || 0) / 100;
+      const idealH = Math.round((cfg.stripWidth * roiHpx * (1 + 2 * padYFrac)) / Math.max(1, roiWpx * sharedWin.spanX));
+      if (idealH > TPN_MAX_STRIP_H) tpnHeightClamped = true;
+      return Math.max(effectiveStripHeight, Math.min(TPN_MAX_STRIP_H, idealH));
+    };
+
+    // Pass 2：逐張裁切並以輕量 layoutStripCache 快取結果；調整字體、間距、邊框、標籤與拼接線時不需重開原圖
     const stripEntries = prepared.map((item) => {
+      const rowStripHeight = computeRowStripHeight(item);
+      const rowAspect = cfg.stripWidth / rowStripHeight;
       const cacheKey = JSON.stringify({
         id: item.blot.id,
         imgKey: item.blot.imgAssetKey || "",
@@ -4113,23 +4906,25 @@
             : "8bit",
         boxes: item.boxes || null,
         rois: item.rois || null,
+        laneOrder: hasCustomLaneDisplay ? laneDisplayOrder : null,
         padY: cfg.padY,
-        ar: Number(stripAspect.toFixed(5)),
+        ar: Number(rowAspect.toFixed(5)),
         spanX: Number(sharedWin.spanX.toFixed(5)),
       });
-      return { ...item, cacheKey, cachedDataUrl: layoutStripCache.get(cacheKey) || null };
+      return { ...item, rowStripHeight, rowAspect, cacheKey, cachedEntry: layoutStripCache.get(cacheKey) || null };
     });
 
-    const uncachedCount = stripEntries.filter((e) => !e.cachedDataUrl).length;
+    const uncachedCount = stripEntries.filter((e) => !e.cachedEntry).length;
     const showLayoutProgress = uncachedCount >= 6;
     const strips = [];
+    const customDividerSets = [];
     let uncachedDone = 0;
 
     try {
       for (const entry of stripEntries) {
         if (token !== layoutRenderToken || state.activeGroupId !== grp.id) return;
-        let stripDataUrl = entry.cachedDataUrl;
-        if (!stripDataUrl) {
+        let cached = entry.cachedEntry;
+        if (!cached) {
           if (showLayoutProgress) {
             showTaskProgress(
               `正在裁切排版條帶（${uncachedDone + 1} / ${uncachedCount}）`,
@@ -4145,12 +4940,17 @@
               adjCanvas,
               entry.blot.rois,
               cfg.padY,
-              stripAspect,
+              entry.rowAspect,
               sharedWin.spanX,
-              entry.blot.stripBoxes
+              entry.blot.stripBoxes,
+              { laneDisplayOrder: hasCustomLaneDisplay ? laneDisplayOrder : null }
             );
-            stripDataUrl = crop.dataUrl;
-            layoutStripCache.set(entry.cacheKey, stripDataUrl);
+            cached = {
+              dataUrl: crop.dataUrl,
+              dividers: Array.isArray(crop.dividers) ? crop.dividers : null,
+              spliceFracs: Array.isArray(crop.spliceFracs) ? crop.spliceFracs : entry.spliceFracs,
+            };
+            layoutStripCache.set(entry.cacheKey, cached);
           } catch (err) {
             console.warn(`排版略過解碼失敗圖片「${entry.blot.name || entry.blot.id}」：`, err);
             brokenImageNames.push(entry.blot.name || "未命名蛋白");
@@ -4168,11 +4968,18 @@
             await yieldToMain();
           }
         }
+        const dataUrl = typeof cached === "string" ? cached : cached.dataUrl;
+        const customDivs = typeof cached === "string" ? null : cached.dividers;
+        const rowSpliceFracs = typeof cached === "string" ? entry.spliceFracs : cached.spliceFracs;
+        if (Array.isArray(customDivs) && customDivs.length === displayedLanes.length - 1) {
+          customDividerSets.push(customDivs);
+        }
         strips.push({
           name: entry.blot.name,
           mw: entry.blot.mw || "",
-          dataUrl: stripDataUrl,
-          spliceFracs: entry.spliceFracs,
+          dataUrl,
+          spliceFracs: rowSpliceFracs,
+          stripHeight: entry.rowStripHeight,
         });
       }
     } finally {
@@ -4186,20 +4993,21 @@
       return;
     }
 
-    let alignedDividers = dividerSets[0] || null;
+    const effectiveDivSets = hasCustomLaneDisplay && customDividerSets.length ? customDividerSets : dividerSets;
+    let alignedDividers = effectiveDivSets[0] || null;
     let dividersMismatch = false;
-    if (dividerSets.length > 1) {
-      const len = dividerSets[0].length;
+    if (effectiveDivSets.length > 1) {
+      const len = effectiveDivSets[0].length;
       const meanDivs = new Array(len).fill(0);
       for (let d = 0; d < len; d++) {
         let minD = Infinity;
         let maxD = -Infinity;
-        for (const ds of dividerSets) {
+        for (const ds of effectiveDivSets) {
           meanDivs[d] += ds[d];
           if (ds[d] < minD) minD = ds[d];
           if (ds[d] > maxD) maxD = ds[d];
         }
-        meanDivs[d] /= dividerSets.length;
+        meanDivs[d] /= effectiveDivSets.length;
         if (maxD - minD > 0.025) dividersMismatch = true;
       }
       alignedDividers = meanDivs;
@@ -4210,12 +5018,14 @@
       ...cfg,
       stripHeight: effectiveStripHeight,
       dividers: alignedDividers,
-      showSpliceLine: cfg.showSpliceLine && grp.boxCount > 1,
+      treatmentRows: displayedTreatmentRows,
+      // 拼接線嚴格遵循使用者勾選狀態與選擇的樣式（白 / 黑實線 / 黑虛線）
+      showSpliceLine: Boolean(cfg.showSpliceLine && hasAnySpliceBoundary),
       window: { fL: sharedWin.fL, fR: sharedWin.fR },
     };
-    lastLayoutSvgArgs = { strips, lanes: grp.lanes, cfg: svgCfg };
+    lastLayoutSvgArgs = { strips, lanes: displayedLanes, cfg: svgCfg };
     // 預覽與轉 PNG 僅輸出 href（省去雙倍 xlink:href Base64 字串記憶體）；匯出可編輯 SVG 時會自動補上 xlink:href
-    lastLayoutSvg = window.BlotLayout.buildLayoutSvg(strips, grp.lanes, {
+    lastLayoutSvg = window.BlotLayout.buildLayoutSvg(strips, displayedLanes, {
       ...svgCfg,
       includeXlinkHref: false,
     });
@@ -4244,10 +5054,15 @@
       notes.push(
         `<div class="polarity-warn-banner" style="margin-bottom:8px;"><span>⚠️ 您的 ROI 框極度扁長，即使高度已自動壓至下限 ${effectiveStripHeight}px 仍會帶入部分框外上下區域；建議將「條帶顯示寬度」調大（例如 600–900px）以精準裁切單一條帶。</span></div>`
       );
-    } else if (cfg.autoFitHeight && sharedWin.expandedVertically && prepared.length > 1) {
+    } else if (cfg.autoFitHeight && sharedWin.expandedVertically && heightBasisItems.length > 1) {
       const overTxt = sharedWin.maxVerticalOvercrop.toFixed(1);
       notes.push(
         `<div class="polarity-warn-banner" style="margin-bottom:8px;"><span>⚠️ 此圖組各蛋白的 ROI 高度差異較大，為維持所有條帶同高且不拉伸變形，較扁的條帶實際裁切高度已自動延伸至框選高度的 <b>${overTxt} 倍</b>（可能帶入框外上下雜帶）；若需更緊密裁切，建議回到「條帶分析與定量」調整各圖 ROI 高度使其相近。</span></div>`
+      );
+    }
+    if (tpnHeightClamped) {
+      notes.push(
+        `<div class="stats-warn-item" style="margin-bottom:8px;">⚠️ 總蛋白（TPN）全泳道比例偏細長，排版高度已達上限 ${TPN_MAX_STRIP_H}px（可能裁去極頂端或極底端邊緣）；若需完整呈現全泳道縱向範圍，建議將「條帶顯示寬度」略為調窄。</div>`
       );
     }
     document.getElementById("layoutPreviewStage").innerHTML = notes.join("") + lastLayoutSvg.svg;
@@ -4265,7 +5080,10 @@
     for (const id of [...knownStatsGroupIds]) {
       if (!currentGroupIds.has(id)) knownStatsGroupIds.delete(id);
     }
-    const useAllDefault = !statsGroupsInitialized;
+    const useInitialSelection = !statsGroupsInitialized;
+    const savedGroupIds = Array.isArray(state.statsConfig?.selectedGroupIds)
+      ? new Set(state.statsConfig.selectedGroupIds.filter((id) => currentGroupIds.has(id)))
+      : null;
     statsGroupsInitialized = true;
 
     checksHost.innerHTML = state.groups
@@ -4273,8 +5091,10 @@
         const isBrandNew = !knownStatsGroupIds.has(g.id);
         knownStatsGroupIds.add(g.id);
         const excludeByDefault = Boolean(g.excludeFromStatsDefault);
-        const checked = useAllDefault
-          ? !excludeByDefault
+        const checked = useInitialSelection
+          ? savedGroupIds
+            ? savedGroupIds.has(g.id)
+            : !excludeByDefault
           : prevChecked.has(g.id) || (isBrandNew && !excludeByDefault);
         return `
         <label class="ctrl-check">
@@ -4437,17 +5257,19 @@
     const metric = document.getElementById("statsMetricSelect").value;
 
     // 依統計指標動態過濾可選蛋白：
-    // - ratio（目標 / 內參比值）：排除作為內參基準或角色為內參的蛋白（避免自己除以自己恆等於 1）
-    // - raw（扣除背景原始灰階值）：保留內參蛋白並排於後方標註 [內參 / QC]，方便檢視內參穩定度
-    const proteinMeta = new Map(); // name -> { hasTarget: boolean, hasRef: boolean }
+    // - ratio（目標 / 內參或總蛋白比值）：排除作為基準或角色為內參／總蛋白的條帶（避免自己除以自己恆等於 1）
+    // - raw（扣除背景原始灰階值）：保留內參與總蛋白並排於後方標註 [內參 / QC] 或 [總蛋白 TPN / QC]，方便檢視上樣穩定度
+    const proteinMeta = new Map(); // name -> { hasTarget: boolean, hasRef: boolean, hasTpn: boolean }
     selectedGroups.forEach((g) => {
       g.blots.forEach((b) => {
         const pName = (b.name || "").trim() || "未命名蛋白";
-        const isRef = b.id === g.refBlotId || b.role === "reference";
+        const isTpn = b.role === "total_protein";
+        const isRef = b.id === g.refBlotId || isNormalizationRole(b.role);
         if (!proteinMeta.has(pName)) {
-          proteinMeta.set(pName, { hasTarget: false, hasRef: false });
+          proteinMeta.set(pName, { hasTarget: false, hasRef: false, hasTpn: false });
         }
         const meta = proteinMeta.get(pName);
+        if (isTpn) meta.hasTpn = true;
         if (isRef) meta.hasRef = true;
         else meta.hasTarget = true;
       });
@@ -4456,8 +5278,8 @@
     const targetProteins = [];
     const refOnlyProteins = [];
     for (const [name, meta] of proteinMeta.entries()) {
-      if (meta.hasTarget) targetProteins.push({ name, isRefOnly: false });
-      else if (meta.hasRef) refOnlyProteins.push({ name, isRefOnly: true });
+      if (meta.hasTarget) targetProteins.push({ name, isRefOnly: false, isTpnOnly: false });
+      else if (meta.hasRef) refOnlyProteins.push({ name, isRefOnly: true, isTpnOnly: meta.hasTpn });
     }
 
     const rawProteinOptions =
@@ -4496,11 +5318,12 @@
                   <button type="button" class="icon-btn-xs" data-move-stats-protein="${escapeHtml(p.name)}" data-dir="1" title="下移（調整圖例與柱狀順序）" ${idx === proteinOptions.length - 1 ? "disabled" : ""}>↓</button>
                 </span>`
               : "";
+            const qcTag = p.isRefOnly ? (p.isTpnOnly ? " [總蛋白 TPN / QC]" : " [內參 / QC]") : "";
             return `
             <div class="stats-protein-item">
-              <label class="ctrl-check" title="${escapeHtml(p.name)}${p.isRefOnly ? " [內參 / QC]" : ""}">
+              <label class="ctrl-check" title="${escapeHtml(p.name)}${qcTag}">
                 <input type="checkbox" class="stats-protein-cb" value="${escapeHtml(p.name)}" ${checked ? "checked" : ""}>
-                <span>${escapeHtml(p.name)}${p.isRefOnly ? " [內參 / QC]" : ""}</span>
+                <span>${escapeHtml(p.name)}${qcTag}</span>
               </label>
               ${orderBtns}
             </div>`;
@@ -4666,8 +5489,10 @@
 
     const ctrlSel = document.getElementById("statsControlSelect");
     const prevCtrl = ctrlSel.value;
+    const savedCtrl = state?.statsConfig?.controlGroup || "";
     const preferredCtrl =
       (prevCtrl && expGroups.includes(prevCtrl) && prevCtrl) ||
+      (savedCtrl && expGroups.includes(savedCtrl) && savedCtrl) ||
       selectedGroups.map((g) => g.controlGroup).find((c) => c && expGroups.includes(c)) ||
       expGroups[0] ||
       "";
@@ -4997,10 +5822,18 @@
       }
     }
 
+    const allSelectedUseTpn =
+      selectedGroups.length > 0 &&
+      selectedGroups.every((g) => {
+        const rb = g.refBlotId ? g.blots.find((b) => b.id === g.refBlotId) : null;
+        return rb && rb.role === "total_protein";
+      });
     const yLabel = normalize
       ? "Relative Expression (Fold of Control)"
       : metric === "ratio"
-        ? "Target / Reference Ratio"
+        ? allSelectedUseTpn
+          ? "Target / Total Protein Ratio (TPN)"
+          : "Target / Reference Ratio"
         : "Net Integrated Density";
 
     const perProteinMethodLabels = proteinEntries.map((pe) => formatSingleTestMethodLabel(pe.statsResult));
@@ -5266,19 +6099,6 @@
     triggerDownload(blob, filename);
   }
 
-  function uint16ToBase64(u16) {
-    // 明確以 little-endian 編碼，跨平台一致
-    const bytes = new Uint8Array(u16.length * 2);
-    const dv = new DataView(bytes.buffer);
-    for (let i = 0; i < u16.length; i++) dv.setUint16(i * 2, u16[i], true);
-    let bin = "";
-    const chunk = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunk) {
-      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-    }
-    return btoa(bin);
-  }
-
   function base64ToUint16(b64) {
     const bin = atob(b64);
     const n = bin.length >> 1;
@@ -5331,6 +6151,9 @@
           id: b.id || uid("blot"),
           adj: { brightness: 0, contrast: 0, rotate: 0, rotate90: 0, flipH: false, invert: false, ...(b.adj || {}) },
         };
+        if (merged.bgMode === "border") {
+          merged.bgMode = "local_border";
+        }
         if (!["luma", "r", "g", "b"].includes(merged.quantChannel)) {
           merged.quantChannel = "luma";
         }
@@ -5381,6 +6204,7 @@
       activeGroupId: activeOk ? raw.activeGroupId : groups[0]?.id || "",
       activeBlotId: raw.activeBlotId || "",
       groups,
+      statsConfig: normalizeStatsConfig(raw.statsConfig, groups),
     };
   }
 
@@ -5752,6 +6576,7 @@
       version: srcState.version || 2,
       activeGroupId: srcState.activeGroupId,
       activeBlotId: srcState.activeBlotId,
+      statsConfig: srcState.statsConfig || createDefaultStatsConfig(),
       assets: manifestAssets,
       raw16Assets: manifestRaw16Assets,
       groups: packedGroups,
@@ -5874,6 +6699,7 @@
           version: parsed.version || 2,
           activeGroupId: parsed.activeGroupId || groups[0]?.id || "",
           activeBlotId: parsed.activeBlotId || "",
+          statsConfig: parsed.statsConfig || null,
           groups,
         },
         stagedKeys,
@@ -5943,6 +6769,7 @@
       version: parsed.version || 2,
       activeGroupId: parsed.activeGroupId || groups[0]?.id || "",
       activeBlotId: parsed.activeBlotId || "",
+      statsConfig: parsed.statsConfig || null,
       groups,
     };
   }
@@ -5996,6 +6823,9 @@
       if (isBusyBackup || isUploadingFiles) return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
       const g = createEmptyGroup(`實驗圖組 ${state.groups.length + 1}`);
       state.groups.push(g);
+      if (Array.isArray(state.statsConfig?.selectedGroupIds) && !g.excludeFromStatsDefault) {
+        state.statsConfig.selectedGroupIds.push(g.id);
+      }
       state.activeGroupId = g.id;
       state.activeBlotId = "";
       scheduleSave();
@@ -6078,6 +6908,13 @@
       const removedUrls = (grp.blots || []).flatMap((b) => [b.dataUrl, b.thumbDataUrl]).filter(Boolean);
       const removedBlots = (grp.blots || []).slice();
       state.groups = state.groups.filter((g) => g.id !== grp.id);
+      if (Array.isArray(state.statsConfig?.selectedGroupIds)) {
+        const hadItems = state.statsConfig.selectedGroupIds.length > 0;
+        state.statsConfig.selectedGroupIds = state.statsConfig.selectedGroupIds.filter((id) => id !== grp.id);
+        if (hadItems && state.statsConfig.selectedGroupIds.length === 0) {
+          state.statsConfig.selectedGroupIds = null;
+        }
+      }
       removedBlots.forEach((b) => {
         clearBlotCaches(b.id, b.raw16AssetKey);
       });
@@ -6184,12 +7021,7 @@
         lastStatsSvg = null;
         lastStatsExportData = null;
         autoSwitchedFromMethod = null;
-        statsGroupsInitialized = false;
-        knownStatsGroupIds.clear();
-        statsProteinsInitialized = false;
-        statsProteinExplicitEmpty = false;
-        selectedStatsProteins.clear();
-        statsProteinOrder = [];
+        applyStatsConfigToDom();
         dragState = null;
         hoverDivider = { boxIndex: -1, index: -1 };
         hoverDeleteBoxIdx = -1;
@@ -6276,6 +7108,7 @@
       if (zoomRange) zoomRange.value = 1;
       if (zoomVal) zoomVal.textContent = "1.0x";
       state = createInitialState();
+      applyStatsConfigToDom();
       const savedOk = await window.BlotDB.saveWorkspace(state, true);
       hideWorkspaceAlert();
       const badge = document.getElementById("saveStatusBadge");
@@ -6331,6 +7164,91 @@
           renderQuantSelectors();
           renderQuantTable();
         }
+        return;
+      }
+
+      const cloneBtn = e.target.closest("[data-clone-blot]");
+      if (cloneBtn) {
+        e.stopPropagation();
+        if (isBusyBackup || isUploadingFiles) return showToast("目前有圖片匯入或備份作業正在執行，請稍候完成...");
+        const bid = cloneBtn.dataset.cloneBlot;
+        const srcIdx = grp.blots.findIndex((b) => b.id === bid);
+        if (srcIdx < 0) return;
+        const src = grp.blots[srcIdx];
+        if (!hasBlotImageSource(src)) return showToast("原圖資產遺失，無法複製同圖條帶");
+        normalizeGroupBoxConfig(grp);
+        ensureBlotRoisMatchLaneCount(src, grp);
+
+        const baseTitle = String(src.name || "未命名蛋白").replace(/\s*\(Band\s*\d+\)\s*$/i, "").trim() || "未命名蛋白";
+        const existingNames = new Set(grp.blots.map((b) => String(b.name || "").trim()));
+        let seq = 2;
+        let nextName = `${baseTitle} (Band ${seq})`;
+        while (existingNames.has(nextName)) {
+          seq += 1;
+          nextName = `${baseTitle} (Band ${seq})`;
+        }
+
+        const clonedBoxes = (src.stripBoxes || []).map((box) => {
+          if (!box) return null;
+          const { laneYOffsets, lanePeakWindows, ...rest } = box;
+          const copyBox = JSON.parse(JSON.stringify(rest));
+          if (src.role === "total_protein") {
+            copyBox.y = 0.38;
+            copyBox.h = 0.24;
+          } else {
+            const shift = Math.min(0.18, copyBox.h + 0.03);
+            if (copyBox.y + copyBox.h + shift <= 0.98) {
+              copyBox.y = Number((copyBox.y + shift).toFixed(4));
+            } else if (copyBox.y - shift >= 0.02) {
+              copyBox.y = Number((copyBox.y - shift).toFixed(4));
+            }
+          }
+          return copyBox;
+        });
+
+        const clonedBlot = {
+          id: uid("blot"),
+          name: nextName,
+          role: "target",
+          mw: "",
+          visibleInLayout: true,
+          roiConfirmed: false,
+          roiConfirmedRotate: Number(src.adj?.rotate || 0),
+          ...(src.imgAssetKey ? { imgAssetKey: src.imgAssetKey } : {}),
+          ...(src._imgBlob instanceof Blob ? { _imgBlob: src._imgBlob } : {}),
+          ...(src.dataUrl ? { dataUrl: src.dataUrl } : {}),
+          thumbDataUrl: src.thumbDataUrl || "",
+          width: src.width,
+          height: src.height,
+          bitDepth: src.bitDepth || 8,
+          bitDepthMode: src.bitDepthMode || "8bit",
+          ...(src.raw16AssetKey ? { raw16AssetKey: src.raw16AssetKey } : {}),
+          ...(src.raw16 ? { raw16: src.raw16 } : {}),
+          raw16Channels: src.raw16Channels || 0,
+          hasRaw16: Boolean(src.hasRaw16),
+          whiteIsZero: Boolean(src.whiteIsZero),
+          isColor: Boolean(src.isColor),
+          isColor16: Boolean(src.isColor16),
+          quantChannel: src.quantChannel || "luma",
+          polarity: src.polarity || "dark",
+          bgMode: src.role === "total_protein" ? "profile_baseline" : src.bgMode || "profile_baseline",
+          rollingRadius: src.role === "total_protein" ? 100 : src.rollingRadius || 100,
+          adj: { ...(src.adj || { brightness: 0, contrast: 0, rotate: 0, rotate90: 0, flipH: false, invert: false }) },
+          ...(src.defaultOrientationAdj ? { defaultOrientationAdj: { ...src.defaultOrientationAdj } } : {}),
+          stripBoxes: clonedBoxes,
+          stripBox: clonedBoxes[0] || null,
+          rois: [],
+          quant: [],
+        };
+
+        grp.blots.splice(srcIdx + 1, 0, clonedBlot);
+        state.activeBlotId = clonedBlot.id;
+        syncRoisFromStripBoxes(clonedBlot, grp);
+        await recomputeBlotQuant(clonedBlot, grp);
+        layoutStripCache.clear();
+        scheduleSave();
+        await renderAnalysisView();
+        showToast(`已從同張原圖建立「${nextName}」（共用原圖零重複佔用儲存），請拖曳框選第二條帶並修改名稱`);
         return;
       }
 
@@ -6402,20 +7320,92 @@
       const grp = getActiveGroup();
       const blot = getActiveBlot();
       if (!grp || !blot) return;
+      const prevRole = blot.role;
       blot.role = e.target.value;
-      if (blot.role === "reference") {
+      if (isNormalizationRole(blot.role)) {
         if (!grp.refBlotId && !grp.refManualNone) grp.refBlotId = blot.id;
+        else if (blot.role === "total_protein" && !grp.refManualNone) {
+          // 切換為總蛋白（TPN）時，若目前基準非總蛋白則可自動設為基準（或讓使用者於下方切換）
+          const curRef = grp.blots.find((b) => b.id === grp.refBlotId);
+          if (!curRef || curRef.role !== "total_protein") {
+            grp.refBlotId = blot.id;
+          }
+        }
       } else if (grp.refBlotId === blot.id) {
-        const otherRef = grp.blots.find((b) => b.role === "reference");
+        const otherRef = grp.blots.find((b) => isNormalizationRole(b.role));
         grp.refBlotId = !grp.refManualNone && otherRef ? otherRef.id : "";
       }
       renderBlotList();
       renderBoxConfigBar();
       renderLaneMetaEditor();
       renderQuantSelectors();
+      syncBlotControls();
       renderCanvas();
       renderQuantTable();
       scheduleSave();
+      if (blot.role === "total_protein" && prevRole !== "total_protein") {
+        showToast("已將此圖設為「總蛋白（Stain-Free / Ponceau S）」歸一化基準；可點上方「一鍵全泳道高度框選」框選全泳道區域");
+      }
+    });
+
+    document.getElementById("tpnGuideBanner")?.addEventListener("click", async (e) => {
+      const grp = getActiveGroup();
+      const blot = getActiveBlot();
+      if (!grp || !blot) return;
+      if (e.target.closest("[data-tpn-expand-roi]")) {
+        ensureBlotRoisMatchLaneCount(blot, grp);
+        pushRoiUndo(makeRoiSnapshot(grp, blot));
+        const hasAnyBox = (blot.stripBoxes || []).some(Boolean);
+        if (!hasAnyBox) {
+          blot.stripBoxes = createSideBySideDefaultBoxes(grp);
+        }
+        for (const box of blot.stripBoxes || []) {
+          if (!box) continue;
+          box.y = 0.08;
+          box.h = 0.84;
+          delete box.lanePeakWindows;
+        }
+        blot.stripBox = blot.stripBoxes[0] || null;
+        blot.roiConfirmed = isBlotRoiComplete(blot, grp);
+        blot.roiConfirmedRotate = Number(blot.adj?.rotate || 0);
+        syncRoisFromStripBoxes(blot, grp);
+        await recomputeBlotQuant(blot, grp);
+        layoutStripCache.clear();
+        renderBlotList();
+        await renderCanvas();
+        renderQuantTable();
+        await renderLaneProfilePreview();
+        scheduleSave();
+        showToast("已將總蛋白測量框垂直延展至全泳道高度（8%–92%；Ctrl+Z 可復原）");
+        return;
+      }
+      if (e.target.closest("[data-tpn-rolling-bg]")) {
+        blot.bgMode = "rolling_ball";
+        blot.rollingRadius = 200;
+        if (countBlotLocalPeakBaselines(blot) > 0) {
+          setBlotPeakWindowsUseBlotBg(blot, true);
+          syncRoisFromStripBoxes(blot, grp);
+        }
+        syncBlotControls();
+        await recomputeBlotQuant(blot, grp);
+        renderQuantTable();
+        await renderLaneProfilePreview();
+        scheduleSave();
+        showToast("已切換總蛋白背景扣除為「1D 滑動拋物面滾球 (R=200px)」");
+        return;
+      }
+      if (e.target.closest("[data-tpn-green-ch]")) {
+        blot.quantChannel = "g";
+        clearBlotCaches(blot.id, null);
+        syncBlotControls();
+        await recomputeBlotQuant(blot, grp);
+        renderBlotList();
+        await updatePolarityWarning(blot);
+        renderQuantTable();
+        await renderLaneProfilePreview();
+        scheduleSave();
+        showToast("已切換至 G 綠通道定量（Ponceau S 紅染最佳對比）");
+      }
     });
 
     document.getElementById("blotMwInput").addEventListener("input", (e) => {
@@ -6464,12 +7454,14 @@
           const box = b.stripBoxes[i];
           if (box && prevCounts[i] !== grp.boxLaneCounts[i]) {
             box.dividers = createEqualDividers(grp.boxLaneCounts[i]);
+            delete box.lanePeakWindows;
             dividersChanged = true;
           }
         }
         if (dividersChanged) b.roiConfirmed = false;
         syncRoisFromStripBoxes(b, grp);
       });
+      syncGroupLayoutAfterLaneCountChange(grp);
       await recomputeGroupQuant(grp);
       scheduleSave();
       await renderAnalysisView();
@@ -6505,7 +7497,10 @@
           } else {
             const nextBoxes = (b.stripBoxes || []).slice(0, prevBoxCount);
             for (let i = 0; i < nextBoxes.length; i++) {
-              if (nextBoxes[i]) nextBoxes[i].dividers = createEqualDividers(grp.boxLaneCounts[i]);
+              if (nextBoxes[i]) {
+                nextBoxes[i].dividers = createEqualDividers(grp.boxLaneCounts[i]);
+                delete nextBoxes[i].lanePeakWindows;
+              }
             }
             while (nextBoxes.length < k) nextBoxes.push(null);
             b.stripBoxes = nextBoxes;
@@ -6515,7 +7510,10 @@
           const nextBoxes = (b.stripBoxes || []).slice(0, k);
           while (nextBoxes.length < k) nextBoxes.push(null);
           for (let i = 0; i < k; i++) {
-            if (nextBoxes[i]) nextBoxes[i].dividers = createEqualDividers(grp.boxLaneCounts[i]);
+            if (nextBoxes[i]) {
+              nextBoxes[i].dividers = createEqualDividers(grp.boxLaneCounts[i]);
+              delete nextBoxes[i].lanePeakWindows;
+            }
           }
           b.stripBoxes = nextBoxes;
           // 縮減框數會將泳道重新擠入保留框內，標記為待確認 ROI 以防誤用舊框寬度定量
@@ -6610,7 +7608,10 @@
         if (!liveGrp || !liveGrp.blots.some((b) => b.id === blot.id)) return;
         await recomputeBlotQuant(blot, grp);
         if (state.activeGroupId === grp.id) renderQuantTable();
-        if (state.activeBlotId === blot.id) await renderLaneProfilePreview();
+        if (state.activeBlotId === blot.id) {
+          await updatePolarityWarning(blot);
+          await renderLaneProfilePreview();
+        }
         scheduleSave();
       }, 200);
     });
@@ -6673,6 +7674,7 @@
           renderBoxConfigBar();
         }
         await renderCanvas();
+        await updatePolarityWarning(blot);
         renderQuantTable();
         await renderLaneProfilePreview();
         scheduleSave();
@@ -6694,6 +7696,7 @@
           const box = b.stripBoxes[i];
           if (box && prevCounts[i] !== nextCounts[i]) {
             box.dividers = createEqualDividers(nextCounts[i]);
+            delete box.lanePeakWindows;
             boxChanged = true;
           }
         }
@@ -6722,6 +7725,7 @@
         await recomputeBlotQuant(blot, grp);
         renderBoxConfigBar();
         await renderCanvas();
+        await updatePolarityWarning(blot);
         renderQuantTable();
         await renderLaneProfilePreview();
         scheduleSave();
@@ -6798,10 +7802,25 @@
         if (chSel && ["luma", "r", "g", "b"].includes(chSel.value)) {
           blot.quantChannel = chSel.value;
         }
-        blot.bgMode = document.getElementById("bgModeSelect").value;
+        const prevBgMode = blot.bgMode === "border" ? "local_border" : blot.bgMode || "profile_baseline";
+        const nextBgMode = document.getElementById("bgModeSelect").value;
+        blot.bgMode = nextBgMode;
         blot.rollingRadius = Math.max(10, Math.min(500, Number(document.getElementById("rollingRadiusInput").value) || 100));
         const radiusWrap = document.getElementById("rollingRadiusWrap");
         if (radiusWrap) radiusWrap.style.display = blot.bgMode === "rolling_ball" ? "inline-flex" : "none";
+        if (nextBgMode !== prevBgMode) {
+          const localPeakCnt = countBlotLocalPeakBaselines(blot);
+          if (localPeakCnt > 0) {
+            const syncPeakBg = confirm(
+              `此圖片有 ${localPeakCnt} 道泳道目前使用「波峰分割（局部基線）」，切換全圖背景法不會覆蓋這些泳道的局部基線。\n\n按「確定」：將這些泳道同步改為「沿用新的全圖背景扣除法」\n按「取消」：僅切換其餘泳道，保留已設定的手動局部基線`
+            );
+            if (syncPeakBg) {
+              setBlotPeakWindowsUseBlotBg(blot, true);
+              syncRoisFromStripBoxes(blot, grp);
+            }
+          }
+          renderTpnGuideBanner(blot);
+        }
         blot.adj.brightness = Number(document.getElementById("brightnessRange").value);
         blot.adj.contrast = Number(document.getElementById("contrastRange").value);
         const rawRot = Number(document.getElementById("rotateRange").value);
@@ -7135,6 +8154,9 @@
           b.x = Math.max(0, Math.min(1 - b.w, 1 - b.x - b.w));
         }
         b.dividers = (b.dividers || []).map((d) => 1 - d).reverse();
+        if (Array.isArray(b.lanePeakWindows)) {
+          b.lanePeakWindows = b.lanePeakWindows.slice().reverse();
+        }
       }
       if (grp.boxCount > 1) {
         if (isBoxLaneCountsSymmetric(grp.boxLaneCounts)) {
@@ -7241,6 +8263,7 @@
       renderBlotList();
       renderBoxConfigBar();
       await renderCanvas();
+      await updatePolarityWarning(blot);
       renderQuantTable();
       await renderLaneProfilePreview();
       scheduleSave();
@@ -7263,6 +8286,7 @@
       renderBlotList();
       renderBoxConfigBar();
       await renderCanvas();
+      await updatePolarityWarning(blot);
       renderQuantTable();
       await renderLaneProfilePreview();
       scheduleSave();
@@ -7287,21 +8311,52 @@
       normalizeGroupBoxConfig(grp);
       ensureBlotRoisMatchLaneCount(blot, grp);
       if (!(blot.stripBoxes || []).some(Boolean)) return showToast("請先在目前圖片拉出測量框");
-      const otherCount = grp.blots.filter((b) => b.id !== blot.id).length;
+      const otherBlots = grp.blots.filter((b) => b.id !== blot.id);
+      const otherCount = otherBlots.length;
+      const srcIsTpn = blot.role === "total_protein";
+      const crossRoleCount = otherBlots.filter((b) => (b.role === "total_protein") !== srcIsTpn).length;
+      const crossRoleHint =
+        crossRoleCount > 0
+          ? `\n（偵測到 ${crossRoleCount} 張角色不同的「總蛋白／單條帶」圖片：將僅同步水平泳道邊界與角度，自動保留各自的垂直高度）`
+          : "";
       if (
         otherCount > 0 &&
         !confirm(
-          `確定要將「${blot.name || "目前圖片"}」的測量框與分隔線套用並覆寫本圖組其餘 ${otherCount} 張圖片嗎？（此批次操作無法以 Ctrl+Z 復原）`
+          `確定要將「${blot.name || "目前圖片"}」的測量框與分隔線套用並覆寫本圖組其餘 ${otherCount} 張圖片嗎？${crossRoleHint}（此批次操作無法以 Ctrl+Z 復原）`
         )
       ) {
         return;
       }
-      const boxesTemplate = JSON.stringify(blot.stripBoxes);
+      const cleanSrcBoxes = (blot.stripBoxes || []).map((box) => {
+        if (!box) return null;
+        const { laneYOffsets, lanePeakWindows, ...rest } = box;
+        return rest;
+      });
       blot.roiConfirmed = isBlotRoiComplete(blot, grp);
       blot.roiConfirmedRotate = Number(blot.adj?.rotate || 0);
       grp.blots.forEach((b) => {
         if (b.id !== blot.id) {
-          b.stripBoxes = JSON.parse(boxesTemplate);
+          const dstIsTpn = b.role === "total_protein";
+          const preserveVertical = srcIsTpn !== dstIsTpn;
+          const prevBoxes = Array.isArray(b.stripBoxes) ? b.stripBoxes : [];
+          b.stripBoxes = cleanSrcBoxes.map((srcBox, idx) => {
+            if (!srcBox) return null;
+            const cloned = JSON.parse(JSON.stringify(srcBox));
+            if (preserveVertical) {
+              const oldBox = prevBoxes[idx];
+              if (oldBox && Number.isFinite(oldBox.y) && Number.isFinite(oldBox.h) && oldBox.h > 0) {
+                cloned.y = oldBox.y;
+                cloned.h = oldBox.h;
+              } else if (dstIsTpn) {
+                cloned.y = 0.08;
+                cloned.h = 0.84;
+              } else {
+                cloned.y = 0.34;
+                cloned.h = 0.28;
+              }
+            }
+            return cloned;
+          });
           b.stripBox = b.stripBoxes[0] || null;
           // 其他蛋白圖的垂直位置可能不同，保留「待確認 ROI」標記提醒逐張核對
           b.roiConfirmed = false;
@@ -7324,10 +8379,11 @@
       renderQuantTable();
       await renderLaneProfilePreview();
       scheduleSave();
+      const preserveSuffix = crossRoleCount > 0 ? "（已自動保留總蛋白／單條帶各自的垂直高度）" : "";
       showToast(
         grp.boxCount > 1
-          ? `已套用多框選區與分隔線至全部 ${grp.blots.length} 張圖片，請逐張確認各條帶垂直位置`
-          : `已套用水平框選與分隔線至全部 ${grp.blots.length} 張圖片，請逐張確認各條帶垂直位置`
+          ? `已套用多框選區與分隔線至全部 ${grp.blots.length} 張圖片${preserveSuffix}，請逐張確認各條帶垂直位置`
+          : `已套用水平框選與分隔線至全部 ${grp.blots.length} 張圖片${preserveSuffix}，請逐張確認各條帶垂直位置`
       );
     });
 
@@ -7354,18 +8410,40 @@
         );
         let totalBlots = 0;
         let affectedGroups = 0;
+        let localBaselineBlots = 0;
+        let localBaselineLanes = 0;
         for (const g of state.groups || []) {
           if (!Array.isArray(g.blots) || !g.blots.length) continue;
           affectedGroups += 1;
           for (const b of g.blots) {
-            b.bgMode = rawBgMode;
-            b.rollingRadius = targetRadius;
             totalBlots += 1;
+            const lc = countBlotLocalPeakBaselines(b);
+            if (lc > 0) {
+              localBaselineBlots += 1;
+              localBaselineLanes += lc;
+            }
           }
         }
         if (!totalBlots) {
           showToast("目前沒有可套用的條帶圖片");
           return;
+        }
+        let overridePeakLocalBg = false;
+        if (localBaselineLanes > 0) {
+          overridePeakLocalBg = confirm(
+            `偵測到全部圖組中共有 ${localBaselineBlots} 張圖片（共 ${localBaselineLanes} 道泳道）套用了「波峰分割（局部基線）」。\n\n按「確定」：將這些泳道一併切換為「沿用新的全圖背景扣除法」以確保整批演算法一致\n按「取消」：僅套用至未自訂局部基線的泳道，保留原有手動局部基線`
+          );
+        }
+        for (const g of state.groups || []) {
+          if (!Array.isArray(g.blots) || !g.blots.length) continue;
+          for (const b of g.blots) {
+            b.bgMode = rawBgMode;
+            b.rollingRadius = targetRadius;
+            if (overridePeakLocalBg && countBlotLocalPeakBaselines(b) > 0) {
+              setBlotPeakWindowsUseBlotBg(b, true);
+              syncRoisFromStripBoxes(b, g);
+            }
+          }
         }
         let processed = 0;
         const showBgProgress = totalBlots >= 4;
@@ -7390,7 +8468,13 @@
         scheduleSave();
         const bgLabel = BG_MODE_LABELS[rawBgMode] || rawBgMode;
         const radiusTxt = rawBgMode === "rolling_ball" ? ` (半徑 ${targetRadius}px)` : "";
-        showToast(`已將「${bgLabel}${radiusTxt}」套用至全部 ${affectedGroups} 個圖組、共 ${totalBlots} 張圖片`);
+        const peakNote =
+          localBaselineLanes > 0
+            ? overridePeakLocalBg
+              ? `（已同步將 ${localBaselineLanes} 道波峰分割泳道改為沿用全圖背景法）`
+              : `（保留 ${localBaselineLanes} 道手動局部基線）`
+            : "";
+        showToast(`已將「${bgLabel}${radiusTxt}」套用至全部 ${affectedGroups} 個圖組、共 ${totalBlots} 張圖片${peakNote}`);
       } finally {
         isApplyingBgAll = false;
         if (btn) {
@@ -7400,7 +8484,7 @@
       }
     });
 
-    // Lane Profile Visualizer Events
+    // Lane Profile Visualizer & Band-level Peak Segmentation Events
     document.getElementById("profileModeGridBtn")?.addEventListener("click", () => {
       profileViewMode = "grid";
       renderLaneProfilePreview();
@@ -7420,13 +8504,293 @@
       profileCardCollapsed = !profileCardCollapsed;
       renderLaneProfilePreview();
     });
-    document.getElementById("laneProfileStage")?.addEventListener("click", (e) => {
+    document.getElementById("profilePrevLaneBtn")?.addEventListener("click", () => {
+      const blot = getActiveBlot();
+      const valid = (blot?.quant || []).map((q, i) => (q ? i : -1)).filter((i) => i >= 0);
+      const pos = valid.indexOf(selectedProfileLaneIdx);
+      if (pos > 0) {
+        selectedProfileLaneIdx = valid[pos - 1];
+        renderLaneProfilePreview();
+      }
+    });
+    document.getElementById("profileNextLaneBtn")?.addEventListener("click", () => {
+      const blot = getActiveBlot();
+      const valid = (blot?.quant || []).map((q, i) => (q ? i : -1)).filter((i) => i >= 0);
+      const pos = valid.indexOf(selectedProfileLaneIdx);
+      if (pos >= 0 && pos < valid.length - 1) {
+        selectedProfileLaneIdx = valid[pos + 1];
+        renderLaneProfilePreview();
+      }
+    });
+    document.getElementById("autoDetectPeakLaneBtn")?.addEventListener("click", async () => {
+      const grp = getActiveGroup();
+      const blot = getActiveBlot();
+      if (!grp || !blot) return;
+      const q = blot.quant?.[selectedProfileLaneIdx];
+      if (!q?.profile) return showToast("目前泳道無可用剖面資料");
+      const detected = window.BlotQuant.autoDetectLanePeakValley?.(q.profile);
+      if (!detected) return showToast("此泳道訊號過弱或平坦，未偵測到明顯波峰；可改為手動拖曳起終點");
+      pushRoiUndo(makeRoiSnapshot(grp, blot));
+      setLanePeakWindow(blot, grp, selectedProfileLaneIdx, detected);
+      syncRoisFromStripBoxes(blot, grp);
+      await recomputeBlotQuant(blot, grp);
+      await renderCanvas();
+      renderQuantTable();
+      await renderLaneProfilePreview();
+      scheduleSave();
+      showToast(`已自動偵測泳道 #${selectedProfileLaneIdx + 1} 波峰左右波谷（valley-to-valley；Ctrl+Z 可復原）`);
+    });
+    document.getElementById("autoDetectPeakAllBtn")?.addEventListener("click", async () => {
+      const grp = getActiveGroup();
+      const blot = getActiveBlot();
+      if (!grp || !blot) return;
+      ensureBlotRoisMatchLaneCount(blot, grp);
+      if (!Array.isArray(blot.quant) || blot.quant.length !== blot.rois.length) {
+        await recomputeBlotQuant(blot, grp);
+      }
+      const qList = blot.quant || [];
+      pushRoiUndo(makeRoiSnapshot(grp, blot));
+      let hitCount = 0;
+      for (let i = 0; i < qList.length; i++) {
+        const prof = qList[i]?.profile;
+        if (!prof) continue;
+        const detected = window.BlotQuant.autoDetectLanePeakValley?.(prof);
+        if (detected) {
+          setLanePeakWindow(blot, grp, i, detected);
+          hitCount++;
+        }
+      }
+      if (!hitCount) {
+        roiUndoStack.pop();
+        return showToast("所有泳道訊號均過弱或平坦，未偵測到明顯波峰");
+      }
+      syncRoisFromStripBoxes(blot, grp);
+      await recomputeBlotQuant(blot, grp);
+      await renderCanvas();
+      renderQuantTable();
+      await renderLaneProfilePreview();
+      scheduleSave();
+      showToast(`已自動偵測 ${hitCount} 道泳道之波峰左右波谷（可點選任一泳道放大微調；Ctrl+Z 可復原）`);
+    });
+    document.getElementById("peakBaselineModeSelect")?.addEventListener("change", async (e) => {
+      const grp = getActiveGroup();
+      const blot = getActiveBlot();
+      if (!grp || !blot) return;
+      const cur = getLanePeakWindow(blot, grp, selectedProfileLaneIdx);
+      if (!cur) return;
+      pushRoiUndo(makeRoiSnapshot(grp, blot));
+      setLanePeakWindow(blot, grp, selectedProfileLaneIdx, {
+        ...cur,
+        useBlotBg: e.target.value === "blot_bg",
+      });
+      syncRoisFromStripBoxes(blot, grp);
+      await recomputeBlotQuant(blot, grp);
+      renderQuantTable();
+      await renderLaneProfilePreview();
+      scheduleSave();
+    });
+    document.getElementById("resetPeakLaneBtn")?.addEventListener("click", async () => {
+      const grp = getActiveGroup();
+      const blot = getActiveBlot();
+      if (!grp || !blot) return;
+      if (!getLanePeakWindow(blot, grp, selectedProfileLaneIdx)) return;
+      pushRoiUndo(makeRoiSnapshot(grp, blot));
+      setLanePeakWindow(blot, grp, selectedProfileLaneIdx, null);
+      syncRoisFromStripBoxes(blot, grp);
+      await recomputeBlotQuant(blot, grp);
+      await renderCanvas();
+      renderQuantTable();
+      await renderLaneProfilePreview();
+      scheduleSave();
+      showToast(`已重設泳道 #${selectedProfileLaneIdx + 1} 為共用矩形 ROI`);
+    });
+    document.getElementById("resetPeakAllBtn")?.addEventListener("click", async () => {
+      const grp = getActiveGroup();
+      const blot = getActiveBlot();
+      if (!grp || !blot || countBlotPeakWindows(blot) === 0) return;
+      pushRoiUndo(makeRoiSnapshot(grp, blot));
+      for (const box of blot.stripBoxes || []) {
+        if (box) delete box.lanePeakWindows;
+      }
+      syncRoisFromStripBoxes(blot, grp);
+      await recomputeBlotQuant(blot, grp);
+      await renderCanvas();
+      renderQuantTable();
+      await renderLaneProfilePreview();
+      scheduleSave();
+      showToast("已清除本圖所有泳道的波峰分割與手動局部基線");
+    });
+
+    const profileStageEl = document.getElementById("laneProfileStage");
+    profileStageEl?.addEventListener("click", (e) => {
       const card = e.target.closest("[data-profile-lane]");
       if (!card) return;
       selectedProfileLaneIdx = Math.max(0, Number(card.dataset.profileLane) || 0);
       profileViewMode = "detail";
       renderLaneProfilePreview();
     });
+
+    profileStageEl?.addEventListener("dblclick", async (e) => {
+      const handleEl = e.target.closest("[data-peak-handle]");
+      if (!handleEl) return;
+      const hType = handleEl.dataset.peakHandle;
+      if (hType !== "base-start" && hType !== "base-end") return;
+      const grp = getActiveGroup();
+      const blot = getActiveBlot();
+      if (!grp || !blot) return;
+      const cur = getLanePeakWindow(blot, grp, selectedProfileLaneIdx);
+      if (!cur) return;
+      pushRoiUndo(makeRoiSnapshot(grp, blot));
+      const next = { ...cur, useBlotBg: false };
+      if (hType === "base-start") next.baseStartFrac = null;
+      if (hType === "base-end") next.baseEndFrac = null;
+      setLanePeakWindow(blot, grp, selectedProfileLaneIdx, next);
+      syncRoisFromStripBoxes(blot, grp);
+      await recomputeBlotQuant(blot, grp);
+      renderQuantTable();
+      await renderLaneProfilePreview();
+      scheduleSave();
+      showToast("已將局部基線端點貼回波谷曲線");
+    });
+
+    profileStageEl?.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const handleEl = e.target.closest("[data-peak-handle]");
+      if (!handleEl) return;
+      const svgEl = handleEl.closest("svg[data-profile-interactive]");
+      const grp = getActiveGroup();
+      const blot = getActiveBlot();
+      if (!svgEl || !grp || !blot) return;
+      e.preventDefault();
+
+      const rect = svgEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const ds = svgEl.dataset;
+      const handleType = handleEl.dataset.peakHandle;
+      const n = Number(ds.n) || 2;
+      const roiOffset = Number(ds.roiOffset) || 0;
+      const roiLen = Math.max(2, Number(ds.roiLen) || 2);
+      const segStart = Number(ds.segStart) || roiOffset;
+      const segEnd = Number(ds.segEnd) || roiOffset + roiLen - 1;
+      const parsedCtxPad = Number(ds.ctxPad);
+      const lockedCtxPad =
+        Number.isFinite(parsedCtxPad) && parsedCtxPad >= 0
+          ? parsedCtxPad
+          : Math.max(roiOffset, Math.max(0, n - (roiOffset + roiLen)));
+      const yMax = Number(ds.ymax) || 255;
+      const maxLevel = Number(ds.maxLevel) || 255;
+
+      pushRoiUndo(makeRoiSnapshot(grp, blot));
+      const span = Math.max(1, roiLen - 1);
+      const existing = getLanePeakWindow(blot, grp, selectedProfileLaneIdx);
+      const curPw = existing
+        ? { ...existing }
+        : {
+            startFrac: Number(((segStart - roiOffset) / span).toFixed(4)),
+            endFrac: Number(((segEnd - roiOffset) / span).toFixed(4)),
+            baseStartFrac: null,
+            baseEndFrac: null,
+            useBlotBg: false,
+          };
+
+      profileDragState = {
+        pointerId: e.pointerId,
+        handleType,
+        grp,
+        blot,
+        laneIdx: selectedProfileLaneIdx,
+        rect,
+        svgW: Number(ds.w) || 700,
+        svgH: Number(ds.h) || 234,
+        padL: Number(ds.padL) || 56,
+        plotW: Number(ds.plotW) || 624,
+        padT: Number(ds.padT) || 48,
+        plotH: Number(ds.plotH) || 156,
+        n,
+        roiOffset,
+        roiLen,
+        lockedCtxPad,
+        yMax,
+        maxLevel,
+        pw: curPw,
+        moved: false,
+        pendingClientX: e.clientX,
+        pendingClientY: e.clientY,
+      };
+    });
+
+    async function applyProfileDragFrame() {
+      profileDragRafId = 0;
+      const st = profileDragState;
+      if (!st) return;
+      const { rect, svgW, svgH, padL, plotW, padT, plotH, n, roiOffset, roiLen, lockedCtxPad, yMax, maxLevel, handleType, pw } = st;
+      const svgX = ((st.pendingClientX - rect.left) / rect.width) * svgW;
+      const svgY = ((st.pendingClientY - rect.top) / rect.height) * svgH;
+      const span = Math.max(1, roiLen - 1);
+
+      const curStartIdx = Math.max(0, Math.min(n - 2, roiOffset + Math.round(pw.startFrac * span)));
+      const curEndIdx = Math.max(curStartIdx + 1, Math.min(n - 1, roiOffset + Math.round(pw.endFrac * span)));
+
+      if (handleType === "start") {
+        const rawIdx = Math.round(((svgX - padL) / Math.max(1, plotW)) * (n - 1));
+        const clampedIdx = Math.max(0, Math.min(curEndIdx - 2, rawIdx));
+        pw.startFrac = Number(((clampedIdx - roiOffset) / span).toFixed(4));
+      } else if (handleType === "end") {
+        const rawIdx = Math.round(((svgX - padL) / Math.max(1, plotW)) * (n - 1));
+        const clampedIdx = Math.min(n - 1, Math.max(curStartIdx + 2, rawIdx));
+        pw.endFrac = Number(((clampedIdx - roiOffset) / span).toFixed(4));
+      } else if (handleType === "base-start" || handleType === "base-end") {
+        const val = ((padT + plotH - svgY) / Math.max(1, plotH)) * yMax;
+        const fracVal = Math.max(0, Math.min(1.04, val / Math.max(1, maxLevel)));
+        pw.useBlotBg = false;
+        if (handleType === "base-start") pw.baseStartFrac = Number(fracVal.toFixed(5));
+        else pw.baseEndFrac = Number(fracVal.toFixed(5));
+      }
+
+      setLanePeakWindow(st.blot, st.grp, st.laneIdx, pw);
+      syncRoisFromStripBoxes(st.blot, st.grp);
+      // 拖曳期間鎖定 ctxPad 與 yMax，避免波峰超出 ROI 時動態擴張 X 軸造成游標與把手脫鉤
+      await recomputeBlotQuant(st.blot, st.grp, { lockedCtxPad });
+      if (state.activeBlotId !== st.blot.id) return;
+      renderQuantTable();
+      await renderLaneProfilePreview({ lockedYMax: yMax });
+      await renderCanvas();
+    }
+
+    window.addEventListener("pointermove", (e) => {
+      if (!profileDragState || e.pointerId !== profileDragState.pointerId) return;
+      profileDragState.moved = true;
+      profileDragState.pendingClientX = e.clientX;
+      profileDragState.pendingClientY = e.clientY;
+      if (!profileDragRafId) {
+        profileDragRafId = requestAnimationFrame(applyProfileDragFrame);
+      }
+    });
+
+    async function finishProfileDrag(e) {
+      if (!profileDragState) return;
+      if (e && e.pointerId !== undefined && e.pointerId !== profileDragState.pointerId) return;
+      const st = profileDragState;
+      profileDragState = null;
+      if (profileDragRafId) {
+        cancelAnimationFrame(profileDragRafId);
+        profileDragRafId = 0;
+      }
+      if (!st.moved) {
+        // 未實際拖曳則回收預存的 undo 快照
+        roiUndoStack.pop();
+        return;
+      }
+      setLanePeakWindow(st.blot, st.grp, st.laneIdx, st.pw);
+      syncRoisFromStripBoxes(st.blot, st.grp);
+      await recomputeBlotQuant(st.blot, st.grp);
+      renderQuantTable();
+      await renderLaneProfilePreview();
+      await renderCanvas();
+      scheduleSave();
+    }
+    window.addEventListener("pointerup", finishProfileDrag);
+    window.addEventListener("pointercancel", finishProfileDrag);
 
     // Lane Meta Editor
     document.getElementById("enablePairIdCheck")?.addEventListener("change", (e) => {
@@ -7516,15 +8880,18 @@
       const grp = getActiveGroup();
       if (!grp || !grp.blots.length) return showToast("尚無可匯出的定量資料");
       const includePairCol = Boolean(grp.enablePairId);
+      const refBlotObj = grp.refBlotId ? grp.blots.find((b) => b.id === grp.refBlotId) || null : null;
+      const isTpnRef = Boolean(refBlotObj && refBlotObj.role === "total_protein");
       const metricsRows = computeGroupMetrics(grp);
       const rows = metricsRows.map((r) => [
         r.protein,
         r.native16Bit ? `${r.bitDepth}-bit 原圖` : "8-bit",
         formatQuantChannelLabel(r.quantChannel, r.isColor),
-        r.role === "reference" ? "內參" : "目標蛋白",
+        getBlotRoleLabel(r.role, false),
         r.laneName,
         r.group,
         ...(includePairCol ? [r.pairId || ""] : []),
+        r.area ?? "",
         r.rawIntDen ?? "",
         r.netIntDen ?? "",
         (() => {
@@ -7535,8 +8902,15 @@
           if (r.satPixels >= 3 && r.satPct >= 0.5) flags.push(`過曝 (${r.satPct.toFixed(1)}%)`);
           if (r.zeroNetWarning) flags.push("無淨訊號（請檢查 ROI 與基線）");
           if (r.outOfBoundsWarning) flags.push(`超出邊界 (${r.clippedPct.toFixed(1)}%)`);
+          if (r.hasPeakWindow) flags.push(r.hasCustomBaseline ? "波峰分割（手動局部基線）" : "波峰分割（Valley-to-Valley）");
           return flags.length ? flags.join("；") : "正常";
         })(),
+        ...(isTpnRef
+          ? [
+              r.lnf != null ? r.lnf.toFixed(4) : "",
+              r.isSelfRef ? "" : r.tpnNormVol != null ? Math.round(r.tpnNormVol) : "",
+            ]
+          : []),
         r.isSelfRef ? "" : r.ratio != null ? r.ratio.toFixed(6) : "",
         r.isSelfRef ? "" : r.normalized != null ? r.normalized.toFixed(4) : "",
       ]);
@@ -7550,10 +8924,12 @@
           "泳道",
           "實驗分組",
           ...(includePairCol ? ["配對編號"] : []),
+          "採樣面積(px)",
           "原始積分(Raw Vol.)",
           "扣除背景體積(Adj. Vol.)",
           "訊號狀態",
-          "目標/內參比值",
+          ...(isTpnRef ? ["泳道歸一化因子(LNF)", "TPN校正體積(Target/LNF)"] : []),
+          isTpnRef ? "目標/總蛋白比值(TPN)" : "目標/內參比值",
           "歸一化相對表達量",
         ],
         rows
@@ -7592,6 +8968,8 @@
         groupBrackets: document.getElementById("layoutGroupBrackets").checked,
         showSpliceLine: Boolean(document.getElementById("layoutShowSpliceLine")?.checked),
         spliceLineStyle: document.getElementById("layoutSpliceStyleSelect")?.value || "white",
+        treatmentRows: grp.layout?.treatmentRows || [],
+        hiddenLanes: Array.isArray(grp.layout?.hiddenLanes) ? grp.layout.hiddenLanes : [],
       });
     }
     [
@@ -7711,29 +9089,366 @@
       }
     });
 
-    // Stats View Events
+    // 智慧偵測分隔線
+    document.getElementById("autoDetectDividersBtn")?.addEventListener("click", async () => {
+      const grp = getActiveGroup();
+      const blot = getActiveBlot();
+      if (!grp || !blot) return;
+      ensureBlotRoisMatchLaneCount(blot, grp);
+      if (!blot.stripBoxes || blot.stripBoxes.every((b) => !b)) return showToast("請先拉出測量框（ROI）");
+      pushRoiUndo(makeRoiSnapshot(grp, blot));
+      try {
+        const { canvas, raw16Info } = await getRawGeoForQuant(blot);
+        const is16 = Boolean(blot.bitDepth === 16 && raw16Info);
+        for (let bIdx = 0; bIdx < grp.boxCount; bIdx++) {
+          const box = blot.stripBoxes[bIdx];
+          const bLanes = grp.boxLaneCounts[bIdx] || 1;
+          if (!box || bLanes < 2) continue;
+          const detected = window.BlotQuant.autoDetectLaneDividers(canvas, box, bLanes, {
+            polarity: blot.polarity || "dark",
+            bitDepthMode: is16 ? blot.bitDepthMode || "16bit" : "8bit",
+            channel: blot.quantChannel || "luma",
+            raw16Info: is16 ? raw16Info : null,
+          });
+          if (detected.length === bLanes - 1) box.dividers = detected;
+        }
+        syncRoisFromStripBoxes(blot, grp);
+        await recomputeBlotQuant(blot, grp);
+        await renderCanvas();
+        renderQuantTable();
+        await renderLaneProfilePreview();
+        scheduleSave();
+        showToast("已依泳道水平投影自動偵測並對齊分隔線（Ctrl+Z 可復原）");
+      } catch (err) {
+        showToast(`智慧偵測失敗：${err.message}`);
+      }
+    });
+
+    // 多列 + / − 條件矩陣編輯事件
+    document.getElementById("addTreatmentRowBtn")?.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const grp = getActiveGroup();
+      if (!grp) return;
+      const details = document.getElementById("treatmentMatrixDetails");
+      if (details) details.open = true;
+      const rows = Array.isArray(grp.layout.treatmentRows) ? grp.layout.treatmentRows : [];
+      const half = Math.max(1, Math.floor(grp.laneCount / 2));
+      rows.push({
+        id: uid("tr"),
+        label: `Condition ${rows.length + 1}`,
+        values: Array.from({ length: grp.laneCount }, (_, i) => (i < half ? "−" : "+")),
+      });
+      grp.layout.treatmentRows = rows;
+      renderTreatmentMatrixEditor(grp);
+      scheduleSave();
+      scheduleLayoutRender();
+    });
+    document.getElementById("treatmentMatrixList")?.addEventListener("input", (e) => {
+      const inp = e.target.closest("[data-tr-label]");
+      const grp = getActiveGroup();
+      if (!inp || !grp) return;
+      const rIdx = Number(inp.dataset.trLabel);
+      if (grp.layout.treatmentRows?.[rIdx]) {
+        grp.layout.treatmentRows[rIdx].label = inp.value;
+        scheduleSave();
+        scheduleLayoutRender();
+      }
+    });
+    document.getElementById("treatmentMatrixList")?.addEventListener("click", (e) => {
+      const grp = getActiveGroup();
+      if (!grp) return;
+      const delBtn = e.target.closest("[data-tr-del]");
+      if (delBtn) {
+        const rIdx = Number(delBtn.dataset.trDel);
+        grp.layout.treatmentRows.splice(rIdx, 1);
+        renderTreatmentMatrixEditor(grp);
+        scheduleSave();
+        scheduleLayoutRender();
+        return;
+      }
+      const toggleBtn = e.target.closest("[data-tr-toggle]");
+      if (toggleBtn) {
+        const rIdx = Number(toggleBtn.dataset.trToggle);
+        const lIdx = Number(toggleBtn.dataset.trLane);
+        const row = grp.layout.treatmentRows?.[rIdx];
+        if (!row) return;
+        while (row.values.length < grp.laneCount) row.values.push("−");
+        if (e.shiftKey) {
+          const custom = prompt(`輸入泳道 ${lIdx + 1} 的條件文字（例如 0h、2h、10 μM）：`, row.values[lIdx] || "−");
+          if (custom != null) row.values[lIdx] = custom.trim() || "−";
+        } else {
+          row.values[lIdx] = row.values[lIdx] === "+" ? "−" : "+";
+        }
+        renderTreatmentMatrixEditor(grp);
+        scheduleSave();
+        scheduleLayoutRender();
+      }
+    });
+
+    // 排版泳道顯示與隱藏事件（學術倫理防修圖防呆：僅允許裁切左右兩側連續泳道，禁止隱藏中間泳道）
+    document.getElementById("resetLayoutLaneOrderBtn")?.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const grp = getActiveGroup();
+      if (!grp) return;
+      grp.layout.hiddenLanes = [];
+      renderLayoutLaneOrderEditor(grp);
+      syncLayoutControls(grp, true);
+      scheduleSave();
+      renderLayoutView(false);
+      showToast("已恢復顯示全部連續泳道");
+    });
+    document.getElementById("layoutLaneOrderList")?.addEventListener("change", (e) => {
+      const cb = e.target.closest("[data-layout-lane-vis]");
+      const grp = getActiveGroup();
+      if (!cb || !grp) return;
+      const n = grp.laneCount || 0;
+      const laneIdx = Number(cb.dataset.layoutLaneVis);
+      const { start, end, count } = getVisibleLaneRange(grp);
+      let nextStart = start;
+      let nextEnd = end;
+      let toastMsg = "";
+
+      if (cb.checked) {
+        // 僅允許恢復緊鄰目前連續區間左右邊界的相鄰泳道，禁止跨過中間隱藏道單獨顯示外側泳道
+        if (laneIdx === start - 1) {
+          nextStart = laneIdx;
+        } else if (laneIdx === end + 1) {
+          nextEnd = laneIdx;
+        } else if (laneIdx < start || laneIdx > end) {
+          cb.checked = false;
+          return showToast("為避免跳道拼接修圖，請先依序顯示相鄰泳道或點「全部顯示」");
+        }
+      } else {
+        if (count <= 1) {
+          cb.checked = true;
+          return showToast("至少需保留 1 個顯示泳道");
+        }
+        const distLeft = laneIdx - start;
+        const distRight = end - laneIdx;
+        if (distLeft <= distRight) {
+          // 靠近或等距左側：自動隱藏 laneIdx 與其左側所有泳道（0..laneIdx）
+          nextStart = laneIdx + 1;
+          if (laneIdx > 0) {
+            toastMsg = `已隱藏泳道 #1～#${laneIdx + 1}（防修圖防呆：僅連續顯示泳道 #${nextStart + 1}～#${nextEnd + 1}）`;
+          }
+        } else {
+          // 靠近右側：自動隱藏 laneIdx 與其右側所有泳道（laneIdx..n-1）
+          nextEnd = laneIdx - 1;
+          if (laneIdx < n - 1) {
+            toastMsg = `已隱藏泳道 #${laneIdx + 1}～#${n}（防修圖防呆：僅連續顯示泳道 #${nextStart + 1}～#${nextEnd + 1}）`;
+          }
+        }
+      }
+
+      const nextHidden = [];
+      for (let i = 0; i < n; i++) {
+        if (i < nextStart || i > nextEnd) nextHidden.push(i);
+      }
+      grp.layout.hiddenLanes = nextHidden;
+      renderLayoutLaneOrderEditor(grp);
+      syncLayoutControls(grp, true);
+      scheduleSave();
+      renderLayoutView(false);
+      if (toastMsg) showToast(toastMsg);
+    });
+
+    // 期刊未裁切原膜附圖（Uncropped Source Blots）彈窗與匯出
+    async function renderUncroppedModalPreview() {
+      const grp = getActiveGroup();
+      const stage = document.getElementById("uncroppedPreviewStage");
+      if (!grp || !stage) return;
+      const cols = Number(document.getElementById("uncroppedColsSelect")?.value || 2);
+      const uncroppedMode = document.getElementById("uncroppedModeSelect")?.value === "adjusted" ? "adjusted" : "raw";
+      const hasHiddenLayoutBlots = (grp.blots || []).some((b) => b.visibleInLayout === false);
+      const includeHiddenWrap = document.getElementById("uncroppedIncludeHiddenWrap");
+      const includeHiddenChk = document.getElementById("uncroppedIncludeHiddenCheck");
+      if (includeHiddenWrap) includeHiddenWrap.hidden = !hasHiddenLayoutBlots;
+      const includeHidden = Boolean(hasHiddenLayoutBlots && includeHiddenChk?.checked);
+      const targetBlots = includeHidden
+        ? grp.blots || []
+        : (grp.blots || []).filter((b) => b.visibleInLayout !== false);
+      if (!targetBlots.length) {
+        lastUncroppedItems = [];
+        lastUncroppedSvg = null;
+        stage.innerHTML = `<div style="padding:36px;color:#64748b;">目前排版頁已隱藏全部條帶；請勾選上方「包含排版隱藏條帶」，或回到排版頁勾選要納入主圖的條帶。</div>`;
+        return;
+      }
+      stage.innerHTML = `<div style="padding:36px;color:#64748b;">正在產生完整未裁切原膜附圖...</div>`;
+      const visibleRange = getVisibleLaneRange(grp);
+      const UNCROPPED_MAX_DIM = 1800;
+      const items = [];
+      for (const blot of targetBlots) {
+        try {
+          let srcCanvas;
+          let shouldRelease = false;
+          let hasDisplayAdjustment = false;
+          let displayDisclosure = "Display: Unadjusted original";
+          if (uncroppedMode === "adjusted") {
+            srcCanvas = await getAdjustedCanvas(blot);
+            const bVal = Number(blot.adj?.brightness || 0);
+            const cVal = Number(blot.adj?.contrast || 0);
+            const inv = Boolean(blot.adj?.invert);
+            const adjTokens = [];
+            if (bVal !== 0) adjTokens.push(`Brightness ${bVal > 0 ? `+${bVal}` : bVal}`);
+            if (cVal !== 0) adjTokens.push(`Contrast ${cVal > 0 ? `+${cVal}` : cVal}`);
+            if (inv) adjTokens.push("Inverted");
+            if (adjTokens.length) {
+              hasDisplayAdjustment = true;
+              displayDisclosure = `Display: Uniform linear adj (${adjTokens.join(", ")})`;
+            }
+          } else {
+            srcCanvas = await getRawUncroppedPreviewCanvas(blot);
+            shouldRelease = true;
+          }
+          const origW = srcCanvas.width;
+          const origH = srcCanvas.height;
+          let dataUrl;
+          const maxSide = Math.max(origW, origH);
+          if (maxSide > UNCROPPED_MAX_DIM) {
+            // 超大高解析原圖依長邊上限 1800px 降採樣封裝（版面寬度 450–650px 下仍達 >300 DPI），避免多張 TIFF 造成瀏覽器記憶體尖峰
+            const scale = UNCROPPED_MAX_DIM / maxSide;
+            const tmp = document.createElement("canvas");
+            tmp.width = Math.max(1, Math.round(origW * scale));
+            tmp.height = Math.max(1, Math.round(origH * scale));
+            const tctx = tmp.getContext("2d");
+            tctx.imageSmoothingEnabled = true;
+            tctx.imageSmoothingQuality = "high";
+            tctx.drawImage(srcCanvas, 0, 0, tmp.width, tmp.height);
+            dataUrl = tmp.toDataURL("image/png");
+            tmp.width = 0;
+            tmp.height = 0;
+          } else {
+            dataUrl = srcCanvas.toDataURL("image/png");
+          }
+          if (shouldRelease) {
+            srcCanvas.width = 0;
+            srcCanvas.height = 0;
+          }
+          items.push({
+            name: blot.name,
+            mw: blot.mw || "",
+            role: blot.role,
+            dataUrl,
+            width: origW,
+            height: origH,
+            origWidth: origW,
+            origHeight: origH,
+            stripBoxes: blot.stripBoxes || [],
+            boxLaneCounts: grp.boxLaneCounts || [grp.laneCount],
+            lanes: grp.lanes || [],
+            visibleLaneRange: visibleRange,
+            totalLaneCount: grp.laneCount,
+            hiddenInMainFigure: blot.visibleInLayout === false,
+            bitDepth: getBlotEffectiveBitDepth(blot),
+            bgMode: blot.bgMode || "profile_baseline",
+            polarity: blot.polarity || "dark",
+            hasDisplayAdjustment,
+            displayDisclosure,
+          });
+        } catch {}
+      }
+      lastUncroppedItems = items;
+      if (!items.length) {
+        stage.innerHTML = `<div style="padding:36px;color:#64748b;">本圖組尚無可匯出的原膜圖片。</div>`;
+        lastUncroppedSvg = null;
+        return;
+      }
+      lastUncroppedSvg = window.BlotLayout.buildUncroppedBlotsSvg(items, {
+        groupTitle: `${grp.name} — Uncropped Original Western Blots`,
+        columns: cols,
+        isAdjustedMode: uncroppedMode === "adjusted",
+        includeXlinkHref: false,
+      });
+      stage.innerHTML = lastUncroppedSvg.svg;
+    }
+
+    const uncroppedModal = document.getElementById("uncroppedModal");
+    document.getElementById("openUncroppedModalBtn")?.addEventListener("click", async () => {
+      const grp = getActiveGroup();
+      if (!grp || !grp.blots.length) return showToast("請先上傳條帶圖片");
+      const incChk = document.getElementById("uncroppedIncludeHiddenCheck");
+      if (incChk) incChk.checked = false;
+      if (uncroppedModal) uncroppedModal.hidden = false;
+      await renderUncroppedModalPreview();
+    });
+    document.getElementById("closeUncroppedModalBtn")?.addEventListener("click", () => {
+      if (uncroppedModal) uncroppedModal.hidden = true;
+    });
+    uncroppedModal?.addEventListener("click", (e) => {
+      if (e.target === uncroppedModal) uncroppedModal.hidden = true;
+    });
+    document.getElementById("uncroppedModeSelect")?.addEventListener("change", renderUncroppedModalPreview);
+    document.getElementById("uncroppedColsSelect")?.addEventListener("change", renderUncroppedModalPreview);
+    document.getElementById("uncroppedIncludeHiddenCheck")?.addEventListener("change", renderUncroppedModalPreview);
+    document.getElementById("exportUncroppedSvgBtn")?.addEventListener("click", () => {
+      const grp = getActiveGroup();
+      if (!lastUncroppedItems.length) return showToast("尚無可匯出的原膜附圖");
+      const cols = Number(document.getElementById("uncroppedColsSelect")?.value || 2);
+      const isAdj = document.getElementById("uncroppedModeSelect")?.value === "adjusted";
+      const fullSvg = window.BlotLayout.buildUncroppedBlotsSvg(lastUncroppedItems, {
+        groupTitle: `${grp?.name || "WBCraft"} — Uncropped Original Western Blots`,
+        columns: cols,
+        isAdjustedMode: isAdj,
+        includeXlinkHref: true,
+      });
+      triggerDownload(new Blob([fullSvg.svg], { type: "image/svg+xml;charset=utf-8" }), `${sanitizeFilename(grp?.name, "WBCraft")}_未裁切原膜附圖.svg`);
+      showToast("已匯出未裁切原膜附圖 SVG");
+    });
+    document.getElementById("exportUncroppedPngBtn")?.addEventListener("click", async () => {
+      const grp = getActiveGroup();
+      if (!lastUncroppedSvg) return showToast("尚無可匯出的原膜附圖");
+      try {
+        const pngBlob = await window.BlotLayout.svgToPngBlob(lastUncroppedSvg.svg, lastUncroppedSvg.width, lastUncroppedSvg.height, 3, 300);
+        triggerDownload(pngBlob, `${sanitizeFilename(grp?.name, "WBCraft")}_未裁切原膜附圖_300DPI.png`);
+        showToast("已匯出未裁切原膜附圖 PNG (300 DPI)");
+      } catch (err) {
+        showToast(`匯出失敗：${err.message}`);
+      }
+    });
+    document.getElementById("openUncroppedPrintBtn")?.addEventListener("click", () => {
+      const grp = getActiveGroup();
+      if (!lastUncroppedItems.length) return showToast("尚無可列印的原膜附圖");
+      const isAdj = document.getElementById("uncroppedModeSelect")?.value === "adjusted";
+      const html = window.BlotLayout.buildUncroppedReportHtml(lastUncroppedItems, {
+        groupTitle: `${grp?.name || "WBCraft"} — Uncropped Original Western Blots`,
+        isAdjustedMode: isAdj,
+      });
+      const win = window.open("", "_blank");
+      if (win) {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+      } else {
+        triggerDownload(new Blob([html], { type: "text/html;charset=utf-8" }), `${sanitizeFilename(grp?.name, "WBCraft")}_未裁切原膜列印頁.html`);
+        showToast("已下載列印 HTML，開啟後按列印即可另存 PDF");
+      }
+    });
+
+    // Stats View Events（所有設定變更即時同步寫入 state.statsConfig 並持久化至 IndexedDB 與備份檔）
+    function onStatsSettingChanged() {
+      updateStatsChartAndTable();
+      captureStatsConfigFromDom();
+      scheduleSave();
+    }
+
     document.getElementById("statsGroupCheckboxes").addEventListener("change", (e) => {
       const cb = e.target.closest(".stats-grp-cb");
       if (cb && cb.checked) {
         const g = state.groups.find((item) => item.id === cb.value);
         if (g && g.excludeFromStatsDefault) {
           g.excludeFromStatsDefault = false;
-          scheduleSave();
         }
       }
-      updateStatsChartAndTable();
+      onStatsSettingChanged();
     });
     document.getElementById("statsSelectAllBtn").addEventListener("click", () => {
-      let clearedDefault = false;
       state.groups.forEach((g) => {
-        if (g.excludeFromStatsDefault) {
-          g.excludeFromStatsDefault = false;
-          clearedDefault = true;
-        }
+        if (g.excludeFromStatsDefault) g.excludeFromStatsDefault = false;
       });
-      if (clearedDefault) scheduleSave();
       document.querySelectorAll(".stats-grp-cb").forEach((cb) => (cb.checked = true));
-      updateStatsChartAndTable();
+      onStatsSettingChanged();
     });
     document.getElementById("statsProteinCheckboxes")?.addEventListener("change", (e) => {
       const cb = e.target.closest(".stats-protein-cb");
@@ -7746,7 +9461,7 @@
         statsProteinExplicitEmpty = selectedStatsProteins.size === 0;
       }
       statsProteinsInitialized = true;
-      updateStatsChartAndTable();
+      onStatsSettingChanged();
     });
     document.getElementById("statsProteinCheckboxes")?.addEventListener("click", (e) => {
       const moveBtn = e.target.closest("[data-move-stats-protein]");
@@ -7759,7 +9474,7 @@
       if (idx >= 0 && targetIdx >= 0 && targetIdx < statsProteinOrder.length) {
         const [moved] = statsProteinOrder.splice(idx, 1);
         statsProteinOrder.splice(targetIdx, 0, moved);
-        updateStatsChartAndTable();
+        onStatsSettingChanged();
       }
     });
     document.getElementById("statsProteinSelectAllBtn")?.addEventListener("click", () => {
@@ -7768,7 +9483,7 @@
       cbs.forEach((cb) => selectedStatsProteins.add(cb.value));
       statsProteinsInitialized = true;
       statsProteinExplicitEmpty = false;
-      updateStatsChartAndTable();
+      onStatsSettingChanged();
     });
     document.getElementById("statsProteinSingleBtn")?.addEventListener("click", () => {
       const cbs = [...document.querySelectorAll(".stats-protein-cb")];
@@ -7778,7 +9493,7 @@
       selectedStatsProteins.add(keep);
       statsProteinsInitialized = true;
       statsProteinExplicitEmpty = false;
-      updateStatsChartAndTable();
+      onStatsSettingChanged();
     });
     [
       "statsMetricSelect",
@@ -7795,7 +9510,7 @@
       "statsShowPairLinesCheck",
       "statsShowSigCheck",
       "statsJournalBwCheck",
-    ].forEach((id) => document.getElementById(id).addEventListener("change", updateStatsChartAndTable));
+    ].forEach((id) => document.getElementById(id).addEventListener("change", onStatsSettingChanged));
 
     document.getElementById("exportStatsSvgBtn").addEventListener("click", () => {
       if (!lastStatsSvg) return showToast("尚無可匯出的統計圖");
@@ -7908,13 +9623,13 @@
         rows.push(["圖表歸一化", meta.normalize ? (meta.applyPerBatch ? "跨圖組逐批次歸一化 (Control=1.0)" : "依總對照組均值歸一化 (Control=1.0)") : "未歸一化"]);
         rows.push(["對照組", meta.controlGroup || ""]);
         if (!isMulti && meta.batchDfDeduct > 0) {
-          rows.push(["批次自由度扣除", `Unpaired 跨批次逐批次對照組歸一化已於 ANOVA 組內自由度 df2 扣除 ${meta.batchDfDeduct}（有效批次數 − 1）`]);
+          rows.push(["批次自由度扣除", `Unpaired 跨批次逐批次對照組歸一化已於 ANOVA 組內自由度 df2 扣除 ${meta.batchDfDeduct}（有效批次數 − 1；註：GraphPad Prism / R 預設 aov() 不扣除批次自由度，本工具較為保守）`]);
         } else if (isMulti) {
           const dfDeductNotes = entries
             .filter((pe) => (pe.batchDfDeduct || 0) > 0)
             .map((pe) => `${pe.protein}（扣除 ${pe.batchDfDeduct}）`);
           if (dfDeductNotes.length) {
-            rows.push(["批次自由度扣除", `Unpaired 跨批次逐批次對照組歸一化已於 ANOVA 組內自由度 df2 扣除：${dfDeductNotes.join("、")}`]);
+            rows.push(["批次自由度扣除", `Unpaired 跨批次逐批次對照組歸一化已於 ANOVA 組內自由度 df2 扣除：${dfDeductNotes.join("、")}（註：GraphPad Prism / R 預設 aov() 不扣除批次自由度，本工具較為保守）`]);
           }
         }
         if (meta.pairedCollapsedTechReps) {
@@ -8284,6 +9999,7 @@
     const missingRaw16 = window.BlotDB.getMissingRaw16Count ? window.BlotDB.getMissingRaw16Count() : 0;
     state = saved && Array.isArray(saved.groups) && saved.groups.length ? normalizeState(saved) : createInitialState();
     if (!state.groups.length) state = createInitialState();
+    applyStatsConfigToDom();
     if (window.BlotDB.onConflict) {
       window.BlotDB.onConflict((info) => {
         const badge = document.getElementById("saveStatusBadge");

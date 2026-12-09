@@ -104,7 +104,8 @@
                 <input type="text" id="blotNameInput" placeholder="蛋白名稱（如 p-AKT / β-Actin）" class="input-compact">
                 <select id="blotRoleSelect" class="input-compact" aria-label="蛋白角色">
                   <option value="target">目標蛋白</option>
-                  <option value="reference">內參蛋白</option>
+                  <option value="reference">內參蛋白（單條帶 HKP）</option>
+                  <option value="total_protein">總蛋白（Stain-Free / Ponceau S）</option>
                 </select>
                 <div class="input-unit">
                   <input type="text" id="blotMwInput" placeholder="分子量" class="input-compact mw-input">
@@ -113,6 +114,7 @@
               </div>
               <div class="canvas-quick-actions">
                 <button type="button" id="autoAlignRoiBtn" class="btn-secondary sm" title="保持外框不變，將內部泳道分隔線恢復為等寬均分">均分分隔線</button>
+                <button type="button" id="autoDetectDividersBtn" class="btn-secondary sm" title="沿水平投影自動尋找泳道間隙谷底，智慧對齊分隔線">智慧偵測分隔線</button>
                 <button type="button" id="applyRoiAllBtn" class="btn-secondary sm" title="將目前長形框與分隔線間距套用至本圖組所有圖片">套用框選至全部</button>
                 <button type="button" id="applyBgAllBtn" class="btn-secondary sm" title="將目前圖片選擇的背景扣除方式（含滾球半徑）套用至所有圖組與全部圖片">套用背景扣除方式至全部</button>
                 <button type="button" id="clearRoiBtn" class="btn-ghost sm" title="清除目前框選，於畫布拖曳重新拉出長形框">清除選區</button>
@@ -163,7 +165,7 @@
               <label class="ctrl-item">
                 <span>背景扣除</span>
                 <select id="bgModeSelect" class="input-compact">
-                  <option value="profile_baseline" selected>ROI 上下緣線性基線（上下外緣 2px）</option>
+                  <option value="profile_baseline" selected>ROI 上下緣線性基線（上下外緣 2–5px 自適應）</option>
                   <option value="rolling_ball">1D 滑動拋物面滾球（類似 Bio-Rad 原理）</option>
                   <option value="local_border">局部上下邊界中位數扣除</option>
                   <option value="none">不扣除背景 (Raw IntDen)</option>
@@ -203,6 +205,7 @@
             </div>
 
             <div id="polarityWarnBanner" class="polarity-warn-banner" hidden></div>
+            <div id="tpnGuideBanner" class="tpn-guide-banner" hidden></div>
 
             <div id="canvasStage" class="canvas-stage">
               <div id="canvasEmptyState" class="empty-state">
@@ -216,17 +219,17 @@
             </div>
           </div>
 
-          <!-- 中段全寬：泳道輪廓曲線與基線扣除視覺化預覽 -->
+          <!-- 中段全寬：泳道輪廓曲線與波峰層級（Band-level）精細分割預覽 -->
           <div class="card profile-card" id="laneProfileCard">
             <div class="card-head">
               <div>
-                <h3>泳道輪廓曲線與基線扣除預覽</h3>
-                <p class="card-sub">肉眼核對各泳道垂直灰階波峰（黑線）、背景扣除基線（橘虛線）、淨積分面積（青綠填色）與過曝削頂（紅虛線）</p>
+                <h3>泳道輪廓曲線與波峰精細分割</h3>
+                <p class="card-sub">肉眼核對灰階波峰（黑線）、背景基線（橘線）與淨積分面積（青綠填色）；點擊任一泳道放大後，可逐道手動拖拉波峰起終點（valley-to-valley）或調整局部基線，精準處理條帶拖尾、緊貼雜帶或彎曲膠體</p>
               </div>
               <div class="card-actions profile-controls">
                 <div class="segmented-ctrl" role="tablist" aria-label="輪廓顯示模式">
                   <button type="button" id="profileModeGridBtn" class="seg-btn is-active" data-profile-mode="grid">全部泳道總覽</button>
-                  <button type="button" id="profileModeDetailBtn" class="seg-btn" data-profile-mode="detail">單道放大檢視</button>
+                  <button type="button" id="profileModeDetailBtn" class="seg-btn" data-profile-mode="detail">單道放大精調</button>
                 </div>
                 <label class="ctrl-item" id="profileLaneSelectWrap" hidden>
                   <span>檢視泳道</span>
@@ -240,6 +243,26 @@
               </div>
             </div>
             <div id="laneProfileBody" class="profile-body">
+              <div id="profileBandToolsBar" class="profile-band-tools" hidden>
+                <div class="profile-band-tools-left">
+                  <div class="profile-lane-nav" id="profileLaneNavWrap" hidden>
+                    <button type="button" id="profilePrevLaneBtn" class="btn-ghost xs" title="切換至上一泳道">◀ 上一道</button>
+                    <button type="button" id="profileNextLaneBtn" class="btn-ghost xs" title="切換至下一泳道">下一道 ▶</button>
+                  </div>
+                  <button type="button" id="autoDetectPeakLaneBtn" class="btn-secondary xs" title="沿目前泳道 1D 灰階剖面自動尋找主條帶左右波谷（valley-to-valley）" hidden>自動偵測本道波谷</button>
+                  <button type="button" id="autoDetectPeakAllBtn" class="btn-secondary xs" title="為本張圖的所有泳道自動偵測各自條帶左右波谷（valley-to-valley）">自動偵測全部波谷</button>
+                  <label class="ctrl-item" id="peakBaselineModeWrap" hidden title="波峰分割後的局部基線計算方式">
+                    <span>局部基線</span>
+                    <select id="peakBaselineModeSelect" class="input-compact">
+                      <option value="local_linear">波谷連線 / 手動局部基線</option>
+                      <option value="blot_bg">沿用全圖背景扣除法</option>
+                    </select>
+                  </label>
+                  <button type="button" id="resetPeakLaneBtn" class="btn-ghost xs" title="還原目前泳道為整排共用矩形 ROI" hidden>重設本道分割</button>
+                  <button type="button" id="resetPeakAllBtn" class="btn-ghost xs" title="清除本張圖所有泳道的波峰分割與手動局部基線" hidden>重設全部波峰分割</button>
+                </div>
+                <span id="profileBandStatusPill" class="profile-band-status" hidden></span>
+              </div>
               <div id="laneProfileMetrics" class="profile-metrics" hidden></div>
               <div id="laneProfileStage" class="profile-stage"></div>
             </div>
@@ -254,7 +277,7 @@
               </div>
               <div class="card-actions">
                 <label class="ctrl-item">
-                  <span>內參基準</span>
+                  <span>歸一化基準</span>
                   <select id="refBlotSelect" class="input-compact"></select>
                 </label>
                 <label class="ctrl-item">
@@ -279,6 +302,7 @@
               <div id="laneMetaGrid" class="lane-meta-grid"></div>
             </div>
 
+            <div id="tpnQcBanner" class="tpn-qc-banner" hidden></div>
             <div id="quantBitDepthWarnBox" class="stats-warnings" style="margin-bottom:10px;" hidden></div>
 
             <div class="table-wrap">
@@ -362,9 +386,9 @@
                 <input type="checkbox" id="layoutGroupBrackets" checked>
                 <span>以分組橫線彙整相同分組</span>
               </label>
-              <label class="ctrl-check" id="layoutSpliceLineRow" hidden title="於多框自動合併的拼接交界處繪製分隔線，符合期刊標示非連續泳道之規範">
+              <label class="ctrl-check" id="layoutSpliceLineRow" hidden title="於多框合併（跳過中間 Marker）造成非連續交界處繪製分隔線，符合期刊標示非連續泳道之規範">
                 <input type="checkbox" id="layoutShowSpliceLine">
-                <span>多框合併處顯示拼接分隔線</span>
+                <span>非連續處顯示拼接分隔線</span>
               </label>
               <label class="field-row" id="layoutSpliceStyleRow" hidden style="padding-left:20px;">
                 <span>拼接線樣式</span>
@@ -377,6 +401,23 @@
             </div>
 
             <div class="divider"></div>
+            <details class="layout-collapsible" id="treatmentMatrixDetails">
+              <summary class="layout-collapsible-head">
+                <span>多列 + / − 條件矩陣表頭</span>
+                <button type="button" id="addTreatmentRowBtn" class="btn-ghost xs">＋ 新增列</button>
+              </summary>
+              <div id="treatmentMatrixList" class="treatment-matrix-list"></div>
+            </details>
+
+            <details class="layout-collapsible" id="layoutLaneOrderDetails">
+              <summary class="layout-collapsible-head">
+                <span>泳道顯示與隱藏</span>
+                <button type="button" id="resetLayoutLaneOrderBtn" class="btn-ghost xs">全部顯示</button>
+              </summary>
+              <div id="layoutLaneOrderList" class="layout-lane-order-list"></div>
+            </details>
+
+            <div class="divider"></div>
             <div class="card-head compact">
               <h4>條帶排序與顯示</h4>
             </div>
@@ -386,6 +427,7 @@
             <div class="export-stack">
               <button type="button" id="exportLayoutPngBtn" class="btn-primary">匯出高解析 PNG (300 DPI)</button>
               <button type="button" id="exportLayoutSvgBtn" class="btn-secondary">匯出可編輯 SVG (AI / PPT)</button>
+              <button type="button" id="openUncroppedModalBtn" class="btn-secondary" title="一鍵生成符合 Nature / Cell / JBC 投稿規範的未裁切全膜附圖（紅虛線標示主圖裁切區）">匯出未裁切原膜附圖 (Source Data)</button>
             </div>
           </div>
 
@@ -427,7 +469,7 @@
               <label class="field-col">
                 <span>統計指標</span>
                 <select id="statsMetricSelect" class="input-compact">
-                  <option value="ratio">目標 / 內參比值</option>
+                  <option value="ratio">目標 / 內參（或總蛋白 TPN）比值</option>
                   <option value="raw">扣除背景原始灰階值</option>
                 </select>
               </label>
@@ -610,7 +652,8 @@
           <h4>1. 上傳圖片與自動辨識內參</h4>
           <ul class="help-list">
             <li>支援不限張數上傳 <b>PNG / JPG / WebP / 8-bit 與 16-bit TIFF（支援未壓縮、LZW、PackBits、Deflate 及水平差分 Predictor = 2）</b>。</li>
-            <li>檔名若精確匹配常見內參詞彙（如 <code>β-Actin</code>、<code>GAPDH</code>、<code>α/β-Tubulin</code>、<code>Vinculin</code>、<code>Lamin A/B/C</code>，自動排除修飾態、切割態及 <code>Actinin</code>、<code>Laminin</code>、<code>γ-Tubulin</code>、<code>F-Actin</code>、<code>α-SMA</code> 等目標蛋白），系統會自動標記為<b>內參蛋白</b>並提示已設為內參基準。</li>
+            <li>檔名若精確匹配常見內參詞彙（如 <code>β-Actin</code>、<code>GAPDH</code>、<code>α/β-Tubulin</code>、<code>Vinculin</code>、<code>Lamin A/B/C</code>）會自動標記為<b>內參蛋白</b>；若匹配 <code>Stain-Free</code>、<code>Ponceau S</code>、<code>Total Protein</code>、<code>REVERT</code>、<code>Coomassie</code>、<code>麗春紅</code> 等詞彙則自動標記為<b>總蛋白（TPN）</b>，預設展開全泳道高度框選並套用大滾球半徑（R=200px）1D 滾球背景扣除（彩色 Ponceau S 染色膜亦會自動選用對比最佳的 G 綠通道）。</li>
+            <li><b>同張原圖多條帶分析（雙帶定量）</b>：若同一張膜上有雙條帶（例如 <code>LC3-I / LC3-II</code>、<code>Full-length / Cleaved PARP</code>、<code>ERK1 / ERK2</code>），無須重複上傳檔案，直接點擊左側條帶清單該圖旁的 <code>⧉</code> 按鈕即可共用同一張原圖（零重複佔用儲存空間）快速建立第二條帶並獨立框選定量。</li>
             <li>多頁 TIFF（如 ChemiDoc 複合檔含白光 Marker 與冷光頁）會彈出<b>選頁視窗</b>供勾選欲匯入的頁面；若 TIFF 含有方向標籤（Orientation Tag 274），系統會自動套用對應旋轉／翻轉。</li>
             <li>若上傳 <b>16-bit TIFF（含未壓縮 / LZW / PackBits / Deflate）</b> 或 <b>非交錯 16-bit PNG</b>，系統會自動保留原生 16-bit（0–65535）無損線性定量，並提供手動切換 14-bit / 12-bit 相機滿量程以確保跨圖尺度一致；若遇無法無損解碼的特殊 16-bit PNG 會主動提示降級為 8-bit。</li>
           </ul>
@@ -635,12 +678,12 @@
             </thead>
             <tbody>
               <tr>
-                <td><b>ROI 上下緣線性基線（上下外緣 2px）</b>（預設）</td>
-                <td>連接各泳道 ROI 上下外緣各 2 px 區域的中位數形成線性基線（若 ROI 貼近圖片邊緣則自動採用另一側外緣作為平坦基線），對線性背景漸層為無偏估計；請確認上下外緣未壓到非特異性雜帶（可於下方輪廓曲線圖核對）。</td>
+                <td><b>ROI 上下緣線性基線（上下外緣 2–5px 自適應）</b>（預設）</td>
+                <td>依 ROI 高度自適應取上下外緣各 2–5 px 區域的中位數，並以實際取樣帶幾何中心精準線性內插形成基線（若 ROI 貼近圖片邊緣則自動採用另一側外緣作為平坦基線），對線性背景漸層在任意高度下皆為零斜率誤差的無偏估計；請確認上下外緣未壓到非特異性雜帶（可於下方輪廓曲線圖核對）。</td>
               </tr>
               <tr>
                 <td><b>1D 滑動拋物面滾球（類似 Bio-Rad 原理）</b></td>
-                <td>沿泳道垂直方向以 1D 拋物面形態學開運算估算背景包絡線（依整張影像固定網格動態範圍歸一化，跨 12/14/16-bit 一致且各泳道 ROI 彼此完全獨立解耦），適合背景漸層不均的膜；可自訂滾球半徑（10–500 px，預設 100 px）。</td>
+                <td>沿泳道垂直方向以 1D 拋物面形態學開運算估算背景包絡線（排除最外圈 5% 膜邊緣並以穩健 P99.0–P05 動態範圍歸一化，抗邊緣漏光／亮雜點干擾，跨 12/14/16-bit 一致且各泳道 ROI 彼此完全獨立解耦），適合背景漸層不均與全泳道總蛋白 (TPN) 分析；可自訂滾球半徑（10–500 px，預設 100 px）。</td>
               </tr>
               <tr>
                 <td><b>局部上下邊界中位數扣除</b></td>
@@ -653,8 +696,20 @@
             </tbody>
           </table>
 
+          <h4>4. 波峰層級（Band-level）1D 剖面精細分割與局部基線</h4>
+          <ul class="help-list">
+            <li><b>解決拖尾、鄰近雜帶與彎曲膠體</b>：於下方「泳道輪廓曲線與波峰精細分割」點選任一泳道放大檢視，或按<b>自動偵測本道／全部波谷</b>，即可像 ImageJ / GelAnalyzer / Bio-Rad Image Lab 一樣在 1D 剖面圖上逐道左右拖曳<b>波峰起點與終點（valley-to-valley）</b>，精準隔離主條帶。</li>
+            <li><b>手動局部基線</b>：上下拖曳基線兩端的<b>橘色圓點</b>可自由繪製傾斜或水平局部基線（雙擊橘點自動貼回波谷曲線），亦可切換為「沿用全圖背景扣除法」（如 1D 滾球）。所有波峰精調僅套用於灰階定量，絕不更動論文排版原圖，並支援 <kbd>Ctrl+Z</kbd> 復原。</li>
+          </ul>
+
+          <h4>5. Total Protein Normalization（Stain-Free / Ponceau S 全泳道總蛋白歸一化）</h4>
+          <ul class="help-list">
+            <li>將 Stain-Free 或 Ponceau S 膜的角色設為<b>總蛋白（Stain-Free / Ponceau S）</b>（可點「一鍵全泳道高度框選」快速拉開全泳道 ROI），並於定量表格上方「歸一化基準」選取該總蛋白膜，即符合 JBC / Nature 期刊推薦的全泳道總蛋白歸一化流程。</li>
+            <li>系統自動計算各泳道 <b>LNF（Lane Normalization Factor = 該道總蛋白 / 全膜最大總蛋白）</b>、<b>TPN 校正體積（Target / LNF）</b>、各道載量百分比與全膜總蛋白上樣變異係數 <b>CV%</b>，並可同步匯出 CSV 與在論文排版頁以自然全泳道高度對齊呈現在目標蛋白下方。</li>
+          </ul>
+
           <div class="help-callout">
-            <strong>💡 期刊級定量保護、輪廓核對與過曝警示：</strong>「預覽亮度、對比、反相」<b>僅影響畫面顯示與排版</b>，灰階定量永遠鎖定未調色原圖像素（僅套用旋轉/翻轉）。下方的<b>泳道輪廓曲線與基線扣除預覽</b>可即時查看各泳道灰階波峰、實際扣除基線與淨積分面積（點選任一泳道縮圖即可放大檢視），方便確認 ROI 是否切到條帶或滾球半徑是否恰當。若單一 ROI 內飽和像素 ≥ 3 個且佔比 ≥ 0.5%，表格會顯示 <b>⚠️ 過曝</b> 提示非線性定量風險。
+            <strong>💡 期刊級定量保護與過曝警示：</strong>「預覽亮度、對比、反相」<b>僅影響畫面顯示與排版</b>，灰階定量永遠鎖定未調色原圖像素（僅套用旋轉/翻轉）。若單一積分區域內飽和像素 ≥ 3 個且佔比 ≥ 0.5%，表格會顯示 <b>⚠️ 過曝</b> 提示非線性定量風險。
           </div>
         </div>
 
@@ -665,7 +720,8 @@
             <li><b>依 ROI 自動裁切與多框合併</b>：系統會自動抓取每張蛋白圖的測量框區域；若為多框模式（如框框 A + 框框 B），排版時會自動跳過中間 Marker 並無縫合併成單一條帶，並依自訂的 <code>↔</code> 分隔線比例對齊上方泳道與分組標籤（亦可勾選「多框合併處顯示拼接分隔線」符合期刊規範）。</li>
             <li><b>版面細調</b>：可調整條帶顯示高度/寬度、列間距、裁切上下留白 (%)、字型（內建 <b>Arial 期刊標準</b> / Times New Roman / 微軟正黑體）與字型大小。</li>
             <li><b>標籤與邊框</b>：可開關條帶外框線並調整粗細、顯示分子量 (kDa)、切換「左 kDa / 右蛋白」、分別開關<b>「頂部顯示泳道樣本標籤」</b>與<b>「頂部顯示組別標籤」</b>，以及勾選<b>「以分組橫線彙整相同分組」</b>，將連續相同組名自動加上置中標題與橫線。</li>
-            <li><b>排序與隱藏</b>：在左下角「條帶排序與顯示」勾選要納入排版的蛋白，並用 <code>↑</code> <code>↓</code> 調整順序（通常將內參移至最下方）。</li>
+            <li><b>泳道顯示與隱藏（學術倫理防修圖防呆）</b>：僅允許由<b>左右兩側</b>連續隱藏泳道（例如隱藏泳道 3 時，泳道 1、2 自動連動隱藏並鎖定；隱藏泳道 7 時，泳道 7 以後自動連動隱藏並鎖定），禁止跳過隱藏中間條帶以免誤觸拼接修圖禁忌。</li>
+            <li><b>排序與隱藏</b>：在左下角「條帶排序與顯示」勾選要納入排版的蛋白，並用 <code>↑</code> <code>↓</code> 調整順序（通常將內參或總蛋白移至最下方；總蛋白將自動以自然全泳道高度呈現並與上方單條帶嚴格對齊）。</li>
           </ul>
 
           <h4>匯出格式建議</h4>
@@ -734,7 +790,7 @@
           <ul class="help-list">
             <li><b>跨圖組逐批次歸一化</b>：多張膜合併統計時建議勾選，以消除跨膜曝光與批次誤差（Unpaired 模式下會自動扣除批次自由度；Paired 模式僅用於圖表顯示，檢定則使用原始或 Log2 尺度）。</li>
             <li><b>Log2 轉換統計（圖表維持線性）</b>：若各組變異數差異過大或跨膜乘性強度落差明顯，建議勾選此項，讓檢定符合同質變異與對稱倍率假設，同時圖表維持直覺的線性 Fold Change。</li>
-            <li>支援切換 <b>Mean ± SD / Mean ± SEM</b>、疊加個別樣本散點、配對連線（配對模式）、顯示顯著性星號（<code>*</code> 至 <code>****</code> / <code>ns</code>）、切換<b>期刊式黑白柱狀圖</b>（黑、灰、白配色），並匯出 <b>SVG / PNG / 統計摘要與原始樣本 CSV</b>。</li>
+            <li>支援切換 <b>Mean ± SD / Mean ± SEM</b>、疊加個別樣本散點、配對連線（配對模式）、顯示顯著性星號（<code>*</code> 至 <code>****</code>；無顯著組不額外標註 <code>ns</code> 以保持版面清爽）、切換<b>期刊式黑白柱狀圖</b>（黑、灰、白配色），並匯出 <b>SVG / PNG / 統計摘要與原始樣本 CSV</b>。</li>
           </ul>
         </div>
 
@@ -787,6 +843,49 @@
           <button type="button" id="skipTiffPageModalBtn" class="btn-ghost sm">略過此檔</button>
           <button type="button" id="confirmTiffPageModalBtn" class="btn-primary sm">匯入所選頁面</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 期刊未裁切原膜附圖 (Uncropped Source Blots) 預覽與匯出彈窗 -->
+  <div id="uncroppedModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="uncroppedModalTitle" hidden>
+    <div class="modal-dialog" style="max-width:960px;">
+      <div class="modal-header">
+        <div>
+          <h3 id="uncroppedModalTitle">期刊投稿用：未裁切原始全膜附圖（Source Data）</h3>
+          <p class="modal-sub">自動呈現完整原膜並以紅虛線標示主圖裁切區域，符合 Nature / Cell / JBC / eLife / PLOS / MDPI 規範</p>
+        </div>
+        <button type="button" id="closeUncroppedModalBtn" class="modal-close-btn" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="uncropped-toolbar">
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+            <label class="ctrl-item">
+              <span>原膜影像</span>
+              <select id="uncroppedModeSelect" class="input-compact">
+                <option value="raw" selected>未調色原始原膜（期刊推薦）</option>
+                <option value="adjusted">套用目前預覽亮度／對比（圖註揭露）</option>
+              </select>
+            </label>
+            <label class="ctrl-item">
+              <span>版面欄數</span>
+              <select id="uncroppedColsSelect" class="input-compact">
+                <option value="2" selected>雙欄並排</option>
+                <option value="1">單欄大圖</option>
+              </select>
+            </label>
+            <label class="ctrl-check" id="uncroppedIncludeHiddenWrap" hidden title="預設僅輸出主圖有顯示的條帶；勾選後可一併附帶排版頁取消勾選的條帶（改以灰虛線標示未出現在主圖）">
+              <input type="checkbox" id="uncroppedIncludeHiddenCheck">
+              <span>包含排版隱藏條帶</span>
+            </label>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="exportUncroppedPngBtn" class="btn-primary sm">匯出 300 DPI PNG</button>
+            <button type="button" id="exportUncroppedSvgBtn" class="btn-secondary sm">匯出可編輯 SVG</button>
+            <button type="button" id="openUncroppedPrintBtn" class="btn-secondary sm">開啟列印 / 另存 PDF</button>
+          </div>
+        </div>
+        <div id="uncroppedPreviewStage" class="uncropped-preview-stage"></div>
       </div>
     </div>
   </div>

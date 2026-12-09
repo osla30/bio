@@ -706,6 +706,145 @@ button {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: #fff;
+  user-select: none;
+  touch-action: none;
+}
+
+.profile-band-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+}
+
+.profile-band-tools-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.profile-lane-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 4px;
+}
+
+.profile-band-status {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #b45309;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  border-radius: 99px;
+  padding: 2px 9px;
+}
+
+.profile-detail-hint {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: #475569;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.profile-drag-handle:hover polygon,
+.profile-drag-handle:hover rect,
+.profile-drag-handle:hover circle:last-of-type {
+  filter: drop-shadow(0 0 3px rgba(217, 119, 6, 0.55));
+}
+
+.profile-mini-card.has-peak-window {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+
+.tag-tpn {
+  background: #f3e8ff;
+  color: #6d28d9;
+}
+
+.tpn-guide-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  color: #4c1d95;
+  font-size: 12px;
+  line-height: 1.45;
+  margin-bottom: 8px;
+}
+
+.tpn-guide-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tpn-qc-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f5f3ff;
+  border: 1px solid #c4b5fd;
+  color: #4c1d95;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.tpn-qc-banner.is-warn {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.layout-lane-range-hint {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #475569;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+}
+
+.layout-lane-order-item.is-locked {
+  opacity: 0.42;
+}
+
+.layout-lane-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 99px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.layout-lane-badge.is-edge {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.layout-lane-badge.is-lock {
+  background: #f1f5f9;
+  color: #64748b;
 }
 
 .profile-empty {
@@ -805,13 +944,20 @@ button {
 }
 
 .blot-item-actions {
-  display: flex;
-  align-items: center;
-  gap: 3px;
+  display: grid;
+  grid-template-columns: repeat(2, 22px);
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .blot-item-actions .xs {
-  padding: 2px 5px;
+  padding: 1px 0;
+  width: 22px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
 }
 
 .blot-item-name {
@@ -2067,4 +2213,114 @@ button {
   background: linear-gradient(135deg, #e2e8f0, #f1f5f9);
   border: 1px solid var(--border);
   flex-shrink: 0;
+}
+
+/* ── 條件矩陣、泳道隱藏重排與未裁切原膜彈窗樣式 ── */
+.layout-collapsible {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: #f8fafc;
+}
+
+.layout-collapsible-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+
+.layout-collapsible-head::-webkit-details-marker {
+  display: none;
+}
+
+.treatment-matrix-list,
+.layout-lane-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.treatment-row-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px;
+}
+
+.treatment-row-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.treatment-cells-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.treatment-cell-btn {
+  min-width: 28px;
+  height: 24px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  cursor: pointer;
+}
+
+.treatment-cell-btn.is-plus {
+  background: #ccfbf1;
+  border-color: #0d9488;
+  color: #0f766e;
+}
+
+.layout-lane-order-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.uncropped-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.uncropped-preview-stage {
+  max-height: 62vh;
+  overflow: auto;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+}
+
+.uncropped-preview-stage svg {
+  max-width: 100%;
+  height: auto;
 }

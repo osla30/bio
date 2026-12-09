@@ -631,6 +631,11 @@
     const imgData = ctx.createImageData(width, height);
     const dst = imgData.data;
 
+    const hasAlphaChannel = isRgbInput ? samplesPerPixel >= 4 : samplesPerPixel >= 2;
+    let alphaBuf = null;
+    const opaqueBgSamples = hasAlphaChannel ? [] : null;
+    const sampleStride = Math.max(1, Math.floor((width * height) / 512));
+
     for (let s = 0; s < decodedStrips.length; s++) {
       const { startRow, rows, bytes: stripBytes } = decodedStrips[s];
       const stripView = new DataView(stripBytes.buffer, stripBytes.byteOffset, stripBytes.byteLength);
@@ -646,11 +651,23 @@
               const r16 = stripView.getUint16(ptr, littleEndian);
               const g16 = stripView.getUint16(ptr + 2, littleEndian);
               const b16 = stripView.getUint16(ptr + 4, littleEndian);
+              const a16 = hasAlphaChannel ? stripView.getUint16(ptr + 6, littleEndian) : 65535;
               if (raw16) {
                 const off3 = pixIdx * 3;
                 raw16[off3] = r16;
                 raw16[off3 + 1] = g16;
                 raw16[off3 + 2] = b16;
+              }
+              if (hasAlphaChannel) {
+                if (a16 < 65535) {
+                  if (!alphaBuf) {
+                    alphaBuf = new Uint16Array(width * height);
+                    alphaBuf.fill(65535);
+                  }
+                  alphaBuf[pixIdx] = a16;
+                } else if (pixIdx % sampleStride === 0) {
+                  opaqueBgSamples.push(Math.round(0.299 * r16 + 0.587 * g16 + 0.114 * b16));
+                }
               }
               if (!hasChroma && (r16 !== g16 || g16 !== b16)) hasChroma = true;
               rVal = clamp(Math.round((r16 / previewCeiling) * 255), 0, 255);
@@ -661,6 +678,18 @@
               rVal = stripBytes[ptr];
               gVal = stripBytes[ptr + 1];
               bVal = stripBytes[ptr + 2];
+              const a8 = hasAlphaChannel ? stripBytes[ptr + 3] : 255;
+              if (hasAlphaChannel) {
+                if (a8 < 255) {
+                  if (!alphaBuf) {
+                    alphaBuf = new Uint8Array(width * height);
+                    alphaBuf.fill(255);
+                  }
+                  alphaBuf[pixIdx] = a8;
+                } else if (pixIdx % sampleStride === 0) {
+                  opaqueBgSamples.push(Math.round(0.299 * rVal + 0.587 * gVal + 0.114 * bVal));
+                }
+              }
               if (!hasChroma && (Math.abs(rVal - gVal) > 4 || Math.abs(gVal - bVal) > 4)) hasChroma = true;
               ptr += samplesPerPixel;
             }
@@ -668,16 +697,40 @@
             let gray8;
             if (bps === 16) {
               const v16 = stripView.getUint16(ptr, littleEndian);
+              const a16 = hasAlphaChannel ? stripView.getUint16(ptr + 2, littleEndian) : 65535;
               ptr += samplesPerPixel * 2;
               if (raw16) raw16[pixIdx] = v16;
+              if (hasAlphaChannel) {
+                if (a16 < 65535) {
+                  if (!alphaBuf) {
+                    alphaBuf = new Uint16Array(width * height);
+                    alphaBuf.fill(65535);
+                  }
+                  alphaBuf[pixIdx] = a16;
+                } else if (pixIdx % sampleStride === 0) {
+                  opaqueBgSamples.push(v16);
+                }
+              }
               // WhiteIsZero (photometric=0) 時 0 為白、previewCeiling 為黑，保留原始 raw16 以便 12/14/16-bit 皆正確定量與預覽
               gray8 = whiteIsZero
                 ? clamp(Math.round(((previewCeiling - Math.min(v16, previewCeiling)) / previewCeiling) * 255), 0, 255)
                 : clamp(Math.round((Math.min(v16, previewCeiling) / previewCeiling) * 255), 0, 255);
             } else {
               gray8 = stripBytes[ptr];
+              const a8 = hasAlphaChannel ? stripBytes[ptr + 1] : 255;
               ptr += samplesPerPixel;
               if (photometric === 0) gray8 = 255 - gray8;
+              if (hasAlphaChannel) {
+                if (a8 < 255) {
+                  if (!alphaBuf) {
+                    alphaBuf = new Uint8Array(width * height);
+                    alphaBuf.fill(255);
+                  }
+                  alphaBuf[pixIdx] = a8;
+                } else if (pixIdx % sampleStride === 0) {
+                  opaqueBgSamples.push(gray8);
+                }
+              }
             }
             rVal = gVal = bVal = gray8;
           }
@@ -687,6 +740,58 @@
           dst[outIdx + 3] = 255;
         }
       }
+    }
+
+    // 若帶有 Alpha 透明通道且確有半透明／透明像素，依不透明區域背景中位數正確合成，避免透明處 (RGB=0) 被誤判為極暗條帶
+    if (alphaBuf) {
+      const totalPx = width * height;
+      if (bps === 16) {
+        const bg16 = opaqueBgSamples.length ? Math.round(median(opaqueBgSamples)) : whiteIsZero ? 0 : previewCeiling;
+        for (let pixIdx = 0; pixIdx < totalPx; pixIdx++) {
+          const a16 = alphaBuf[pixIdx];
+          if (a16 >= 65535) continue;
+          const outIdx = pixIdx * 4;
+          const a = a16 / 65535;
+          if (isRgbInput) {
+            const off3 = pixIdx * 3;
+            const cr = clamp(Math.round((raw16 ? raw16[off3] : 0) * a + bg16 * (1 - a)), 0, 65535);
+            const cg = clamp(Math.round((raw16 ? raw16[off3 + 1] : 0) * a + bg16 * (1 - a)), 0, 65535);
+            const cb = clamp(Math.round((raw16 ? raw16[off3 + 2] : 0) * a + bg16 * (1 - a)), 0, 65535);
+            if (raw16) {
+              raw16[off3] = cr;
+              raw16[off3 + 1] = cg;
+              raw16[off3 + 2] = cb;
+            }
+            dst[outIdx] = clamp(Math.round((cr / previewCeiling) * 255), 0, 255);
+            dst[outIdx + 1] = clamp(Math.round((cg / previewCeiling) * 255), 0, 255);
+            dst[outIdx + 2] = clamp(Math.round((cb / previewCeiling) * 255), 0, 255);
+          } else {
+            const cv = clamp(Math.round((raw16 ? raw16[pixIdx] : 0) * a + bg16 * (1 - a)), 0, 65535);
+            if (raw16) raw16[pixIdx] = cv;
+            const g8 = whiteIsZero
+              ? clamp(Math.round(((previewCeiling - Math.min(cv, previewCeiling)) / previewCeiling) * 255), 0, 255)
+              : clamp(Math.round((Math.min(cv, previewCeiling) / previewCeiling) * 255), 0, 255);
+            dst[outIdx] = dst[outIdx + 1] = dst[outIdx + 2] = g8;
+          }
+        }
+      } else {
+        const bg8 = opaqueBgSamples.length ? Math.round(median(opaqueBgSamples)) : 255;
+        for (let pixIdx = 0; pixIdx < totalPx; pixIdx++) {
+          const a8 = alphaBuf[pixIdx];
+          if (a8 >= 255) continue;
+          const outIdx = pixIdx * 4;
+          const a = a8 / 255;
+          if (isRgbInput) {
+            dst[outIdx] = clamp(Math.round(dst[outIdx] * a + bg8 * (1 - a)), 0, 255);
+            dst[outIdx + 1] = clamp(Math.round(dst[outIdx + 1] * a + bg8 * (1 - a)), 0, 255);
+            dst[outIdx + 2] = clamp(Math.round(dst[outIdx + 2] * a + bg8 * (1 - a)), 0, 255);
+          } else {
+            const g8 = clamp(Math.round(dst[outIdx] * a + bg8 * (1 - a)), 0, 255);
+            dst[outIdx] = dst[outIdx + 1] = dst[outIdx + 2] = g8;
+          }
+        }
+      }
+      alphaBuf = null;
     }
 
     // 若 16-bit RGB 檔實際為純灰階（全圖 R===G===B），自動壓縮為單通道 Uint16Array 節省 3 倍記憶體與儲存空間
@@ -838,6 +943,10 @@
     }
 
     const isRgb = channels >= 3;
+    const hasAlpha = channels === 2 || channels === 4;
+    let alphaBuf = null;
+    const opaqueBgSamples = hasAlpha ? [] : null;
+    const sampleStride = Math.max(1, Math.floor((width * height) / 512));
     let raw16 = new Uint16Array(width * height * (isRgb ? 3 : 1));
     let hasChroma = false;
     const previewCeiling = 65535;
@@ -858,10 +967,22 @@
           const r16 = (recon[p] << 8) | recon[p + 1];
           const g16 = (recon[p + 2] << 8) | recon[p + 3];
           const b16 = (recon[p + 4] << 8) | recon[p + 5];
+          const a16 = hasAlpha ? (recon[p + 6] << 8) | recon[p + 7] : 65535;
           const off3 = pixIdx * 3;
           raw16[off3] = r16;
           raw16[off3 + 1] = g16;
           raw16[off3 + 2] = b16;
+          if (hasAlpha) {
+            if (a16 < 65535) {
+              if (!alphaBuf) {
+                alphaBuf = new Uint16Array(width * height);
+                alphaBuf.fill(65535);
+              }
+              alphaBuf[pixIdx] = a16;
+            } else if (pixIdx % sampleStride === 0) {
+              opaqueBgSamples.push(Math.round(0.299 * r16 + 0.587 * g16 + 0.114 * b16));
+            }
+          }
           if (!hasChroma && (r16 !== g16 || g16 !== b16)) hasChroma = true;
           dst[outIdx] = clamp(Math.round((Math.min(r16, previewCeiling) / previewCeiling) * 255), 0, 255);
           dst[outIdx + 1] = clamp(Math.round((Math.min(g16, previewCeiling) / previewCeiling) * 255), 0, 255);
@@ -869,7 +990,19 @@
           dst[outIdx + 3] = 255;
         } else {
           const v16 = (recon[p] << 8) | recon[p + 1];
+          const a16 = hasAlpha ? (recon[p + 2] << 8) | recon[p + 3] : 65535;
           raw16[pixIdx] = v16;
+          if (hasAlpha) {
+            if (a16 < 65535) {
+              if (!alphaBuf) {
+                alphaBuf = new Uint16Array(width * height);
+                alphaBuf.fill(65535);
+              }
+              alphaBuf[pixIdx] = a16;
+            } else if (pixIdx % sampleStride === 0) {
+              opaqueBgSamples.push(v16);
+            }
+          }
           const gray8 = clamp(Math.round((Math.min(v16, previewCeiling) / previewCeiling) * 255), 0, 255);
           dst[outIdx] = gray8;
           dst[outIdx + 1] = gray8;
@@ -877,6 +1010,34 @@
           dst[outIdx + 3] = 255;
         }
       }
+    }
+    if (alphaBuf) {
+      const totalPx = width * height;
+      const bg16 = opaqueBgSamples.length ? Math.round(median(opaqueBgSamples)) : 65535;
+      for (let pixIdx = 0; pixIdx < totalPx; pixIdx++) {
+        const a16 = alphaBuf[pixIdx];
+        if (a16 >= 65535) continue;
+        const outIdx = pixIdx * 4;
+        const a = a16 / 65535;
+        if (isRgb) {
+          const off3 = pixIdx * 3;
+          const cr = clamp(Math.round(raw16[off3] * a + bg16 * (1 - a)), 0, 65535);
+          const cg = clamp(Math.round(raw16[off3 + 1] * a + bg16 * (1 - a)), 0, 65535);
+          const cb = clamp(Math.round(raw16[off3 + 2] * a + bg16 * (1 - a)), 0, 65535);
+          raw16[off3] = cr;
+          raw16[off3 + 1] = cg;
+          raw16[off3 + 2] = cb;
+          dst[outIdx] = clamp(Math.round((cr / previewCeiling) * 255), 0, 255);
+          dst[outIdx + 1] = clamp(Math.round((cg / previewCeiling) * 255), 0, 255);
+          dst[outIdx + 2] = clamp(Math.round((cb / previewCeiling) * 255), 0, 255);
+        } else {
+          const cv = clamp(Math.round(raw16[pixIdx] * a + bg16 * (1 - a)), 0, 65535);
+          raw16[pixIdx] = cv;
+          const g8 = clamp(Math.round((cv / previewCeiling) * 255), 0, 255);
+          dst[outIdx] = dst[outIdx + 1] = dst[outIdx + 2] = g8;
+        }
+      }
+      alphaBuf = null;
     }
     let raw16Channels = isRgb ? 3 : 1;
     if (isRgb && !hasChroma) {
@@ -1190,7 +1351,7 @@
   /**
    * 將 16-bit 原始灰階矩陣做同樣的幾何旋轉/翻轉（雙線性內插），保留完整 16-bit 精度
    */
-  function transformRaw16(raw16, srcW, srcH, adj, polarity = "dark", fillMax = 65535, whiteIsZero = false) {
+  function transformRaw16(raw16, srcW, srcH, adj, polarity = "dark", fillMax = 65535, whiteIsZero = false, nearest = false) {
     const rotDeg = Number(adj?.rotate || 0) + Number(adj?.rotate90 || 0);
     const flipH = Boolean(adj?.flipH);
 
@@ -1229,18 +1390,23 @@
         if (sx >= -1e-6 && sx <= srcW - 1 + 1e-6 && sy >= -1e-6 && sy <= srcH - 1 + 1e-6) {
           const csx = clamp(sx, 0, srcW - 1);
           const csy = clamp(sy, 0, srcH - 1);
-          const x0 = Math.floor(csx);
-          const y0 = Math.floor(csy);
-          const x1 = Math.min(srcW - 1, x0 + 1);
-          const y1 = Math.min(srcH - 1, y0 + 1);
-          const fx = csx - x0;
-          const fy = csy - y0;
-          const v00 = raw16[y0 * srcW + x0];
-          const v10 = raw16[y0 * srcW + x1];
-          const v01 = raw16[y1 * srcW + x0];
-          const v11 = raw16[y1 * srcW + x1];
-          out[y * dstW + x] =
-            (v00 * (1 - fx) + v10 * fx) * (1 - fy) + (v01 * (1 - fx) + v11 * fx) * fy;
+          if (nearest) {
+            // 過曝檢測專用最近鄰取樣，避免雙線性平滑將 65535 飽和像素壓低而漏報過曝
+            out[y * dstW + x] = raw16[Math.round(csy) * srcW + Math.round(csx)];
+          } else {
+            const x0 = Math.floor(csx);
+            const y0 = Math.floor(csy);
+            const x1 = Math.min(srcW - 1, x0 + 1);
+            const y1 = Math.min(srcH - 1, y0 + 1);
+            const fx = csx - x0;
+            const fy = csy - y0;
+            const v00 = raw16[y0 * srcW + x0];
+            const v10 = raw16[y0 * srcW + x1];
+            const v01 = raw16[y1 * srcW + x0];
+            const v11 = raw16[y1 * srcW + x1];
+            out[y * dstW + x] =
+              (v00 * (1 - fx) + v10 * fx) * (1 - fy) + (v01 * (1 - fx) + v11 * fx) * fy;
+          }
         } else {
           out[y * dstW + x] = fillVal;
         }
@@ -1466,24 +1632,28 @@
       return polarity === "light" ? g : maxLevel - g;
     }
 
-    function sampleSatSignalBilinear(sx, sy) {
+    // 過曝檢測採最近鄰像素取樣，避免旋轉雙線性平滑將 255 / 65535 飽和像素壓低而漏報過曝
+    function sampleSatSignalNearest(sx, sy) {
       if (sx < -1e-6 || sx > w - 1 + 1e-6 || sy < -1e-6 || sy > h - 1 + 1e-6) return null;
       const csx = clamp(sx, 0, w - 1);
       const csy = clamp(sy, 0, h - 1);
-      const x0 = Math.floor(csx);
-      const y0 = Math.floor(csy);
-      const x1 = Math.min(w - 1, x0 + 1);
-      const y1 = Math.min(h - 1, y0 + 1);
-      const fx = csx - x0;
-      const fy = csy - y0;
-      const s00 = pixelSatSignal(x0, y0);
-      const s10 = pixelSatSignal(x1, y0);
-      const s01 = pixelSatSignal(x0, y1);
-      const s11 = pixelSatSignal(x1, y1);
-      return (s00 * (1 - fx) + s10 * fx) * (1 - fy) + (s01 * (1 - fx) + s11 * fx) * fy;
+      return pixelSatSignal(Math.round(csx), Math.round(csy));
     }
 
     const satThreshold = useNative16 ? ceiling16.satThreshold : 254; // 接近有效滿量程視為飽和過曝
+    const lockedCtxPad =
+      Number.isFinite(options.lockedCtxPad) && options.lockedCtxPad >= 0 ? Math.round(options.lockedCtxPad) : null;
+    const computeLaneCtxPad = (roiH, peakWin) => {
+      if (lockedCtxPad !== null) return lockedCtxPad;
+      const basePad =
+        bgMode === "rolling_ball"
+          ? Math.min(rollingRadius, Math.max(16, Math.round(roiH * 0.6)))
+          : Math.max(14, Math.round(roiH * 0.5));
+      const extraPad = peakWin
+        ? Math.min(Math.max(roiH * 2, 120), Math.ceil(Math.max(-peakWin.startFrac, peakWin.endFrac - 1, 0) * roiH) + 8)
+        : 0;
+      return Math.max(basePad, extraPad);
+    };
 
     // 先收集各有效泳道的原始積分與剖面（滾球曲率改以全圖固定網格動態範圍計算，與 ROI 位置完全解耦）
     const preparedLanes = rois.map((roi) => {
@@ -1498,6 +1668,10 @@
       }
 
       const angle = Number.isFinite(roi.angle) ? roi.angle : 0;
+      const peakWindow =
+        roi.peakWindow && typeof roi.peakWindow === "object" && Number.isFinite(roi.peakWindow.startFrac) && Number.isFinite(roi.peakWindow.endFrac)
+          ? roi.peakWindow
+          : null;
       const isRotated = Math.abs(angle) > 1e-4;
 
       if (isRotated) {
@@ -1537,7 +1711,24 @@
           const ly = vStart + vIdx + 0.5;
           const sx = bxC + lx * cos - ly * sin - 0.5;
           const sy = byC + lx * sin + ly * cos - 0.5;
-          return sampleSatSignalBilinear(sx, sy);
+          return sampleSatSignalNearest(sx, sy);
+        };
+
+        const rowStatsAt = (vIdx) => {
+          let sum = 0;
+          let cnt = 0;
+          let sat = 0;
+          for (let u = 0; u < roiW; u++) {
+            const sig = sampleAt(u, vIdx);
+            if (sig !== null) {
+              sum += sig;
+              cnt++;
+              // 旋轉框一律以最近鄰取樣檢查過曝，避免雙線性平均稀釋飽和像素
+              const satSig = sampleSatAt(u, vIdx);
+              if (satSig !== null && satSig >= satThreshold) sat += 1;
+            }
+          }
+          return { mean: cnt > 0 ? sum / cnt : null, validCnt: cnt, satCnt: sat };
         };
 
         const rowMeanAt = (vIdx) => {
@@ -1557,22 +1748,27 @@
         let saturatedPixels = 0;
         let area = 0;
         const rowValidCounts = new Int32Array(roiH);
+        const rowSatCounts = new Int32Array(roiH);
         const roiRowMeans = new Float64Array(roiH);
-        const needsSeparateSatSample = (!hasNative16 && channel === "luma") || hasSatData16;
         for (let v = 0; v < roiH; v++) {
           let rowSum = 0;
           let validCnt = 0;
+          let satCnt = 0;
           for (let u = 0; u < roiW; u++) {
             const sig = sampleAt(u, v);
             if (sig !== null) {
               rawSum += sig;
               rowSum += sig;
               validCnt += 1;
-              const satSig = needsSeparateSatSample ? sampleSatAt(u, v) : sig;
-              if (satSig !== null && satSig >= satThreshold) saturatedPixels += 1;
+              const satSig = sampleSatAt(u, v);
+              if (satSig !== null && satSig >= satThreshold) {
+                saturatedPixels += 1;
+                satCnt += 1;
+              }
             }
           }
           rowValidCounts[v] = validCnt;
+          rowSatCounts[v] = satCnt;
           area += validCnt;
           if (validCnt > 0) {
             const rowMean = rowSum / validCnt;
@@ -1601,19 +1797,22 @@
         const clippedPixels = Math.max(0, totalGridPixels - area);
         const clippedPct = totalGridPixels > 0 ? (clippedPixels / totalGridPixels) * 100 : 0;
 
+        const ctxPad = computeLaneCtxPad(roiH, peakWindow);
         let extMinRel = 0;
         let extMaxRel = roiH;
         let extProfile = null;
         if (bgMode === "rolling_ball") {
+          // 延伸取樣涵蓋 max(rollingRadius, ctxPad)，確保波峰視窗拖出小滾球半徑時基線仍由滾球連續運算而非水平截斷
+          const rollExtPad = Math.max(rollingRadius, ctxPad);
           const topRows = [];
-          for (let dy = 1; dy <= rollingRadius; dy++) {
+          for (let dy = 1; dy <= rollExtPad; dy++) {
             const m = rowMeanAt(-dy);
             if (m === null) break;
             topRows.push(m);
           }
           topRows.reverse();
           const botRows = [];
-          for (let dy = 0; dy < rollingRadius; dy++) {
+          for (let dy = 0; dy < rollExtPad; dy++) {
             const m = rowMeanAt(roiH + dy);
             if (m === null) break;
             botRows.push(m);
@@ -1641,6 +1840,8 @@
         return {
           isRotated: true,
           angle,
+          peakWindow,
+          ctxPad,
           y0: y0Approx,
           y1: y1Approx,
           roiW,
@@ -1649,6 +1850,7 @@
           clippedPixels,
           clippedPct,
           rowValidCounts,
+          rowSatCounts,
           rawSum,
           saturatedPixels,
           roiRowMeans,
@@ -1657,6 +1859,7 @@
           extProfile,
           sampleAt,
           rowMeanAt,
+          rowStatsAt,
         };
       }
 
@@ -1698,24 +1901,33 @@
       let rawSum = 0;
       let saturatedPixels = 0;
       const roiRowMeans = new Float64Array(roiH);
+      const roiRowSatCounts = new Int32Array(roiH);
       for (let y = y0; y < y1; y++) {
         let rowSum = 0;
+        let satCnt = 0;
         for (let x = x0; x < x1; x++) {
           const sig = pixelSignal(x, y);
           rawSum += sig;
           rowSum += sig;
-          if (pixelSatSignal(x, y) >= satThreshold) saturatedPixels += 1;
+          if (pixelSatSignal(x, y) >= satThreshold) {
+            saturatedPixels += 1;
+            satCnt += 1;
+          }
         }
         const rowMean = rowSum / roiW;
         roiRowMeans[y - y0] = rowMean;
+        roiRowSatCounts[y - y0] = satCnt;
       }
 
+      const ctxPad = computeLaneCtxPad(roiH, peakWindow);
       let extTop = y0;
       let extBot = y1;
       let extProfile = null;
       if (bgMode === "rolling_ball") {
-        extTop = Math.max(0, y0 - rollingRadius);
-        extBot = Math.min(h, y1 + rollingRadius);
+        // 延伸取樣涵蓋 max(rollingRadius, ctxPad)，確保波峰視窗拖出小滾球半徑時基線仍由滾球連續運算而非水平截斷
+        const rollExtPad = Math.max(rollingRadius, ctxPad);
+        extTop = Math.max(0, y0 - rollExtPad);
+        extBot = Math.min(h, y1 + rollExtPad);
         const extLen = extBot - extTop;
         extProfile = new Float64Array(extLen);
         for (let y = extTop; y < extBot; y++) {
@@ -1731,7 +1943,7 @@
         }
       }
 
-      return { isRotated: false, x0, y0, x1, y1, roiW, roiH, area, clippedPixels, clippedPct, outOfBoundsWarning, rawSum, saturatedPixels, roiRowMeans, extTop, extBot, extProfile };
+      return { isRotated: false, peakWindow, ctxPad, x0, y0, x1, y1, roiW, roiH, area, clippedPixels, clippedPct, outOfBoundsWarning, rawSum, saturatedPixels, roiRowMeans, roiRowSatCounts, extTop, extBot, extProfile };
     });
 
     let rollingScale =
@@ -1739,21 +1951,148 @@
         ? options.rollingScale
         : maxLevel / 255;
     if (bgMode === "rolling_ball" && !(Number.isFinite(options.rollingScale) && options.rollingScale > 0) && w > 0 && h > 0) {
-      // 後備：若未由呼叫端提供未旋轉原圖的 rollingScale，則以全圖固定網格動態範圍 (P99.8 − P05) 計算
+      // 後備：若未由呼叫端提供未旋轉原圖的 rollingScale，則排除最外圈 5% 膜邊界漏光並以穩健動態範圍 (P99.0 − P05) 計算
       const imgSamples = [];
-      const sxStep = Math.max(1, Math.floor(w / 80));
-      const syStep = Math.max(1, Math.floor(h / 48));
-      for (let sy = 0; sy < h; sy += syStep) {
-        for (let sx = 0; sx < w; sx += sxStep) {
+      const xStart = w >= 20 ? Math.floor(w * 0.05) : 0;
+      const xEnd = w >= 20 ? Math.ceil(w * 0.95) : w;
+      const yStart = h >= 20 ? Math.floor(h * 0.05) : 0;
+      const yEnd = h >= 20 ? Math.ceil(h * 0.95) : h;
+      const sxStep = Math.max(1, Math.floor((xEnd - xStart) / 80));
+      const syStep = Math.max(1, Math.floor((yEnd - yStart) / 48));
+      for (let sy = yStart; sy < yEnd; sy += syStep) {
+        for (let sx = xStart; sx < xEnd; sx += sxStep) {
           imgSamples.push(pixelSignal(sx, sy));
         }
       }
       if (imgSamples.length) {
         imgSamples.sort((a, b) => a - b);
         const p05 = imgSamples[Math.floor((imgSamples.length - 1) * 0.05)];
-        const p998 = imgSamples[Math.floor((imgSamples.length - 1) * 0.998)];
-        rollingScale = Math.max(1, maxLevel * 0.05, p998 - p05) / 255;
+        const p99 = imgSamples[Math.floor((imgSamples.length - 1) * 0.99)];
+        rollingScale = Math.max(1, maxLevel * 0.05, p99 - p05) / 255;
       }
+    }
+
+    function applyBandPeakWindow(params) {
+      const {
+        peakWindow,
+        viewSignal,
+        viewRowValidCounts,
+        viewRowSatCounts,
+        roiOffset,
+        roiH,
+        roiBaseline,
+        viewBaseline,
+        defaultArea,
+        defaultRawSum,
+        defaultNetSum,
+        defaultBgMean,
+        defaultSatPixels,
+        defaultPeakSignal,
+      } = params;
+      if (!peakWindow) {
+        return {
+          area: defaultArea,
+          rawSum: defaultRawSum,
+          netSum: defaultNetSum,
+          bgMean: defaultBgMean,
+          saturatedPixels: defaultSatPixels,
+          peakSignal: defaultPeakSignal,
+          segStart: roiOffset,
+          segLen: roiH,
+          segBaseline: roiBaseline,
+          hasPeakWindow: false,
+          hasCustomBaseStart: false,
+          hasCustomBaseEnd: false,
+          useBlotBg: true,
+        };
+      }
+      const viewLen = viewSignal.length;
+      const span = Math.max(1, roiH - 1);
+      const rawS = roiOffset + Math.round(peakWindow.startFrac * span);
+      const rawE = roiOffset + Math.round(peakWindow.endFrac * span);
+      const segStart = clamp(Math.min(rawS, rawE), 0, Math.max(0, viewLen - 2));
+      const segEnd = clamp(Math.max(rawS, rawE), Math.min(viewLen - 1, segStart + 1), Math.max(0, viewLen - 1));
+      const segLen = Math.max(1, segEnd - segStart + 1);
+      const segBaseline = new Array(segLen);
+
+      let segArea = 0;
+      let segRawSum = 0;
+      let segSatPixels = 0;
+      let segPeakSignal = 0;
+      for (let k = segStart; k <= segEnd; k++) {
+        const cnt = viewRowValidCounts[k] || 0;
+        segArea += cnt;
+        if (cnt > 0) {
+          segRawSum += viewSignal[k] * cnt;
+          segSatPixels += viewRowSatCounts[k] || 0;
+          if (viewSignal[k] > segPeakSignal) segPeakSignal = viewSignal[k];
+        }
+      }
+
+      const useBlotBg = Boolean(peakWindow.useBlotBg);
+      let hasCustomBaseStart = false;
+      let hasCustomBaseEnd = false;
+      let bgAcc = 0;
+      let netAcc = 0;
+
+      if (!useBlotBg) {
+        hasCustomBaseStart = Number.isFinite(peakWindow.baseStartFrac);
+        hasCustomBaseEnd = Number.isFinite(peakWindow.baseEndFrac);
+        const yStart = hasCustomBaseStart ? clamp(peakWindow.baseStartFrac, 0, 1.05) * maxLevel : viewSignal[segStart];
+        const yEnd = hasCustomBaseEnd ? clamp(peakWindow.baseEndFrac, 0, 1.05) * maxLevel : viewSignal[segEnd];
+        for (let i = 0; i < segLen; i++) {
+          const frac = segLen > 1 ? i / (segLen - 1) : 0.5;
+          const bVal = yStart + (yEnd - yStart) * frac;
+          segBaseline[i] = bVal;
+          const cnt = viewRowValidCounts[segStart + i] || 0;
+          if (cnt > 0) {
+            bgAcc += bVal * cnt;
+            netAcc += (viewSignal[segStart + i] - bVal) * cnt;
+          }
+        }
+      } else {
+        const b0 = roiBaseline.length ? roiBaseline[0] : 0;
+        const b1 = roiBaseline.length ? roiBaseline[roiBaseline.length - 1] : 0;
+        for (let i = 0; i < segLen; i++) {
+          const k = segStart + i;
+          let bVal;
+          if (bgMode === "rolling_ball" && viewBaseline) {
+            bVal = viewBaseline[k] ?? 0;
+          } else if (bgMode === "none") {
+            bVal = 0;
+          } else if (roiH > 1) {
+            bVal = clamp(b0 + (b1 - b0) * ((k - roiOffset) / (roiH - 1)), 0, maxLevel);
+          } else {
+            bVal = b0;
+          }
+          segBaseline[i] = bVal;
+          const cnt = viewRowValidCounts[k] || 0;
+          if (cnt > 0) {
+            bgAcc += bVal * cnt;
+            if (bgMode === "rolling_ball") {
+              netAcc += Math.max(0, viewSignal[k] - bVal) * cnt;
+            } else {
+              netAcc += (viewSignal[k] - bVal) * cnt;
+            }
+          }
+        }
+      }
+
+      return {
+        area: segArea,
+        rawSum: segRawSum,
+        netSum: Math.max(0, netAcc),
+        bgMean: segArea > 0 ? bgAcc / segArea : 0,
+        saturatedPixels: segSatPixels,
+        peakSignal: segPeakSignal,
+        segStart,
+        segLen,
+        segBaseline,
+        hasPeakWindow: true,
+        hasCustomBaseStart,
+        hasCustomBaseEnd,
+        useBlotBg,
+      };
     }
 
     return preparedLanes.map((lane) => {
@@ -1761,6 +2100,8 @@
 
       if (lane.isRotated) {
         const {
+          peakWindow,
+          ctxPad,
           y0,
           y1,
           roiW,
@@ -1769,6 +2110,7 @@
           clippedPixels,
           clippedPct,
           rowValidCounts,
+          rowSatCounts,
           rawSum,
           saturatedPixels,
           roiRowMeans,
@@ -1776,24 +2118,43 @@
           extMaxRel,
           extProfile,
           sampleAt,
-          rowMeanAt,
+          rowStatsAt,
         } = lane;
-        const saturatedPct = area > 0 ? (saturatedPixels / area) * 100 : 0;
+        if (area === 0) {
+          return {
+            area: 0,
+            roiW: 0,
+            clippedPixels,
+            clippedPct: 100,
+            outOfBoundsWarning: true,
+            bitDepth: useNative16 ? ceiling16.effectiveBits : 8,
+            native16Bit: useNative16,
+            bgMean: 0,
+            rawIntDen: 0,
+            netIntDen: 0,
+            meanSignal: 0,
+            saturatedPixels: 0,
+            saturatedPct: 0,
+            zeroNetWarning: false,
+            hasPeakWindow: false,
+            hasCustomBaseline: false,
+            profile: null,
+          };
+        }
         const outOfBoundsWarning = clippedPct >= 5;
-        const ctxPad =
-          bgMode === "rolling_ball"
-            ? Math.min(rollingRadius, Math.max(12, Math.round(roiH * 0.55)))
-            : Math.max(8, Math.round(roiH * 0.35));
 
         let viewMinRel = 0;
         let viewMaxRel = roiH;
         let viewSignal;
+        let viewRowValidCounts;
+        let viewRowSatCounts;
         const roiBaseline = new Array(roiH);
         let viewBaseline = null;
         let netSum = rawSum;
         let bgMean = 0;
 
         if (bgMode === "rolling_ball") {
+          // extProfile 已涵蓋 max(rollingRadius, ctxPad)，故 bgCurve 全程皆為連續滾球包絡線
           const bgCurve = rollingBall1D(extProfile, rollingRadius, rollingScale);
           let bgAcc = 0;
           let netAcc = 0;
@@ -1811,48 +2172,100 @@
           const viewLen = viewMaxRel - viewMinRel;
           viewSignal = new Array(viewLen);
           viewBaseline = new Array(viewLen);
+          viewRowValidCounts = new Int32Array(viewLen);
+          viewRowSatCounts = new Int32Array(viewLen);
           for (let v = viewMinRel; v < viewMaxRel; v++) {
             const idx = v - extMinRel;
-            viewSignal[v - viewMinRel] = extProfile[idx];
-            viewBaseline[v - viewMinRel] = bgCurve[idx];
+            const k = v - viewMinRel;
+            viewSignal[k] = extProfile[idx];
+            viewBaseline[k] = bgCurve[idx];
+            if (v >= 0 && v < roiH) {
+              viewRowValidCounts[k] = rowValidCounts[v];
+              viewRowSatCounts[k] = rowSatCounts[v];
+            } else if (peakWindow) {
+              const st = rowStatsAt(v);
+              viewRowValidCounts[k] = st.validCnt;
+              viewRowSatCounts[k] = st.satCnt;
+            } else {
+              viewRowValidCounts[k] = roiW;
+              viewRowSatCounts[k] = 0;
+            }
           }
           bgMean = area > 0 ? bgAcc / area : 0;
           netSum = netAcc;
         } else {
           const topCtx = [];
+          const topValid = [];
+          const topSat = [];
           for (let dy = 1; dy <= ctxPad; dy++) {
-            const m = rowMeanAt(-dy);
-            if (m === null) break;
-            topCtx.push(m);
+            const st = rowStatsAt(-dy);
+            if (st.mean === null) break;
+            topCtx.push(st.mean);
+            topValid.push(st.validCnt);
+            topSat.push(st.satCnt);
           }
           topCtx.reverse();
+          topValid.reverse();
+          topSat.reverse();
           const botCtx = [];
+          const botValid = [];
+          const botSat = [];
           for (let dy = 0; dy < ctxPad; dy++) {
-            const m = rowMeanAt(roiH + dy);
-            if (m === null) break;
-            botCtx.push(m);
+            const st = rowStatsAt(roiH + dy);
+            if (st.mean === null) break;
+            botCtx.push(st.mean);
+            botValid.push(st.validCnt);
+            botSat.push(st.satCnt);
           }
           viewMinRel = -topCtx.length;
           viewMaxRel = roiH + botCtx.length;
           viewSignal = [...topCtx, ...Array.from(roiRowMeans), ...botCtx];
+          viewRowValidCounts = [...topValid, ...Array.from(rowValidCounts), ...botValid];
+          viewRowSatCounts = [...topSat, ...Array.from(rowSatCounts), ...botSat];
 
           if (bgMode === "profile_baseline") {
             const topEdge = [];
             const botEdge = [];
-            const edgeBand = 2;
-            for (let u = 0; u < roiW; u++) {
-              for (let dy = 1; dy <= edgeBand; dy++) {
+            const edgeBand = clamp(Math.round(roiH * 0.05), 2, 5);
+            let topRelSum = 0;
+            let topRelCnt = 0;
+            let botRelSum = 0;
+            let botRelCnt = 0;
+            for (let dy = 1; dy <= edgeBand; dy++) {
+              let topRowHit = false;
+              let botRowHit = false;
+              for (let u = 0; u < roiW; u++) {
                 const tv = sampleAt(u, -dy);
-                if (tv !== null) topEdge.push(tv);
+                if (tv !== null) {
+                  topEdge.push(tv);
+                  topRowHit = true;
+                }
                 const bv = sampleAt(u, roiH - 1 + dy);
-                if (bv !== null) botEdge.push(bv);
+                if (bv !== null) {
+                  botEdge.push(bv);
+                  botRowHit = true;
+                }
+              }
+              if (topRowHit) {
+                topRelSum += -dy;
+                topRelCnt++;
+              }
+              if (botRowHit) {
+                botRelSum += roiH - 1 + dy;
+                botRelCnt++;
               }
             }
             let topBg;
             let botBg;
+            let useCenterInterp = false;
+            let topCenterV = -1.5;
+            let botCenterV = roiH + 0.5;
             if (topEdge.length && botEdge.length) {
               topBg = median(topEdge);
               botBg = median(botEdge);
+              topCenterV = topRelCnt > 0 ? topRelSum / topRelCnt : -(edgeBand + 1) / 2;
+              botCenterV = botRelCnt > 0 ? botRelSum / botRelCnt : roiH - 1 + (edgeBand + 1) / 2;
+              useCenterInterp = botCenterV > topCenterV + 1e-6;
             } else if (topEdge.length) {
               topBg = botBg = median(topEdge);
             } else if (botEdge.length) {
@@ -1875,7 +2288,11 @@
             let bgAcc = 0;
             let netAcc = 0;
             for (let v = 0; v < roiH; v++) {
-              const frac = roiH > 1 ? v / (roiH - 1) : 0.5;
+              const frac = useCenterInterp
+                ? (v - topCenterV) / (botCenterV - topCenterV)
+                : roiH > 1
+                  ? v / (roiH - 1)
+                  : 0.5;
               const base = topBg + (botBg - topBg) * frac;
               roiBaseline[v] = base;
               const cnt = rowValidCounts[v];
@@ -1921,41 +2338,71 @@
           }
         }
 
-        let peakSignal = 0;
+        let defaultPeakSignal = 0;
         for (let i = 0; i < roiH; i++) {
-          if (rowValidCounts[i] > 0 && roiRowMeans[i] > peakSignal) peakSignal = roiRowMeans[i];
+          if (rowValidCounts[i] > 0 && roiRowMeans[i] > defaultPeakSignal) defaultPeakSignal = roiRowMeans[i];
         }
 
-        const roundedRaw = Math.round(rawSum);
-        const roundedNet = Math.round(netSum);
-        const zeroNetWarning = Boolean(bgMode !== "none" && roundedNet === 0 && roundedRaw > 0);
         const roiOffset = -viewMinRel;
         const viewTop = Math.max(0, y0 + viewMinRel);
+        const seg = applyBandPeakWindow({
+          peakWindow,
+          viewSignal,
+          viewRowValidCounts,
+          viewRowSatCounts,
+          roiOffset,
+          roiH,
+          roiBaseline,
+          viewBaseline,
+          defaultArea: area,
+          defaultRawSum: rawSum,
+          defaultNetSum: netSum,
+          defaultBgMean: bgMean,
+          defaultSatPixels: saturatedPixels,
+          defaultPeakSignal,
+        });
+
+        const finalSatPct = seg.area > 0 ? (seg.saturatedPixels / seg.area) * 100 : 0;
+        const roundedRaw = Math.round(seg.rawSum);
+        const roundedNet = Math.round(seg.netSum);
+        const zeroNetWarning = Boolean((bgMode !== "none" || (seg.hasPeakWindow && !seg.useBlotBg)) && roundedNet === 0 && roundedRaw > 0);
 
         return {
-          area,
+          area: seg.area,
+          roiW,
           clippedPixels,
           clippedPct,
           outOfBoundsWarning,
           bitDepth: useNative16 ? ceiling16.effectiveBits : 8,
           native16Bit: useNative16,
-          bgMean,
+          bgMean: seg.bgMean,
           rawIntDen: roundedRaw,
           netIntDen: roundedNet,
-          meanSignal: area ? netSum / area : 0,
-          saturatedPixels,
-          saturatedPct,
+          meanSignal: seg.area ? seg.netSum / seg.area : 0,
+          saturatedPixels: seg.saturatedPixels,
+          saturatedPct: finalSatPct,
           zeroNetWarning,
+          hasPeakWindow: seg.hasPeakWindow,
+          hasCustomBaseline: Boolean(seg.hasPeakWindow && !seg.useBlotBg && (seg.hasCustomBaseStart || seg.hasCustomBaseEnd)),
+          peakBaselineMode: !seg.hasPeakWindow ? null : seg.useBlotBg ? "blot_bg" : "local_linear",
           profile: {
             signal: viewSignal,
-            baseline: roiBaseline,
+            baseline: seg.segBaseline,
+            roiBaseline,
             extBaseline: viewBaseline,
             roiOffset,
             roiLen: roiH,
+            segStart: seg.segStart,
+            segLen: seg.segLen,
+            hasPeakWindow: seg.hasPeakWindow,
+            hasCustomBaseStart: seg.hasCustomBaseStart,
+            hasCustomBaseEnd: seg.hasCustomBaseEnd,
+            useBlotBg: seg.useBlotBg,
             viewTop,
+            ctxPad,
             y0,
             y1,
-            peakSignal,
+            peakSignal: seg.peakSignal,
             maxLevel,
             satThreshold,
             bgMode,
@@ -1966,6 +2413,7 @@
       if (lane.isTotalOob) {
         return {
           area: 0,
+          roiW: 0,
           clippedPixels: lane.clippedPixels,
           clippedPct: 100,
           outOfBoundsWarning: true,
@@ -1978,18 +2426,15 @@
           saturatedPixels: 0,
           saturatedPct: 0,
           zeroNetWarning: false,
+          hasPeakWindow: false,
+          hasCustomBaseline: false,
           profile: null,
         };
       }
 
-      const { x0, y0, x1, y1, roiW, roiH, area, rawSum, saturatedPixels, roiRowMeans, extTop, extProfile } = lane;
-      const saturatedPct = area > 0 ? (saturatedPixels / area) * 100 : 0;
+      const { peakWindow, ctxPad, x0, y0, x1, y1, roiW, roiH, area, rawSum, saturatedPixels, roiRowMeans, roiRowSatCounts, extTop, extProfile } = lane;
 
-      // 建立含 ROI 上下外緣脈絡的 1D 垂直剖面供輪廓預覽使用
-      const ctxPad =
-        bgMode === "rolling_ball"
-          ? Math.min(rollingRadius, Math.max(12, Math.round(roiH * 0.55)))
-          : Math.max(8, Math.round(roiH * 0.35));
+      // 建立含 ROI 上下外緣脈絡的 1D 垂直剖面供輪廓預覽與波峰層級（Band-level）精細分割使用
       const viewTop = Math.max(0, y0 - ctxPad);
       const viewBot = Math.min(h, y1 + ctxPad);
       const viewLen = viewBot - viewTop;
@@ -1998,6 +2443,8 @@
       let netSum = rawSum;
       let bgMean = 0;
       const viewSignal = new Array(viewLen);
+      const viewRowValidCounts = new Int32Array(viewLen);
+      const viewRowSatCounts = new Int32Array(viewLen);
       const roiBaseline = new Array(roiH);
       let viewBaseline = null;
 
@@ -2013,47 +2460,86 @@
         }
         viewBaseline = new Array(viewLen);
         for (let y = viewTop; y < viewBot; y++) {
-          const idx = y - extTop;
-          viewSignal[y - viewTop] = extProfile[idx];
-          viewBaseline[y - viewTop] = bgCurve[idx];
+          const k = y - viewTop;
+          viewRowValidCounts[k] = roiW;
+          if (y >= extTop && y < extTop + extProfile.length) {
+            const idx = y - extTop;
+            viewSignal[k] = extProfile[idx];
+            viewBaseline[k] = bgCurve[idx];
+          } else {
+            let rowSum = 0;
+            for (let x = x0; x < x1; x++) rowSum += pixelSignal(x, y);
+            viewSignal[k] = rowSum / roiW;
+            viewBaseline[k] = y < extTop ? bgCurve[0] : bgCurve[bgCurve.length - 1];
+          }
+          if (y >= y0 && y < y1) {
+            viewRowSatCounts[k] = roiRowSatCounts[y - y0];
+          } else if (peakWindow) {
+            let sCnt = 0;
+            for (let x = x0; x < x1; x++) {
+              if (pixelSatSignal(x, y) >= satThreshold) sCnt += 1;
+            }
+            viewRowSatCounts[k] = sCnt;
+          }
         }
         bgMean = bgAcc / roiH;
         netSum = netAcc;
       } else {
-        // 非滾球模式：填入外緣上下文剖面
+        // 非滾球模式：填入外緣上下文剖面與每列過曝計數
         for (let y = viewTop; y < viewBot; y++) {
+          const k = y - viewTop;
+          viewRowValidCounts[k] = roiW;
           if (y >= y0 && y < y1) {
-            viewSignal[y - viewTop] = roiRowMeans[y - y0];
+            viewSignal[k] = roiRowMeans[y - y0];
+            viewRowSatCounts[k] = roiRowSatCounts[y - y0];
           } else {
             let rowSum = 0;
-            for (let x = x0; x < x1; x++) rowSum += pixelSignal(x, y);
-            viewSignal[y - viewTop] = rowSum / roiW;
+            let sCnt = 0;
+            for (let x = x0; x < x1; x++) {
+              rowSum += pixelSignal(x, y);
+              if (peakWindow && pixelSatSignal(x, y) >= satThreshold) sCnt += 1;
+            }
+            viewSignal[k] = rowSum / roiW;
+            viewRowSatCounts[k] = sCnt;
           }
         }
 
         if (bgMode === "profile_baseline") {
-          // ROI 上下緣線性基線扣除：僅採集圖片範圍內的上下外緣（dy=1..edgeBand）中位數連線，
-          // 避免 ROI 貼齊圖片邊界時誤把 ROI 內部條帶像素拉入背景估計
           const topEdge = [];
           const botEdge = [];
-          const edgeBand = 2;
-          for (let x = x0; x < x1; x++) {
-            for (let dy = 1; dy <= edgeBand; dy++) {
-              if (y0 - dy >= 0) topEdge.push(pixelSignal(x, y0 - dy));
-              if (y1 - 1 + dy < h) botEdge.push(pixelSignal(x, y1 - 1 + dy));
+          const edgeBand = clamp(Math.round(roiH * 0.05), 2, 5);
+          let topYSum = 0;
+          let topYCnt = 0;
+          let botYSum = 0;
+          let botYCnt = 0;
+          for (let dy = 1; dy <= edgeBand; dy++) {
+            if (y0 - dy >= 0) {
+              topYSum += y0 - dy;
+              topYCnt++;
+              for (let x = x0; x < x1; x++) topEdge.push(pixelSignal(x, y0 - dy));
+            }
+            if (y1 - 1 + dy < h) {
+              botYSum += y1 - 1 + dy;
+              botYCnt++;
+              for (let x = x0; x < x1; x++) botEdge.push(pixelSignal(x, y1 - 1 + dy));
             }
           }
           let topBg;
           let botBg;
+          let useCenterInterp = false;
+          let topCenterY = y0 - 1.5;
+          let botCenterY = y1 + 0.5;
           if (topEdge.length && botEdge.length) {
             topBg = median(topEdge);
             botBg = median(botEdge);
+            topCenterY = topYCnt > 0 ? topYSum / topYCnt : y0 - (edgeBand + 1) / 2;
+            botCenterY = botYCnt > 0 ? botYSum / botYCnt : y1 - 1 + (edgeBand + 1) / 2;
+            useCenterInterp = botCenterY > topCenterY + 1e-6;
           } else if (topEdge.length) {
             topBg = botBg = median(topEdge);
           } else if (botEdge.length) {
             topBg = botBg = median(botEdge);
           } else {
-            // ROI 同時貼齊圖片上下邊界、兩側均無外部像素時，改取 ROI 內最低 10% 訊號中位數作為平坦基線
             const inner = [];
             for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) inner.push(pixelSignal(x, y));
             inner.sort((a, b) => a - b);
@@ -2062,17 +2548,19 @@
           let bgAcc = 0;
           let netAcc = 0;
           for (let y = y0; y < y1; y++) {
-            const frac = roiH > 1 ? (y - y0) / (roiH - 1) : 0.5;
+            const frac = useCenterInterp
+              ? (y - topCenterY) / (botCenterY - topCenterY)
+              : roiH > 1
+                ? (y - y0) / (roiH - 1)
+                : 0.5;
             const base = topBg + (botBg - topBg) * frac;
             bgAcc += base;
             roiBaseline[y - y0] = base;
-            // 先累加有號差值再於總和截斷為 0，避免空白/弱訊號泳道因逐列截斷產生系統性正底噪偏差
             netAcc += (roiRowMeans[y - y0] - base) * roiW;
           }
           bgMean = bgAcc / roiH;
           netSum = Math.max(0, netAcc);
         } else if (bgMode === "local_border" || bgMode === "border") {
-          // Bio-Rad 局部邊緣背景中位數扣除：先以總面積扣除背景再截斷為 0，避免逐像素截斷造成雜訊正偏差
           const bgSamples = [];
           const pad = 3;
           for (let x = x0; x < x1; x++) {
@@ -2082,7 +2570,6 @@
             }
           }
           if (!bgSamples.length) {
-            // ROI 貼近影像邊緣、外圍無像素可取樣時，改用 ROI 內最低 10% 訊號的中位數作為背景，避免靜默不扣背景
             const inner = [];
             for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) inner.push(pixelSignal(x, y));
             inner.sort((a, b) => a - b);
@@ -2097,39 +2584,69 @@
         }
       }
 
-      let peakSignal = 0;
+      let defaultPeakSignal = 0;
       for (let i = 0; i < roiH; i++) {
-        if (roiRowMeans[i] > peakSignal) peakSignal = roiRowMeans[i];
+        if (roiRowMeans[i] > defaultPeakSignal) defaultPeakSignal = roiRowMeans[i];
       }
 
-      const roundedRaw = Math.round(rawSum);
-      const roundedNet = Math.round(netSum);
-      const zeroNetWarning = Boolean(bgMode !== "none" && roundedNet === 0 && roundedRaw > 0);
+      const seg = applyBandPeakWindow({
+        peakWindow,
+        viewSignal,
+        viewRowValidCounts,
+        viewRowSatCounts,
+        roiOffset,
+        roiH,
+        roiBaseline,
+        viewBaseline,
+        defaultArea: area,
+        defaultRawSum: rawSum,
+        defaultNetSum: netSum,
+        defaultBgMean: bgMean,
+        defaultSatPixels: saturatedPixels,
+        defaultPeakSignal,
+      });
+
+      const finalSatPct = seg.area > 0 ? (seg.saturatedPixels / seg.area) * 100 : 0;
+      const roundedRaw = Math.round(seg.rawSum);
+      const roundedNet = Math.round(seg.netSum);
+      const zeroNetWarning = Boolean((bgMode !== "none" || (seg.hasPeakWindow && !seg.useBlotBg)) && roundedNet === 0 && roundedRaw > 0);
 
       return {
-        area,
+        area: seg.area,
+        roiW,
         clippedPixels: lane.clippedPixels || 0,
         clippedPct: lane.clippedPct || 0,
         outOfBoundsWarning: Boolean(lane.outOfBoundsWarning),
         bitDepth: useNative16 ? ceiling16.effectiveBits : 8,
         native16Bit: useNative16,
-        bgMean,
+        bgMean: seg.bgMean,
         rawIntDen: roundedRaw,
         netIntDen: roundedNet,
-        meanSignal: area ? netSum / area : 0,
-        saturatedPixels,
-        saturatedPct,
+        meanSignal: seg.area ? seg.netSum / seg.area : 0,
+        saturatedPixels: seg.saturatedPixels,
+        saturatedPct: finalSatPct,
         zeroNetWarning,
+        hasPeakWindow: seg.hasPeakWindow,
+        hasCustomBaseline: Boolean(seg.hasPeakWindow && !seg.useBlotBg && (seg.hasCustomBaseStart || seg.hasCustomBaseEnd)),
+        peakBaselineMode: !seg.hasPeakWindow ? null : seg.useBlotBg ? "blot_bg" : "local_linear",
         profile: {
           signal: viewSignal,
-          baseline: roiBaseline,
+          baseline: seg.segBaseline,
+          roiBaseline,
           extBaseline: viewBaseline,
           roiOffset,
           roiLen: roiH,
+          segStart: seg.segStart,
+          segLen: seg.segLen,
+          hasPeakWindow: seg.hasPeakWindow,
+          hasCustomBaseStart: seg.hasCustomBaseStart,
+          hasCustomBaseEnd: seg.hasCustomBaseEnd,
+          useBlotBg: seg.useBlotBg,
           viewTop,
+          ctxPad,
           y0,
           y1,
-          peakSignal,
+          peakSignal: seg.peakSignal,
           maxLevel,
           satThreshold,
           bgMode,
@@ -2147,13 +2664,13 @@
   }
 
   /**
-   * 繪製泳道垂直輪廓與基線扣除 SVG（支援單道放大檢視與全泳道縮圖模式）
+   * 繪製泳道垂直輪廓與基線扣除 SVG（支援單道放大檢視、波峰層級 Band-level 手動拖拉把手與全泳道縮圖模式）
    */
   function renderLaneProfileSvg(quantItem, options = {}) {
     const prof = quantItem && quantItem.profile;
     const compact = Boolean(options.compact);
-    const W = compact ? 196 : 680;
-    const H = compact ? 96 : 216;
+    const W = compact ? 196 : 700;
+    const H = compact ? 96 : 234;
     if (!prof || !Array.isArray(prof.signal) || !prof.signal.length) {
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#ffffff"/><text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="11" fill="#94a3b8">無輪廓資料</text></svg>`;
     }
@@ -2165,6 +2682,11 @@
     const roiStart = clamp(prof.roiOffset || 0, 0, Math.max(0, n - 1));
     const roiLen = Math.max(1, Math.min(prof.roiLen || base.length || 1, n - roiStart));
     const roiEnd = roiStart + roiLen - 1;
+
+    const hasPeakWindow = Boolean(prof.hasPeakWindow);
+    const segStart = clamp(Number.isFinite(prof.segStart) ? prof.segStart : roiStart, 0, Math.max(0, n - 1));
+    const segLen = Math.max(1, Math.min(Number.isFinite(prof.segLen) ? prof.segLen : roiLen, n - segStart));
+    const segEnd = segStart + segLen - 1;
 
     const showSatLine = (quantItem.saturatedPixels || 0) > 0 || prof.peakSignal >= prof.satThreshold * 0.88;
     let localMax = 1;
@@ -2179,8 +2701,8 @@
 
     const hasDetailTitle = !compact && Boolean(options.laneTitle);
     const padL = compact ? 8 : 56;
-    const padR = compact ? 8 : 18;
-    const padT = compact ? 8 : hasDetailTitle ? 42 : 26;
+    const padR = compact ? 8 : 20;
+    const padT = compact ? 8 : hasDetailTitle ? 48 : 32;
     const padB = compact ? 14 : 30;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
@@ -2188,8 +2710,12 @@
     const xOf = (idx) => padL + (n > 1 ? (idx / (n - 1)) * plotW : plotW / 2);
     const yOf = (val) => padT + plotH - clamp(val / Math.max(1e-9, yMax), 0, 1.04) * plotH;
 
+    const interactiveAttrs = !compact
+      ? ` data-profile-interactive="1" data-pad-l="${padL}" data-plot-w="${plotW}" data-pad-t="${padT}" data-plot-h="${plotH}" data-n="${n}" data-roi-offset="${roiStart}" data-roi-len="${roiLen}" data-ctx-pad="${Number.isFinite(prof.ctxPad) ? prof.ctxPad : ""}" data-seg-start="${segStart}" data-seg-end="${segEnd}" data-ymax="${yMax.toFixed(6)}" data-max-level="${prof.maxLevel}" data-w="${W}" data-h="${H}"`
+      : "";
+
     const parts = [];
-    parts.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" class="${compact ? "profile-mini-svg" : "profile-detail-svg"}">`);
+    parts.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" class="${compact ? "profile-mini-svg" : "profile-detail-svg"}"${interactiveAttrs}>`);
     parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff" rx="6"/>`);
 
     // 淡灰背景格線（詳細模式）
@@ -2203,23 +2729,36 @@
       }
     }
 
-    // ROI 範圍淡底與邊界虛線
+    // 原始 ROI 範圍標記（若有波峰分割則以較淡灰虛線區隔 ROI 框與實際波峰積分區間）
     const rx0 = xOf(roiStart);
     const rx1 = xOf(roiEnd);
-    parts.push(`<rect x="${rx0.toFixed(1)}" y="${padT}" width="${Math.max(1, rx1 - rx0).toFixed(1)}" height="${plotH}" fill="rgba(15, 118, 110, 0.05)"/>`);
-    parts.push(`<line x1="${rx0.toFixed(1)}" y1="${padT}" x2="${rx0.toFixed(1)}" y2="${padT + plotH}" stroke="#0d9488" stroke-width="1" stroke-dasharray="3 3" opacity="0.7"/>`);
-    parts.push(`<line x1="${rx1.toFixed(1)}" y1="${padT}" x2="${rx1.toFixed(1)}" y2="${padT + plotH}" stroke="#0d9488" stroke-width="1" stroke-dasharray="3 3" opacity="0.7"/>`);
+    const sx0 = xOf(segStart);
+    const sx1 = xOf(segEnd);
+    if (hasPeakWindow) {
+      parts.push(`<rect x="${rx0.toFixed(1)}" y="${padT}" width="${Math.max(1, rx1 - rx0).toFixed(1)}" height="${plotH}" fill="rgba(148, 163, 184, 0.06)"/>`);
+      parts.push(`<line x1="${rx0.toFixed(1)}" y1="${padT}" x2="${rx0.toFixed(1)}" y2="${padT + plotH}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="2 3" opacity="0.75"/>`);
+      parts.push(`<line x1="${rx1.toFixed(1)}" y1="${padT}" x2="${rx1.toFixed(1)}" y2="${padT + plotH}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="2 3" opacity="0.75"/>`);
+      parts.push(`<rect x="${sx0.toFixed(1)}" y="${padT}" width="${Math.max(1, sx1 - sx0).toFixed(1)}" height="${plotH}" fill="rgba(13, 148, 136, 0.08)"/>`);
+    } else {
+      parts.push(`<rect x="${rx0.toFixed(1)}" y="${padT}" width="${Math.max(1, rx1 - rx0).toFixed(1)}" height="${plotH}" fill="rgba(15, 118, 110, 0.05)"/>`);
+      parts.push(`<line x1="${rx0.toFixed(1)}" y1="${padT}" x2="${rx0.toFixed(1)}" y2="${padT + plotH}" stroke="#0d9488" stroke-width="1" stroke-dasharray="3 3" opacity="0.7"/>`);
+      parts.push(`<line x1="${rx1.toFixed(1)}" y1="${padT}" x2="${rx1.toFixed(1)}" y2="${padT + plotH}" stroke="#0d9488" stroke-width="1" stroke-dasharray="3 3" opacity="0.7"/>`);
+    }
 
-    // 淨積分填充區域（正訊號青綠色；線性基線/邊界中位數模式下低於基線的負差值以淡珊瑚紅標示，與有號淨積分一致）
-    if (roiLen >= 2) {
+    // 淨積分填充區域（正訊號青綠色；有號扣除模式下低於基線的負差值以淡珊瑚紅標示）
+    if (segLen >= 2) {
       const topPts = [];
       const botPts = [];
-      const showNegFill = prof.bgMode === "profile_baseline" || prof.bgMode === "local_border" || prof.bgMode === "border";
+      const showNegFill =
+        (hasPeakWindow && !prof.useBlotBg) ||
+        prof.bgMode === "profile_baseline" ||
+        prof.bgMode === "local_border" ||
+        prof.bgMode === "border";
       const negTopPts = [];
       const negBotPts = [];
       let hasNegDip = false;
-      for (let i = 0; i < roiLen; i++) {
-        const sIdx = roiStart + i;
+      for (let i = 0; i < segLen; i++) {
+        const sIdx = segStart + i;
         const bVal = base[i] ?? 0;
         const rawS = sig[sIdx];
         const sVal = Math.max(bVal, rawS);
@@ -2233,7 +2772,7 @@
           negBotPts.push(`${xStr},${yOf(Math.min(bVal, rawS)).toFixed(1)}`);
         }
       }
-      parts.push(`<polygon points="${topPts.join(" ")} ${botPts.reverse().join(" ")}" fill="rgba(13, 148, 136, 0.24)"/>`);
+      parts.push(`<polygon points="${topPts.join(" ")} ${botPts.reverse().join(" ")}" fill="rgba(13, 148, 136, 0.26)"/>`);
       if (showNegFill && hasNegDip) {
         parts.push(`<polygon points="${negTopPts.join(" ")} ${negBotPts.reverse().join(" ")}" fill="rgba(239, 68, 68, 0.18)"/>`);
       }
@@ -2248,53 +2787,97 @@
       }
     }
 
-    // 完整脈絡灰階曲線（ROI 外緣以淺灰、ROI 內以深色粗線突顯）
+    // 完整脈絡灰階曲線（有效積分區段外以淺灰、積分區段內以深色粗線突顯）
     const fullPts = sig.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
     parts.push(`<polyline points="${fullPts}" fill="none" stroke="#94a3b8" stroke-width="${compact ? 1.1 : 1.5}" stroke-linejoin="round"/>`);
 
-    const roiSigPts = [];
-    for (let i = 0; i < roiLen; i++) {
-      const sIdx = roiStart + i;
-      roiSigPts.push(`${xOf(sIdx).toFixed(1)},${yOf(sig[sIdx]).toFixed(1)}`);
+    const segSigPts = [];
+    for (let i = 0; i < segLen; i++) {
+      const sIdx = segStart + i;
+      segSigPts.push(`${xOf(sIdx).toFixed(1)},${yOf(sig[sIdx]).toFixed(1)}`);
     }
-    parts.push(`<polyline points="${roiSigPts.join(" ")}" fill="none" stroke="#0f172a" stroke-width="${compact ? 1.6 : 2.1}" stroke-linejoin="round"/>`);
+    parts.push(`<polyline points="${segSigPts.join(" ")}" fill="none" stroke="#0f172a" stroke-width="${compact ? 1.6 : 2.2}" stroke-linejoin="round"/>`);
 
     // 背景基線（滾球模式額外以淡橘線呈現外緣滾球軌跡）
-    if (extBase && extBase.length === n) {
+    if (extBase && extBase.length === n && (!hasPeakWindow || prof.useBlotBg)) {
       const extPts = extBase.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
       parts.push(`<polyline points="${extPts}" fill="none" stroke="#ea580c" stroke-width="1" stroke-dasharray="2 3" opacity="0.45"/>`);
     }
     if (base.length) {
       const basePts = [];
-      for (let i = 0; i < roiLen; i++) {
-        basePts.push(`${xOf(roiStart + i).toFixed(1)},${yOf(base[i] ?? 0).toFixed(1)}`);
+      for (let i = 0; i < segLen; i++) {
+        basePts.push(`${xOf(segStart + i).toFixed(1)},${yOf(base[i] ?? 0).toFixed(1)}`);
       }
-      parts.push(`<polyline points="${basePts.join(" ")}" fill="none" stroke="#ea580c" stroke-width="${compact ? 1.3 : 1.9}" stroke-dasharray="${compact ? "3 2" : "5 3"}"/>`);
+      const isSolidLocal = hasPeakWindow && !prof.useBlotBg;
+      parts.push(
+        `<polyline points="${basePts.join(" ")}" fill="none" stroke="#ea580c" stroke-width="${compact ? 1.4 : isSolidLocal ? 2.2 : 1.9}"${isSolidLocal ? "" : ` stroke-dasharray="${compact ? "3 2" : "5 3"}"`}/>`
+      );
+    }
+
+    // 波峰分割起終點垂直線（緊湊縮圖顯示橘色標記；詳細模式繪製可拖曳把手）
+    if (compact && hasPeakWindow) {
+      parts.push(`<line x1="${sx0.toFixed(1)}" y1="${padT}" x2="${sx0.toFixed(1)}" y2="${padT + plotH}" stroke="#d97706" stroke-width="1.3"/>`);
+      parts.push(`<line x1="${sx1.toFixed(1)}" y1="${padT}" x2="${sx1.toFixed(1)}" y2="${padT + plotH}" stroke="#d97706" stroke-width="1.3"/>`);
     }
 
     // 座標軸線與標註
     parts.push(`<line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="#334155" stroke-width="1.2"/>`);
     if (!compact) {
       parts.push(`<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#334155" stroke-width="1.2"/>`);
-      const roiSpanPx = rx1 - rx0;
-      if (roiSpanPx >= 120) {
-        parts.push(`<text x="${(rx0 + 4).toFixed(1)}" y="${padT + 12}" text-anchor="start" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="#0f766e" font-weight="600">ROI 上界 (y=${prof.y0})</text>`);
-        parts.push(`<text x="${(rx1 - 4).toFixed(1)}" y="${padT + 12}" text-anchor="end" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="#0f766e" font-weight="600">ROI 下界 (y=${prof.y1})</text>`);
+
+      // 波峰起點／終點互動拖曳把手（左右拖曳即可進行 valley-to-valley 精細分割）
+      const bndColor = hasPeakWindow ? "#d97706" : "#0d9488";
+      const drawBoundHandle = (handleType, xPx, labelTxt) => {
+        const tx = xPx.toFixed(1);
+        parts.push(`<g class="profile-drag-handle profile-bound-handle" data-peak-handle="${handleType}" style="cursor:ew-resize;">`);
+        parts.push(`<line x1="${tx}" y1="${padT}" x2="${tx}" y2="${padT + plotH}" stroke="transparent" stroke-width="14"/>`);
+        parts.push(`<line x1="${tx}" y1="${padT}" x2="${tx}" y2="${padT + plotH}" stroke="${bndColor}" stroke-width="${hasPeakWindow ? 2 : 1.5}" ${hasPeakWindow ? "" : 'stroke-dasharray="4 3"'}/>`);
+        parts.push(`<polygon points="${(xPx - 6).toFixed(1)},${padT - 1} ${(xPx + 6).toFixed(1)},${padT - 1} ${tx},${padT + 8}" fill="${bndColor}" stroke="#ffffff" stroke-width="1"/>`);
+        parts.push(`<rect x="${(xPx - 5).toFixed(1)}" y="${(padT + plotH - 7).toFixed(1)}" width="10" height="7" rx="2" fill="${bndColor}" stroke="#ffffff" stroke-width="1"/>`);
+        parts.push(`<title>${labelTxt}（左右拖曳調整波峰分割範圍）</title>`);
+        parts.push(`</g>`);
+      };
+      drawBoundHandle("start", sx0, "波峰起點");
+      drawBoundHandle("end", sx1, "波峰終點");
+
+      // 局部基線端點拖曳圓點（當採用波谷連線／手動局部基線，或尚未進入滾球覆寫時顯示，拖曳即可自訂局部基線高度，雙擊吸附回曲線）
+      const showBaseAnchors = !hasPeakWindow || !prof.useBlotBg;
+      if (showBaseAnchors && base.length >= 2) {
+        const yB0 = yOf(base[0] ?? sig[segStart]);
+        const yB1 = yOf(base[segLen - 1] ?? sig[segEnd]);
+        const drawBaseAnchor = (handleType, xPx, yPx, isCustom, labelTxt) => {
+          parts.push(`<g class="profile-drag-handle profile-base-anchor" data-peak-handle="${handleType}" style="cursor:ns-resize;">`);
+          parts.push(`<circle cx="${xPx.toFixed(1)}" cy="${yPx.toFixed(1)}" r="11" fill="transparent"/>`);
+          parts.push(`<circle cx="${xPx.toFixed(1)}" cy="${yPx.toFixed(1)}" r="5" fill="${isCustom ? "#ea580c" : "#ffffff"}" stroke="#ea580c" stroke-width="2.2"/>`);
+          parts.push(`<title>${labelTxt}（上下拖曳調整局部基線高度；雙擊自動貼回波谷曲線）</title>`);
+          parts.push(`</g>`);
+        };
+        drawBaseAnchor("base-start", sx0, yB0, Boolean(prof.hasCustomBaseStart), "起點局部基線錨點");
+        drawBaseAnchor("base-end", sx1, yB1, Boolean(prof.hasCustomBaseEnd), "終點局部基線錨點");
+      }
+
+      const segY0 = (prof.viewTop || 0) + segStart;
+      const segY1 = segY0 + segLen;
+      const spanPx = sx1 - sx0;
+      if (spanPx >= 130) {
+        parts.push(`<text x="${(sx0 + 6).toFixed(1)}" y="${padT + 14}" text-anchor="start" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="${hasPeakWindow ? "#b45309" : "#0f766e"}" font-weight="600">${hasPeakWindow ? "波峰起點" : "ROI 上界"} (y=${segY0})</text>`);
+        parts.push(`<text x="${(sx1 - 6).toFixed(1)}" y="${padT + 14}" text-anchor="end" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="${hasPeakWindow ? "#b45309" : "#0f766e"}" font-weight="600">${hasPeakWindow ? "波峰終點" : "ROI 下界"} (y=${segY1})</text>`);
       } else {
-        parts.push(`<text x="${((rx0 + rx1) / 2).toFixed(1)}" y="${padT + 12}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="#0f766e" font-weight="600">ROI y=${prof.y0}–${prof.y1}</text>`);
+        parts.push(`<text x="${((sx0 + sx1) / 2).toFixed(1)}" y="${padT + 14}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="${hasPeakWindow ? "#b45309" : "#0f766e"}" font-weight="600">${hasPeakWindow ? "波峰" : "ROI"} y=${segY0}–${segY1}</text>`);
       }
-      parts.push(`<text x="${padL + plotW / 2}" y="${H - 9}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#64748b">泳道垂直方向（上緣 → ROI → 下緣，共 ${n} px）</text>`);
-      // 標題列與圖例列分層排版，避免長泳道／分組名稱與圖例重疊
+      parts.push(`<text x="${padL + plotW / 2}" y="${H - 9}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#64748b">泳道垂直方向（上緣 → 積分區間 ${segLen} px → 下緣，全視窗 ${n} px）</text>`);
+      // 標題列與圖例列分層排版
       const lx = padL + 6;
-      const ly = hasDetailTitle ? 30 : 14;
+      const ly = hasDetailTitle ? 32 : 14;
       if (hasDetailTitle) {
-        parts.push(`<text x="${lx}" y="15" text-anchor="start" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">${escapeSvgText(options.laneTitle)}</text>`);
+        parts.push(`<text x="${lx}" y="16" text-anchor="start" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">${escapeSvgText(options.laneTitle)}</text>`);
       }
-      parts.push(`<line x1="${lx}" y1="${ly}" x2="${lx + 14}" y2="${ly}" stroke="#0f172a" stroke-width="2"/><text x="${lx + 18}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#334155">泳道灰階剖面</text>`);
-      parts.push(`<line x1="${lx + 104}" y1="${ly}" x2="${lx + 118}" y2="${ly}" stroke="#ea580c" stroke-width="1.8" stroke-dasharray="4 2"/><text x="${lx + 122}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#c2410c">扣除基線</text>`);
-      parts.push(`<rect x="${lx + 186}" y="${ly - 5}" width="12" height="10" fill="rgba(13, 148, 136, 0.28)" stroke="#0d9488" stroke-width="0.8"/><text x="${lx + 202}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#0f766e">淨積分面積 (Adj. Vol.)</text>`);
+      parts.push(`<line x1="${lx}" y1="${ly}" x2="${lx + 14}" y2="${ly}" stroke="#0f172a" stroke-width="2"/><text x="${lx + 18}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#334155">灰階剖面</text>`);
+      parts.push(`<line x1="${lx + 84}" y1="${ly}" x2="${lx + 98}" y2="${ly}" stroke="#ea580c" stroke-width="2" ${hasPeakWindow && !prof.useBlotBg ? "" : 'stroke-dasharray="4 2"'}/><text x="${lx + 102}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#c2410c">${hasPeakWindow && !prof.useBlotBg ? "局部基線" : "扣除基線"}</text>`);
+      parts.push(`<rect x="${lx + 166}" y="${ly - 5}" width="12" height="10" fill="rgba(13, 148, 136, 0.28)" stroke="#0d9488" stroke-width="0.8"/><text x="${lx + 182}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#0f766e">淨積分面積 (Adj. Vol.)</text>`);
+      parts.push(`<polygon points="${lx + 318},${ly - 4} ${lx + 326},${ly - 4} ${lx + 322},${ly + 4}" fill="${bndColor}"/><text x="${lx + 330}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#475569">拖曳起終點 / 橘點調基線</text>`);
     } else {
-      parts.push(`<text x="${padL + plotW / 2}" y="${H - 3}" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" fill="#64748b">ROI ${prof.roiLen}px</text>`);
+      parts.push(`<text x="${padL + plotW / 2}" y="${H - 3}" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" fill="${hasPeakWindow ? "#b45309" : "#64748b"}">${hasPeakWindow ? `✂ 波峰 ${segLen}px` : `ROI ${prof.roiLen}px`}</text>`);
     }
 
     parts.push(`</svg>`);
@@ -2328,8 +2911,8 @@
   }
 
   /**
-   * 由「未旋轉原圖」計算 1D 滾球背景扣除之統一曲率尺度 (P99.8 − P05) / 255，
-   * 完全不受 ROI 位置與旋轉角隅填補像素影響。
+   * 由「未旋轉原圖」排除最外圈 5% 膜邊界漏光後，計算 1D 滾球背景扣除之穩健曲率尺度 (P99.0 − P05) / 255，
+   * 完全不受 ROI 位置、邊緣漏光、孤立亮點與旋轉角隅填補像素影響。
    */
   function computeImageRollingScale(unrotatedImgOrCanvas, unrotatedRaw16Info = null, options = {}) {
     const polarity = options.polarity || "dark";
@@ -2351,11 +2934,15 @@
       const w = unrotatedRaw16Info.width;
       const h = unrotatedRaw16Info.height;
       const isWiz = Boolean(unrotatedRaw16Info.whiteIsZero);
-      const sxStep = Math.max(1, Math.floor(w / 80));
-      const syStep = Math.max(1, Math.floor(h / 48));
-      for (let y = 0; y < h; y += syStep) {
+      const xStart = w >= 20 ? Math.floor(w * 0.05) : 0;
+      const xEnd = w >= 20 ? Math.ceil(w * 0.95) : w;
+      const yStart = h >= 20 ? Math.floor(h * 0.05) : 0;
+      const yEnd = h >= 20 ? Math.ceil(h * 0.95) : h;
+      const sxStep = Math.max(1, Math.floor((xEnd - xStart) / 80));
+      const syStep = Math.max(1, Math.floor((yEnd - yStart) / 48));
+      for (let y = yStart; y < yEnd; y += syStep) {
         const rowOff = y * w;
-        for (let x = 0; x < w; x += sxStep) {
+        for (let x = xStart; x < xEnd; x += sxStep) {
           const v16 = unrotatedRaw16Info.data[rowOff + x];
           let g;
           if (useNative16) {
@@ -2373,16 +2960,25 @@
       const ch = options.channel === "r" || options.channel === "g" || options.channel === "b" ? options.channel : "luma";
       if (grid) {
         const rgba = grid.data;
-        for (let i = 0; i < rgba.length; i += 4) {
-          const g =
-            ch === "r"
-              ? rgba[i]
-              : ch === "g"
-                ? rgba[i + 1]
-                : ch === "b"
-                  ? rgba[i + 2]
-                  : 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
-          samples.push(polarity === "light" ? g : 255 - g);
+        const gw = grid.width;
+        const gh = grid.height;
+        const xStart = gw >= 20 ? Math.floor(gw * 0.05) : 0;
+        const xEnd = gw >= 20 ? Math.ceil(gw * 0.95) : gw;
+        const yStart = gh >= 20 ? Math.floor(gh * 0.05) : 0;
+        const yEnd = gh >= 20 ? Math.ceil(gh * 0.95) : gh;
+        for (let gy = yStart; gy < yEnd; gy++) {
+          for (let gx = xStart; gx < xEnd; gx++) {
+            const i = (gy * gw + gx) * 4;
+            const g =
+              ch === "r"
+                ? rgba[i]
+                : ch === "g"
+                  ? rgba[i + 1]
+                  : ch === "b"
+                    ? rgba[i + 2]
+                    : 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
+            samples.push(polarity === "light" ? g : 255 - g);
+          }
         }
       }
     }
@@ -2390,8 +2986,8 @@
     if (!samples.length) return maxLevel / 255;
     samples.sort((a, b) => a - b);
     const p05 = samples[Math.floor((samples.length - 1) * 0.05)];
-    const p998 = samples[Math.floor((samples.length - 1) * 0.998)];
-    return Math.max(1, maxLevel * 0.05, p998 - p05) / 255;
+    const p99 = samples[Math.floor((samples.length - 1) * 0.99)];
+    return Math.max(1, maxLevel * 0.05, p99 - p05) / 255;
   }
 
   function detectImagePolarityMeta(rawSourceCanvasOrImg, raw16Info = null, bitDepthMode = "8bit", channel = "luma") {
@@ -2551,6 +3147,228 @@
     };
   }
 
+  /**
+   * 波峰層級（Band-level）自動谷底偵測（Valley-to-Valley）：
+   * 於 1D 泳道剖面中鎖定 ROI 內主條帶波峰，向左右兩側沿平滑曲線下降至最近谷底或平坦基線，
+   * 回傳 { startFrac, endFrac, baseStartFrac: null, baseEndFrac: null, useBlotBg: false }
+   */
+  function autoDetectLanePeakValley(profile) {
+    if (!profile || !Array.isArray(profile.signal) || profile.signal.length < 4) return null;
+    const sig = profile.signal;
+    const n = sig.length;
+    const roiStart = clamp(profile.roiOffset || 0, 0, n - 1);
+    const roiLen = Math.max(2, Math.min(profile.roiLen || n, n - roiStart));
+    const roiEnd = roiStart + roiLen - 1;
+    const maxLevel = Math.max(1, Number(profile.maxLevel) || 255);
+
+    // 輕度 5 點高斯平滑避免 1px 雜訊假谷底
+    const smooth = new Float64Array(n);
+    const weights = [0.1, 0.22, 0.36, 0.22, 0.1];
+    for (let i = 0; i < n; i++) {
+      let acc = 0;
+      for (let d = -2; d <= 2; d++) {
+        acc += sig[clamp(i + d, 0, n - 1)] * weights[d + 2];
+      }
+      smooth[i] = acc;
+    }
+
+    // 在 ROI 範圍內找主峰（排除貼邊 1px 雜訊）
+    let peakIdx = Math.round((roiStart + roiEnd) / 2);
+    let peakVal = -Infinity;
+    const searchL = roiLen > 4 ? roiStart + 1 : roiStart;
+    const searchR = roiLen > 4 ? roiEnd - 1 : roiEnd;
+    for (let i = searchL; i <= searchR; i++) {
+      if (smooth[i] > peakVal) {
+        peakVal = smooth[i];
+        peakIdx = i;
+      }
+    }
+
+    const sorted = Array.from(smooth).sort((a, b) => a - b);
+    const floorVal = sorted[Math.floor((sorted.length - 1) * 0.15)];
+    const prom = peakVal - floorVal;
+    if (prom < maxLevel * 0.004) return null;
+
+    const extMargin = Math.min(Math.round(roiLen * 0.3), 24);
+    const minLeft = Math.max(0, roiStart - extMargin);
+    const maxRight = Math.min(n - 1, roiEnd + extMargin);
+    const riseTol = prom * 0.025;
+    const hardRiseTol = prom * 0.06;
+    const flatFloor = floorVal + prom * 0.035;
+    const flatSlope = prom * 0.008;
+
+    let bestLeft = Math.max(minLeft, peakIdx - 1);
+    let bestLeftVal = smooth[bestLeft];
+    let riseStepsL = 0;
+    for (let i = peakIdx - 1; i >= minLeft; i--) {
+      const v = smooth[i];
+      if (v <= bestLeftVal) {
+        bestLeftVal = v;
+        bestLeft = i;
+        riseStepsL = 0;
+      } else {
+        if (v > bestLeftVal + hardRiseTol) break;
+        if (v > bestLeftVal + riseTol) {
+          riseStepsL++;
+          if (riseStepsL >= 2) break;
+        }
+      }
+      if (i < peakIdx - 2 && v <= flatFloor && Math.abs(v - smooth[Math.max(0, i - 1)]) <= flatSlope) {
+        bestLeft = i;
+        break;
+      }
+    }
+
+    let bestRight = Math.min(maxRight, peakIdx + 1);
+    let bestRightVal = smooth[bestRight];
+    let riseStepsR = 0;
+    for (let i = peakIdx + 1; i <= maxRight; i++) {
+      const v = smooth[i];
+      if (v <= bestRightVal) {
+        bestRightVal = v;
+        bestRight = i;
+        riseStepsR = 0;
+      } else {
+        if (v > bestRightVal + hardRiseTol) break;
+        if (v > bestRightVal + riseTol) {
+          riseStepsR++;
+          if (riseStepsR >= 2) break;
+        }
+      }
+      if (i > peakIdx + 2 && v <= flatFloor && Math.abs(smooth[Math.min(n - 1, i + 1)] - v) <= flatSlope) {
+        bestRight = i;
+        break;
+      }
+    }
+
+    if (bestRight - bestLeft < 2) {
+      bestLeft = Math.max(0, peakIdx - 1);
+      bestRight = Math.min(n - 1, peakIdx + 1);
+    }
+
+    const span = Math.max(1, roiLen - 1);
+    return {
+      startFrac: Number(((bestLeft - roiStart) / span).toFixed(4)),
+      endFrac: Number(((bestRight - roiStart) / span).toFixed(4)),
+      baseStartFrac: null,
+      baseEndFrac: null,
+      useBlotBg: false,
+    };
+  }
+
+  /**
+   * 智慧偵測泳道分隔線：
+   * 沿 stripBox 水平方向投影平均訊號，於預期等分位置附近尋找谷底（泳道間隙）
+   */
+  function autoDetectLaneDividers(rawGeoCanvas, box, laneCount, options = {}) {
+    if (!box || laneCount < 2) return [];
+    const polarity = options.polarity || "dark";
+    const bitDepthMode = options.bitDepthMode || "8bit";
+    const channel = options.channel === "r" || options.channel === "g" || options.channel === "b" ? options.channel : "luma";
+    const raw16Info = options.raw16Info || null;
+    const wantsHighBit = bitDepthMode === "16bit" || bitDepthMode === "14bit" || bitDepthMode === "12bit";
+    const hasNative16 = Boolean(
+      raw16Info && raw16Info.data && raw16Info.width && raw16Info.height && raw16Info.data.length === raw16Info.width * raw16Info.height
+    );
+    const useNative16 = wantsHighBit && hasNative16;
+    const ceiling16 = hasNative16 ? getBitDepthCeiling(wantsHighBit ? bitDepthMode : "16bit") : null;
+    const maxLevel = useNative16 ? ceiling16.maxLevel : 255;
+    const w = hasNative16 ? raw16Info.width : rawGeoCanvas.width;
+    const h = hasNative16 ? raw16Info.height : rawGeoCanvas.height;
+    let rgbaData = null;
+    if (!hasNative16) {
+      rgbaData = rawGeoCanvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+    }
+
+    const angle = Number.isFinite(box.angle) ? box.angle : 0;
+    const rad = (angle * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const bxC = (box.x + box.w / 2) * w;
+    const byC = (box.y + box.h / 2) * h;
+    const bwPx = Math.max(laneCount * 2, Math.round(box.w * w));
+    const bhPx = Math.max(2, Math.round(box.h * h));
+    const proj = new Float64Array(bwPx);
+    const yStep = Math.max(1, Math.floor(bhPx / 24));
+
+    for (let u = 0; u < bwPx; u++) {
+      const lx = u - bwPx / 2 + 0.5;
+      let sum = 0;
+      let cnt = 0;
+      for (let v = 0; v < bhPx; v += yStep) {
+        const ly = v - bhPx / 2 + 0.5;
+        const sx = Math.round(bxC + lx * cos - ly * sin);
+        const sy = Math.round(byC + lx * sin + ly * cos);
+        if (sx < 0 || sx >= w || sy < 0 || sy >= h) continue;
+        let g;
+        if (hasNative16) {
+          const v16 = raw16Info.data[sy * w + sx];
+          const isWiz = Boolean(raw16Info.whiteIsZero);
+          if (useNative16) {
+            const c = Math.min(v16, ceiling16.maxLevel);
+            g = isWiz ? ceiling16.maxLevel - c : c;
+          } else {
+            const c = (v16 / 65535) * 255;
+            g = isWiz ? 255 - c : c;
+          }
+        } else {
+          const idx = (sy * w + sx) * 4;
+          g = channel === "r" ? rgbaData[idx] : channel === "g" ? rgbaData[idx + 1] : channel === "b" ? rgbaData[idx + 2] : 0.299 * rgbaData[idx] + 0.587 * rgbaData[idx + 1] + 0.114 * rgbaData[idx + 2];
+        }
+        sum += polarity === "light" ? g : maxLevel - g;
+        cnt++;
+      }
+      proj[u] = cnt > 0 ? sum / cnt : 0;
+    }
+
+    const smooth = new Float64Array(bwPx);
+    for (let i = 0; i < bwPx; i++) {
+      let acc = 0;
+      let wAcc = 0;
+      const weights = [0.1, 0.22, 0.36, 0.22, 0.1];
+      for (let d = -2; d <= 2; d++) {
+        const j = clamp(i + d, 0, bwPx - 1);
+        acc += proj[j] * weights[d + 2];
+        wAcc += weights[d + 2];
+      }
+      smooth[i] = acc / wAcc;
+    }
+
+    let minSmooth = Infinity;
+    let maxSmooth = -Infinity;
+    for (let i = 0; i < bwPx; i++) {
+      if (smooth[i] < minSmooth) minSmooth = smooth[i];
+      if (smooth[i] > maxSmooth) maxSmooth = smooth[i];
+    }
+    const dynRange = Math.max(1e-6, maxSmooth - minSmooth);
+
+    const dividers = [];
+    const expectedStep = 1 / laneCount;
+    const minGap = Math.min(0.025, 0.72 / laneCount);
+    for (let k = 1; k < laneCount; k++) {
+      const expF = k / laneCount;
+      const minFrac = dividers.length ? dividers[dividers.length - 1] + minGap : minGap;
+      const maxFrac = 1 - (laneCount - k) * minGap;
+      const searchLo = Math.max(minFrac, expF - expectedStep * 0.34);
+      const searchHi = Math.min(maxFrac, expF + expectedStep * 0.34);
+      const uLo = Math.max(1, Math.floor(searchLo * bwPx));
+      const uHi = Math.min(bwPx - 2, Math.ceil(searchHi * bwPx));
+      let bestU = Math.round(clamp(expF, minFrac, maxFrac) * bwPx);
+      let bestVal = Infinity;
+      for (let u = uLo; u <= uHi; u++) {
+        const bias = Math.abs(u / bwPx - expF) * dynRange * 0.08;
+        const v = smooth[u] + bias;
+        if (v < bestVal) {
+          bestVal = v;
+          bestU = u;
+        }
+      }
+      const frac = clamp(bestU / bwPx, minFrac, maxFrac);
+      dividers.push(Number(frac.toFixed(4)));
+    }
+    return dividers;
+  }
+
   global.BlotQuant = {
     readImageFile,
     inspectTiffPages,
@@ -2575,5 +3393,7 @@
     getBitDepthCeiling,
     renderLaneProfileSvg,
     detectImagePolarityMeta,
+    autoDetectLanePeakValley,
+    autoDetectLaneDividers,
   };
 })(window);
