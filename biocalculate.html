@@ -425,6 +425,593 @@ body.english .lang-en { display: inline; }
     flex: 1 1 100%;
   }
 }
+
+/* === PCR Master Mix 計算器專屬樣式 === */
+#pcrmix .pcr-container {
+  max-width: 920px;
+  margin: 0 auto;
+}
+#pcrmix .pcr-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 20px 24px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.03);
+}
+#pcrmix .pcr-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: 2px solid #f1f5f9;
+}
+#pcrmix .pcr-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#pcrmix .pcr-toolbar-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+#pcrmix .pcr-seg-toggle {
+  display: inline-flex;
+  background: #e2e8f0;
+  border-radius: 8px;
+  padding: 3px;
+  gap: 2px;
+}
+#pcrmix .pcr-seg-btn {
+  padding: 7px 14px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  margin: 0;
+  box-shadow: none;
+  white-space: nowrap;
+}
+#pcrmix .pcr-seg-btn:hover:not(.active) {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.5);
+  transform: none;
+  box-shadow: none;
+}
+#pcrmix .pcr-seg-btn.active {
+  background: #ffffff;
+  color: var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+#pcrmix .pcr-params-panel {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+#pcrmix .pcr-params-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+#pcrmix .pcr-param-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#pcrmix .pcr-param-item label {
+  min-width: auto;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #475569;
+  white-space: nowrap;
+}
+#pcrmix .pcr-param-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#pcrmix .pcr-param-input-wrap input {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  padding: 7px 10px;
+  font-size: 14px;
+  background: #ffffff;
+}
+#pcrmix .pcr-unit-tag {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#pcrmix .pcr-summary-strip {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed #cbd5e1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  align-items: center;
+}
+#pcrmix .pcr-summary-metric {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13.5px;
+  color: #1e3a8a;
+}
+#pcrmix .pcr-summary-metric strong {
+  font-family: 'Cascadia Code', 'Consolas', monospace;
+  font-size: 16px;
+  color: var(--primary-hover);
+}
+#pcrmix .pcr-table-wrap {
+  overflow-x: auto;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+}
+#pcrmix .pcr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+#pcrmix .pcr-table.pcr-mode-vol .pcr-conc-col,
+#pcrmix .pcr-table.pcr-mode-vol #pcr-thead-conc {
+  display: none !important;
+}
+#pcrmix .pcr-table.pcr-mode-conc #pcr-thead-vol {
+  display: none !important;
+}
+#pcrmix .pcr-table th {
+  background: #f8fafc;
+  color: var(--text-main);
+  font-weight: 600;
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid #cbd5e1;
+  white-space: nowrap;
+}
+#pcrmix .pcr-table th.pcr-th-group {
+  text-align: center;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 13px;
+  letter-spacing: 0.2px;
+}
+#pcrmix .pcr-table th.pcr-th-vol {
+  background: #f8fafc;
+  color: var(--text-main);
+  text-align: right;
+}
+#pcrmix .pcr-table th.pcr-th-premix {
+  background: #dbeafe;
+  color: #1e3a8a;
+  font-weight: 700;
+  text-align: right;
+}
+#pcrmix .pcr-table th.pcr-th-group.pcr-th-vol {
+  text-align: center;
+  background: #eff6ff;
+  color: #1e40af;
+}
+#pcrmix .pcr-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  vertical-align: middle;
+}
+#pcrmix .pcr-table tbody tr:hover td {
+  background-color: #f8fafc;
+}
+#pcrmix .pcr-comp-cell {
+  font-weight: 600;
+  color: var(--text-main);
+  min-width: 160px;
+}
+#pcrmix .pcr-custom-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#pcrmix .pcr-custom-name {
+  width: 100%;
+  min-width: 130px;
+  max-width: 240px;
+  padding: 6px 10px;
+  font-size: 13.5px;
+}
+#pcrmix .pcr-conc-wrap,
+#pcrmix .pcr-vol-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+#pcrmix .pcr-vol-input-cell {
+  text-align: right;
+  background: #ffffff;
+  white-space: nowrap;
+}
+#pcrmix .pcr-num-input {
+  width: 86px;
+  max-width: 96px;
+  padding: 6px 9px;
+  font-size: 13.5px;
+  text-align: right;
+}
+#pcrmix .pcr-num-input.pcr-vol-input {
+  width: 96px;
+  max-width: 110px;
+}
+#pcrmix .pcr-num-input.pcr-input-warn {
+  border-color: var(--danger);
+  background-color: #fef2f2;
+}
+#pcrmix .pcr-unit-select {
+  width: 76px;
+  max-width: 82px;
+  padding: 6px 6px;
+  font-size: 13px;
+}
+#pcrmix .pcr-final-unit {
+  font-size: 13px;
+  color: var(--text-muted);
+  font-weight: 500;
+  min-width: 28px;
+  display: inline-block;
+  text-align: left;
+}
+#pcrmix .pcr-vol-cell {
+  font-family: 'Cascadia Code', 'Consolas', monospace;
+  font-weight: 600;
+  text-align: right;
+  color: #334155;
+  background: #ffffff;
+  white-space: nowrap;
+  min-width: 105px;
+}
+#pcrmix .pcr-vol-premix {
+  font-size: 16px;
+  font-weight: 800;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+#pcrmix .pcr-table tbody tr:hover td.pcr-vol-premix,
+#pcrmix .pcr-row-water:hover td.pcr-vol-premix {
+  background: #dbeafe;
+}
+#pcrmix .pcr-remove-btn {
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: none;
+  flex-shrink: 0;
+}
+#pcrmix .pcr-remove-btn:hover {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: var(--danger);
+  transform: none;
+  box-shadow: none;
+}
+#pcrmix .pcr-row-water td {
+  background: #ffffff;
+}
+#pcrmix .pcr-row-water td.pcr-vol-premix {
+  background: #eff6ff;
+}
+#pcrmix .pcr-row-water:hover td {
+  background: #f8fafc;
+}
+#pcrmix .pcr-row-error td {
+  background: #fef2f2 !important;
+  color: #b91c1c !important;
+}
+#pcrmix .pcr-row-subtotal td {
+  background: #dbeafe;
+  border-top: 2px solid #2563eb;
+  border-bottom: 2px solid #93c5fd;
+  font-weight: 700;
+  font-size: 15px;
+  color: #1e3a8a;
+  padding-top: 11px;
+  padding-bottom: 11px;
+}
+#pcrmix .pcr-row-subtotal td:first-child {
+  box-shadow: inset 4px 0 0 #2563eb;
+}
+#pcrmix .pcr-row-subtotal td.pcr-vol-cell {
+  background: #dbeafe;
+  color: #1e3a8a;
+  font-size: 16.5px;
+  font-weight: 800;
+}
+#pcrmix .pcr-row-subtotal td.pcr-vol-premix {
+  background: #bfdbfe;
+  color: #1d4ed8;
+  font-size: 17.5px;
+  font-weight: 800;
+}
+#pcrmix .pcr-row-template td,
+#pcrmix .pcr-row-total td {
+  background: #f8fafc;
+  color: #475569;
+  font-weight: 500;
+  font-size: 13.5px;
+  border-top: none;
+  border-bottom: 1px solid #e2e8f0;
+}
+#pcrmix .pcr-row-total td {
+  border-bottom: none;
+}
+#pcrmix .pcr-row-template td.pcr-comp-cell,
+#pcrmix .pcr-row-total td.pcr-comp-cell {
+  color: #475569;
+  font-weight: 500;
+}
+#pcrmix .pcr-row-template td.pcr-vol-cell,
+#pcrmix .pcr-row-total td.pcr-vol-cell {
+  background: #f8fafc;
+  color: #475569;
+  font-size: 14px;
+  font-weight: 600;
+}
+#pcrmix .pcr-alert {
+  margin-top: 14px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  display: none;
+}
+#pcrmix .pcr-alert.pcr-alert-danger {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  border-left: 4px solid var(--danger);
+}
+#pcrmix .pcr-pipette-tip {
+  margin-top: 14px;
+  padding: 12px 16px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-left: 4px solid var(--success);
+  border-radius: 8px;
+  font-size: 13.5px;
+  color: #166534;
+  line-height: 1.5;
+  display: none;
+}
+#pcrmix .pcr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+  align-items: center;
+}
+#pcrmix .pcr-actions button {
+  margin: 0;
+}
+#pcrmix .pcr-btn-secondary {
+  background: #ffffff;
+  color: var(--text-main);
+  border: 1px solid #cbd5e1;
+}
+#pcrmix .pcr-btn-secondary:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+#pcrmix .pcr-footnote {
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+@media (max-width: 960px) and (min-width: 640px) {
+  #pcrmix .pcr-table.pcr-mode-conc th,
+  #pcrmix .pcr-table.pcr-mode-conc td {
+    padding: 8px 8px;
+  }
+  #pcrmix .pcr-table.pcr-mode-conc .pcr-comp-cell {
+    min-width: 120px;
+  }
+  #pcrmix .pcr-table.pcr-mode-conc .pcr-num-input {
+    width: 72px;
+    max-width: 76px;
+    padding: 6px 6px;
+  }
+  #pcrmix .pcr-table.pcr-mode-conc .pcr-unit-select {
+    width: 68px;
+    max-width: 70px;
+  }
+  #pcrmix .pcr-table.pcr-mode-conc .pcr-vol-cell {
+    min-width: 82px;
+  }
+}
+@media (max-width: 820px) {
+  #pcrmix .pcr-params-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 639px) {
+  #pcrmix.tab-content {
+    padding: 10px 8px;
+  }
+  #pcrmix .pcr-card {
+    padding: 10px 8px;
+  }
+  #pcrmix .pcr-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+  }
+  #pcrmix .pcr-toolbar-group {
+    justify-content: space-between;
+  }
+  #pcrmix .pcr-seg-toggle {
+    flex: 1;
+  }
+  #pcrmix .pcr-seg-btn {
+    flex: 1;
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+  #pcrmix .pcr-params-panel {
+    padding: 10px 10px;
+    margin-bottom: 12px;
+  }
+  #pcrmix .pcr-params-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
+  }
+  #pcrmix .pcr-param-item label {
+    font-size: 12px;
+  }
+  #pcrmix .pcr-param-input-wrap input {
+    padding: 6px 8px;
+    font-size: 13.5px;
+  }
+  #pcrmix .pcr-summary-strip {
+    margin-top: 10px;
+    padding-top: 8px;
+    gap: 6px 16px;
+  }
+  #pcrmix .pcr-summary-metric {
+    font-size: 12.5px;
+  }
+  #pcrmix .pcr-summary-metric strong {
+    font-size: 14.5px;
+  }
+  #pcrmix .pcr-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  #pcrmix .pcr-table {
+    font-size: 13px;
+  }
+  #pcrmix .pcr-table th {
+    padding: 7px 5px;
+    font-size: 12px;
+  }
+  #pcrmix .pcr-table td {
+    padding: 7px 5px;
+  }
+  #pcrmix .pcr-table.pcr-mode-vol th {
+    white-space: normal;
+    line-height: 1.25;
+  }
+  #pcrmix .pcr-comp-cell {
+    min-width: 92px;
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+  #pcrmix .pcr-table.pcr-mode-vol .pcr-comp-cell {
+    min-width: 0;
+  }
+  #pcrmix .pcr-vol-cell {
+    min-width: 70px;
+    font-size: 12.5px;
+  }
+  #pcrmix .pcr-table.pcr-mode-vol .pcr-vol-cell {
+    min-width: 0;
+  }
+  #pcrmix .pcr-vol-premix {
+    font-size: 13.5px;
+  }
+  #pcrmix .pcr-row-subtotal td {
+    font-size: 12.5px;
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+  #pcrmix .pcr-row-subtotal td.pcr-vol-cell {
+    font-size: 13.5px;
+  }
+  #pcrmix .pcr-row-subtotal td.pcr-vol-premix {
+    font-size: 14.5px;
+  }
+  #pcrmix .pcr-row-template td,
+  #pcrmix .pcr-row-total td {
+    font-size: 12px;
+  }
+  #pcrmix .pcr-row-template td.pcr-vol-cell,
+  #pcrmix .pcr-row-total td.pcr-vol-cell {
+    font-size: 12.5px;
+  }
+  #pcrmix .pcr-conc-wrap,
+  #pcrmix .pcr-vol-input-wrap {
+    gap: 3px;
+  }
+  #pcrmix .pcr-num-input {
+    width: 56px;
+    max-width: 60px;
+    padding: 5px 4px;
+    font-size: 13px;
+  }
+  #pcrmix .pcr-num-input.pcr-vol-input {
+    width: 50px;
+    max-width: 54px;
+    padding: 5px 4px;
+    font-size: 13px;
+  }
+  #pcrmix .pcr-unit-select {
+    width: 56px;
+    max-width: 60px;
+    padding: 5px 3px;
+    font-size: 12px;
+  }
+  #pcrmix .pcr-final-unit {
+    font-size: 11.5px;
+    min-width: 14px;
+  }
+  #pcrmix .pcr-custom-name {
+    min-width: 82px;
+    max-width: 120px;
+    padding: 5px 6px;
+    font-size: 12.5px;
+  }
+  #pcrmix .pcr-table.pcr-mode-conc thead tr:first-child th:first-child,
+  #pcrmix .pcr-table.pcr-mode-conc tbody td:first-child,
+  #pcrmix .pcr-table.pcr-mode-conc tfoot td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    box-shadow: 2px 0 4px rgba(15, 23, 42, 0.06);
+  }
+  #pcrmix .pcr-table.pcr-mode-conc tbody td:first-child {
+    background: #ffffff;
+  }
+  #pcrmix .pcr-table.pcr-mode-conc tr.pcr-row-subtotal td:first-child {
+    box-shadow: inset 4px 0 0 #2563eb, 2px 0 4px rgba(15, 23, 42, 0.08);
+  }
+  #pcrmix .pcr-actions {
+    gap: 8px;
+  }
+  #pcrmix .pcr-actions button {
+    flex: 1 1 auto;
+    padding: 9px 10px;
+    font-size: 13px;
+  }
+}
 	</style>
 </head>
 <body>
@@ -442,6 +1029,7 @@ body.english .lang-en { display: inline; }
 		<div class="tab" id="tab-animal" onclick="switchTab('animal')" data-text="tab-animal">動物投藥計算</div>
 		<div class="tab" id="tab-primer" onclick="switchTab('primer')" data-text="tab-primer">Primer 回溶/稀釋</div>
         <div class="tab" id="tab-tmcalc" onclick="switchTab('tmcalc')" data-text="tab-tmcalc">Primer Tm 計算</div>
+        <div class="tab" id="tab-pcrmix" onclick="switchTab('pcrmix')" data-text="tab-pcrmix">PCR Master Mix</div>
         <div class="tab" id="tab-revcomp" onclick="switchTab('revcomp')" data-text="tab-revcomp">核酸轉換</div>
 		<div class="tab" id="tab-ligation" onclick="switchTab('ligation')" data-text="tab-ligation">Ligation 計算</div>
 		<div class="tab" id="tab-cellcount" onclick="switchTab('cellcount')" data-text="tab-cellcount">細胞 計數/種植</div>
@@ -758,6 +1346,241 @@ body.english .lang-en { display: inline; }
                 <div id="dimer-result"></div>
             </div>
         </div>
+    </div>
+    <div class="tab-content" id="pcrmix" style="display:none;">
+      <div class="pcr-container">
+        <div class="pcr-card">
+          <!-- 頂部切換列：試劑配方模式 + 計算模式 -->
+          <div class="pcr-toolbar">
+            <div class="pcr-toolbar-group">
+              <span class="pcr-toolbar-label">
+                <span class="lang-zh">試劑類型：</span>
+                <span class="lang-en">Reagent Type:</span>
+              </span>
+              <div class="pcr-seg-toggle">
+                <button type="button" class="pcr-seg-btn active" id="pcr-reagent-mastermix" onclick="switchPcrReagentMode('masterMix')">
+                  Master Mix
+                </button>
+                <button type="button" class="pcr-seg-btn" id="pcr-reagent-nonmastermix" onclick="switchPcrReagentMode('nonMasterMix')">
+                  <span class="lang-zh">非 Master Mix</span>
+                  <span class="lang-en">Non-Master Mix</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="pcr-toolbar-group">
+              <span class="pcr-toolbar-label">
+                <span class="lang-zh">輸入模式：</span>
+                <span class="lang-en">Input Mode:</span>
+              </span>
+              <div class="pcr-seg-toggle">
+                <button type="button" class="pcr-seg-btn active" id="pcr-input-vol" onclick="switchPcrInputMode('volume')">
+                  <span class="lang-zh">體積模式</span>
+                  <span class="lang-en">Volume Mode</span>
+                </button>
+                <button type="button" class="pcr-seg-btn" id="pcr-input-conc" onclick="switchPcrInputMode('concentration')">
+                  <span class="lang-zh">濃度模式</span>
+                  <span class="lang-en">Concentration Mode</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 合併後的精簡反應參數區 -->
+          <div class="pcr-params-panel">
+            <div class="pcr-params-grid">
+              <div class="pcr-param-item">
+                <label for="pcr-rxn-vol">
+                  <span class="lang-zh">單管反應總體積</span>
+                  <span class="lang-en">Reaction Volume</span>
+                </label>
+                <div class="pcr-param-input-wrap">
+                  <input id="pcr-rxn-vol" type="number" min="0" step="any" oninput="recalcPcrMix()">
+                  <span class="pcr-unit-tag">µL</span>
+                </div>
+              </div>
+
+              <div class="pcr-param-item">
+                <label for="pcr-template-vol">
+                  <span class="lang-zh">單管模板 DNA 體積</span>
+                  <span class="lang-en">Template DNA / rxn</span>
+                </label>
+                <div class="pcr-param-input-wrap">
+                  <input id="pcr-template-vol" type="number" min="0" step="any" oninput="recalcPcrMix()">
+                  <span class="pcr-unit-tag">µL</span>
+                </div>
+              </div>
+
+              <div class="pcr-param-item">
+                <label for="pcr-num-rxns">
+                  <span class="lang-zh">反應管數</span>
+                  <span class="lang-en">Number of reactions</span>
+                </label>
+                <div class="pcr-param-input-wrap">
+                  <input id="pcr-num-rxns" type="number" min="0" step="any" oninput="recalcPcrMix()">
+                  <span class="pcr-unit-tag">
+                    <span class="lang-zh">管</span>
+                    <span class="lang-en">rxns</span>
+                  </span>
+                </div>
+              </div>
+
+              <div class="pcr-param-item">
+                <label for="pcr-extra-rxns">
+                  <span class="lang-zh">額外管數 (損耗預留)</span>
+                  <span class="lang-en">Extra reactions</span>
+                </label>
+                <div class="pcr-param-input-wrap">
+                  <input id="pcr-extra-rxns" type="number" min="0" step="any" oninput="recalcPcrMix()">
+                  <span class="pcr-unit-tag">
+                    <span class="lang-zh">管</span>
+                    <span class="lang-en">rxns</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div class="pcr-summary-strip">
+              <div class="pcr-summary-metric">
+                <span>
+                  <span class="lang-zh">總配製管數：</span>
+                  <span class="lang-en">Total reactions:</span>
+                </span>
+                <strong id="pcr-total-rxns-display">—</strong>
+              </div>
+              <div class="pcr-summary-metric">
+                <span>
+                  <span class="lang-zh">總反應體積：</span>
+                  <span class="lang-en">Total volume:</span>
+                </span>
+                <strong id="pcr-total-vol-display">—</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- 成分與即時配製體積表 -->
+          <div class="pcr-table-wrap">
+            <table class="pcr-table pcr-mode-vol" id="pcr-table">
+              <thead id="pcr-thead-vol">
+                <tr>
+                  <th>
+                    <span class="lang-zh">成分 (Component)</span>
+                    <span class="lang-en">Component</span>
+                  </th>
+                  <th class="pcr-th-vol">
+                    <span class="lang-zh">單管體積 (µL)</span>
+                    <span class="lang-en">Vol. per rxn (µL)</span>
+                  </th>
+                  <th class="pcr-th-vol pcr-th-premix">
+                    <span class="lang-zh">混合液總體積 (µL)</span>
+                    <span class="lang-en">Master Mix Vol. (µL)</span>
+                  </th>
+                </tr>
+              </thead>
+              <thead id="pcr-thead-conc">
+                <tr>
+                  <th rowspan="2">
+                    <span class="lang-zh">成分 (Component)</span>
+                    <span class="lang-en">Component</span>
+                  </th>
+                  <th colspan="2" class="pcr-th-group">
+                    <span class="lang-zh">濃度 (Concentration)</span>
+                    <span class="lang-en">Concentration</span>
+                  </th>
+                  <th colspan="2" class="pcr-th-group pcr-th-vol">
+                    <span class="lang-zh">配製體積 (Volume)</span>
+                    <span class="lang-en">Volume</span>
+                  </th>
+                </tr>
+                <tr>
+                  <th>
+                    <span class="lang-zh">原液 (Stock)</span>
+                    <span class="lang-en">Stock</span>
+                  </th>
+                  <th>
+                    <span class="lang-zh">最終 (Final)</span>
+                    <span class="lang-en">Final</span>
+                  </th>
+                  <th class="pcr-th-vol">
+                    <span class="lang-zh">單管 (Per rxn)</span>
+                    <span class="lang-en">Per rxn</span>
+                  </th>
+                  <th class="pcr-th-vol pcr-th-premix">
+                    <span class="lang-zh">混合液 (Premix)</span>
+                    <span class="lang-en">For premix</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="pcr-comp-tbody"></tbody>
+              <tfoot id="pcr-summary-tfoot">
+                <tr class="pcr-row-water" id="pcr-water-row">
+                  <td class="pcr-comp-cell">
+                    <span class="lang-zh">純水 (Nuclease-free Water)</span>
+                    <span class="lang-en">Water (Nuclease-free)</span>
+                  </td>
+                  <td class="pcr-conc-col" data-label="原液 (Stock)">—</td>
+                  <td class="pcr-conc-col" data-label="最終 (Final)">
+                    <span class="lang-zh">自動補水</span>
+                    <span class="lang-en">Auto-filled</span>
+                  </td>
+                  <td class="pcr-vol-cell" id="pcr-water-per-rxn" data-label="單管體積 (µL)">—</td>
+                  <td class="pcr-vol-cell pcr-vol-premix" id="pcr-water-premix" data-label="混合液總體積 (µL)">—</td>
+                </tr>
+                <tr class="pcr-row-subtotal">
+                  <td class="pcr-comp-cell">
+                    <span class="lang-zh">不含模板總體積 (Master Mix 總量)</span>
+                    <span class="lang-en">Volume without template (Master Mix)</span>
+                  </td>
+                  <td class="pcr-conc-col" data-label="原液 (Stock)">—</td>
+                  <td class="pcr-conc-col" data-label="最終 (Final)">—</td>
+                  <td class="pcr-vol-cell" id="pcr-no-tpl-per-rxn" data-label="單管體積 (µL)">—</td>
+                  <td class="pcr-vol-cell pcr-vol-premix" id="pcr-no-tpl-premix" data-label="混合液總體積 (µL)">—</td>
+                </tr>
+                <tr class="pcr-row-template">
+                  <td class="pcr-comp-cell">
+                    <span class="lang-zh">模板 DNA（分裝後個別加入）</span>
+                    <span class="lang-en">Template DNA (added separately)</span>
+                  </td>
+                  <td class="pcr-conc-col" data-label="原液 (Stock)">—</td>
+                  <td class="pcr-conc-col" data-label="最終 (Final)">—</td>
+                  <td class="pcr-vol-cell" id="pcr-tpl-per-rxn" data-label="單管體積 (µL)">—</td>
+                  <td class="pcr-vol-cell" data-label="混合液總體積 (µL)">—</td>
+                </tr>
+                <tr class="pcr-row-total">
+                  <td class="pcr-comp-cell">
+                    <span class="lang-zh">含模板單管總體積</span>
+                    <span class="lang-en">Total Volume per rxn</span>
+                  </td>
+                  <td class="pcr-conc-col" data-label="原液 (Stock)">—</td>
+                  <td class="pcr-conc-col" data-label="最終 (Final)">—</td>
+                  <td class="pcr-vol-cell" id="pcr-with-tpl-per-rxn" data-label="單管體積 (µL)">—</td>
+                  <td class="pcr-vol-cell" data-label="混合液總體積 (µL)">—</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div class="pcr-alert pcr-alert-danger" id="pcr-warning-box"></div>
+          <div class="pcr-pipette-tip" id="pcr-pipette-tip"></div>
+
+          <div class="pcr-actions">
+            <button type="button" class="btn-add" id="pcr-btn-add-custom" onclick="addPcrCustomRow()">
+              <span class="lang-zh">＋ 新增自訂成分</span>
+              <span class="lang-en">+ Add Custom Component</span>
+            </button>
+            <button type="button" class="pcr-btn-secondary" id="pcr-btn-example" onclick="loadPcrExample()">
+              <span class="lang-zh">載入常用範例</span>
+              <span class="lang-en">Load Example</span>
+            </button>
+            <button type="button" class="clear" id="pcr-btn-reset" onclick="resetPcrMix()">
+              <span class="lang-zh">清除全部</span>
+              <span class="lang-en">Clear All</span>
+            </button>
+          </div>
+
+          <div class="pcr-footnote" id="pcr-footnote"></div>
+        </div>
+      </div>
     </div>
     <div class="tab-content" id="revcomp" style="display:none;">
         <div class="form-container">
@@ -1722,7 +2545,7 @@ body.english .lang-en { display: inline; }
         "main-title": "科科計算器", "download-btn": "下載離線版",
         "tab-mass": "莫耳濃度", "tab-dilution": "稀釋計算", "tab-acidbase": "酸鹼濃度",
         "tab-solprep": "溶液配製", "tab-animal": "動物投藥計算", "tab-primer": "Primer 回溶/稀釋",
-        "tab-tmcalc": "Primer Tm 計算", "tab-revcomp": "核酸轉換", "tab-ligation": "Ligation 計算",
+        "tab-tmcalc": "Primer Tm 計算", "tab-pcrmix": "PCR Master Mix", "tab-revcomp": "核酸轉換", "tab-ligation": "Ligation 計算",
         "tab-cellcount": "細胞 計數/種植", "tab-celldilution": "細胞 凍存/稀釋",
         "tab-scientific": "通用計算機", "tab-gelcast": "鑄膠計算", "tab-timer": "計時器",
         "timer-mobile-warning": "使用行動裝置時，由於先天限制，倒數計時結束後，不會響鈴聲！",
@@ -1828,7 +2651,7 @@ body.english .lang-en { display: inline; }
         "main-title": "BioCalculator", "download-btn": "Offline Version",
         "tab-mass": "Molarity", "tab-dilution": "Dilute", "tab-acidbase": "Acid-Base",
         "tab-solprep": "Solution Prep", "tab-animal": "Animal Drug Dosage", "tab-primer": "Primer Reconstitution/Dilute",
-        "tab-tmcalc": "Primer Tm Calculate", "tab-revcomp": "Nucleic Acid Conversion", "tab-ligation": "Ligation Calculate",
+        "tab-tmcalc": "Primer Tm Calculate", "tab-pcrmix": "PCR Master Mix", "tab-revcomp": "Nucleic Acid Conversion", "tab-ligation": "Ligation Calculate",
         "tab-cellcount": "Cell Count/Seeding", "tab-scientific": "General Calculator", "tab-gelcast": "Gel Casting", "tab-timer": "Timer",
         "timer-mobile-warning": "Due to mobile OS limitations, the countdown alarm will not ring if the browser is in the background or the screen is locked!",
         "tm-seq": "Primer Sequence (5' -> 3')", "tm-len": "Length", "tm-gc": "GC %",
@@ -1982,6 +2805,7 @@ body.english .lang-en { display: inline; }
 
       updateSelectOptions(lang);
       updateSolPrepList(lang);
+      updatePcrMixLanguage(lang);
       updateDisplayedResults();
       // 更新 Tm 計算表的手機版 data-label
       document.querySelectorAll('#tableBody tr').forEach(row => {
@@ -2046,7 +2870,7 @@ body.english .lang-en { display: inline; }
       if (resultId) hideResult(resultId);
     }
 
-    const TAB_LIST = ['mass', 'dilution', 'acidbase', 'solprep', 'animal', 'primer', 'tmcalc', 'revcomp', 'ligation', 'cellcount', 'celldilution', 'scientific', 'gelcast', 'timer'];
+    const TAB_LIST = ['mass', 'dilution', 'acidbase', 'solprep', 'animal', 'primer', 'tmcalc', 'pcrmix', 'revcomp', 'ligation', 'cellcount', 'celldilution', 'scientific', 'gelcast', 'timer'];
 
     // === M. 通用計算機邏輯 (Google Style) - math.js AST 版本 ===
     let calcExpression = "";
@@ -4365,6 +5189,519 @@ function setScientificInputs(baseId, expId, num) {
         if (document.getElementById('cdilResult').style.display === 'block') calcCellDilution();
     }
 
+    // === PCR Master Mix 計算器模組 ===
+    const PCR_UNIT_OPTIONS = ['', 'x', 'mM', 'µM', 'nM', 'U/µL', 'ng/µL', '%', 'g'];
+
+    const PCR_REAGENT_TEMPLATES = {
+      masterMix: [
+        { id: 'masterMix', name: 'Master Mix', unit: 'x' },
+        { id: 'primerF', name: 'Primer F', unit: 'µM' },
+        { id: 'primerR', name: 'Primer R', unit: 'µM' }
+      ],
+      nonMasterMix: [
+        { id: 'buffer', name: 'PCR Buffer', unit: 'x' },
+        { id: 'polymerase', name: 'DNA Polymerase', unit: 'U/µL' },
+        { id: 'dntp', name: 'dNTP-Mix', unit: 'mM' },
+        { id: 'primerF', name: 'Primer F', unit: 'µM' },
+        { id: 'primerR', name: 'Primer R', unit: 'µM' }
+      ]
+    };
+
+    let pcrReagentMode = 'masterMix'; // 'masterMix' | 'nonMasterMix'
+    let pcrInputMode = 'volume';      // 'volume' (default) | 'concentration'
+    let pcrCustomRowSeq = 0;
+
+    function createInitialPcrRows(reagentMode) {
+      return PCR_REAGENT_TEMPLATES[reagentMode].map(c => ({
+        uid: c.id,
+        name: c.name,
+        isCustom: false,
+        unit: c.unit,
+        vol: '',
+        stock: '',
+        final: ''
+      }));
+    }
+
+    const pcrRowsState = {
+      masterMix: createInitialPcrRows('masterMix'),
+      nonMasterMix: createInitialPcrRows('nonMasterMix')
+    };
+
+    function formatPcrVol(val) {
+      if (val === null || val === undefined || !isFinite(val)) return '—';
+      if (Math.abs(val) < 1e-9) return '0';
+      if (Math.abs(val) < 0.01) {
+        return parseFloat(val.toFixed(4)).toString();
+      }
+      const rounded = parseFloat(val.toFixed(2));
+      return Object.is(rounded, -0) ? '0' : rounded.toString();
+    }
+
+    function getPcrColLabels(lang) {
+      if (pcrInputMode === 'volume') {
+        return lang === 'en'
+          ? { stock: 'Stock', final: 'Final', perRxn: 'Vol. per rxn (µL)', premix: 'Master Mix Vol. (µL)' }
+          : { stock: '原液 (Stock)', final: '最終 (Final)', perRxn: '單管體積 (µL)', premix: '混合液總體積 (µL)' };
+      }
+      return lang === 'en'
+        ? { stock: 'Stock', final: 'Final', perRxn: 'Per rxn', premix: 'For premix' }
+        : { stock: '原液 (Stock)', final: '最終 (Final)', perRxn: '單管 (Per rxn)', premix: '混合液 (Premix)' };
+    }
+
+    function escapePcrAttr(str) {
+      return String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function buildPcrUnitSelectHtml(selectedUnit, uid) {
+      return `<select class="pcr-unit-select" onchange="onPcrRowFieldChange('${uid}', 'unit', this.value, this)">` +
+        PCR_UNIT_OPTIONS.map(u => {
+          const label = u === '' ? '—' : u;
+          const sel = u === selectedUnit ? ' selected' : '';
+          return `<option value="${u}"${sel}>${label}</option>`;
+        }).join('') +
+        `</select>`;
+    }
+
+    function syncPcrDomToState() {
+      const rows = pcrRowsState[pcrReagentMode];
+      if (!rows) return;
+      document.querySelectorAll('#pcr-comp-tbody tr.pcr-comp-row').forEach(tr => {
+        const uid = tr.dataset.uid;
+        const item = rows.find(r => r.uid === uid);
+        if (!item) return;
+        const nameInput = tr.querySelector('.pcr-custom-name');
+        const volInput = tr.querySelector('.pcr-vol-input');
+        const stockInput = tr.querySelector('.pcr-stock-input');
+        const finalInput = tr.querySelector('.pcr-final-input');
+        const unitSelect = tr.querySelector('.pcr-unit-select');
+        if (nameInput) item.name = nameInput.value;
+        if (volInput) item.vol = volInput.value;
+        if (stockInput) item.stock = stockInput.value;
+        if (finalInput) item.final = finalInput.value;
+        if (unitSelect) item.unit = unitSelect.value;
+      });
+    }
+
+    function onPcrRowFieldChange(uid, field, value, el) {
+      const rows = pcrRowsState[pcrReagentMode];
+      const item = rows ? rows.find(r => r.uid === uid) : null;
+      if (item) {
+        item[field] = value;
+      }
+      if (field === 'unit' && el) {
+        const tr = el.closest('tr');
+        const unitSpan = tr ? tr.querySelector('.pcr-mirrored-unit') : null;
+        if (unitSpan) unitSpan.textContent = value;
+      }
+      recalcPcrMix();
+    }
+
+    function renderPcrTable() {
+      const tableEl = document.getElementById('pcr-table');
+      const tbody = document.getElementById('pcr-comp-tbody');
+      if (!tableEl || !tbody) return;
+
+      const isVolMode = pcrInputMode === 'volume';
+      tableEl.classList.toggle('pcr-mode-vol', isVolMode);
+      tableEl.classList.toggle('pcr-mode-conc', !isVolMode);
+
+      document.getElementById('pcr-reagent-mastermix').classList.toggle('active', pcrReagentMode === 'masterMix');
+      document.getElementById('pcr-reagent-nonmastermix').classList.toggle('active', pcrReagentMode === 'nonMasterMix');
+      document.getElementById('pcr-input-vol').classList.toggle('active', isVolMode);
+      document.getElementById('pcr-input-conc').classList.toggle('active', !isVolMode);
+
+      const labels = getPcrColLabels(currentLanguage);
+      const customPlaceholder = currentLanguage === 'en' ? 'Type your component...' : '輸入自訂成分名稱...';
+      const rows = pcrRowsState[pcrReagentMode];
+
+      tbody.innerHTML = '';
+      rows.forEach(item => {
+        const tr = document.createElement('tr');
+        tr.className = 'pcr-comp-row' + (item.isCustom ? ' pcr-custom-row' : '');
+        tr.dataset.uid = item.uid;
+        tr.dataset.rowType = item.isCustom ? 'custom' : 'builtin';
+
+        const compCellHtml = item.isCustom
+          ? `<div class="pcr-custom-name-wrap">
+               <input type="text" class="pcr-custom-name" value="${escapePcrAttr(item.name)}" placeholder="${customPlaceholder}" oninput="onPcrRowFieldChange('${item.uid}', 'name', this.value)">
+               <button type="button" class="pcr-remove-btn" title="Remove" onclick="removePcrCustomRow('${item.uid}')">×</button>
+             </div>`
+          : escapePcrAttr(item.name);
+
+        if (isVolMode) {
+          tr.innerHTML = `
+            <td class="pcr-comp-cell">${compCellHtml}</td>
+            <td class="pcr-vol-input-cell" data-label="${labels.perRxn}">
+              <div class="pcr-vol-input-wrap">
+                <input type="number" class="pcr-num-input pcr-vol-input" min="0" step="any" value="${escapePcrAttr(item.vol)}" oninput="onPcrRowFieldChange('${item.uid}', 'vol', this.value)">
+                <span class="pcr-final-unit">µL</span>
+              </div>
+            </td>
+            <td class="pcr-vol-cell pcr-vol-premix pcr-row-premix" data-label="${labels.premix}">—</td>
+          `;
+        } else {
+          tr.innerHTML = `
+            <td class="pcr-comp-cell">${compCellHtml}</td>
+            <td class="pcr-conc-col" data-label="${labels.stock}">
+              <div class="pcr-conc-wrap">
+                <input type="number" class="pcr-num-input pcr-stock-input" min="0" step="any" value="${escapePcrAttr(item.stock)}" oninput="onPcrRowFieldChange('${item.uid}', 'stock', this.value)">
+                ${buildPcrUnitSelectHtml(item.unit, item.uid)}
+              </div>
+            </td>
+            <td class="pcr-conc-col" data-label="${labels.final}">
+              <div class="pcr-conc-wrap">
+                <input type="number" class="pcr-num-input pcr-final-input" min="0" step="any" value="${escapePcrAttr(item.final)}" oninput="onPcrRowFieldChange('${item.uid}', 'final', this.value)">
+                <span class="pcr-final-unit pcr-mirrored-unit">${escapePcrAttr(item.unit)}</span>
+              </div>
+            </td>
+            <td class="pcr-vol-cell pcr-row-per-rxn" data-label="${labels.perRxn}">—</td>
+            <td class="pcr-vol-cell pcr-vol-premix pcr-row-premix" data-label="${labels.premix}">—</td>
+          `;
+        }
+        tbody.appendChild(tr);
+      });
+
+      updatePcrTfootLabels(currentLanguage);
+      updatePcrFootnote(currentLanguage);
+      recalcPcrMix();
+    }
+
+    function updatePcrTfootLabels(lang) {
+      const labels = getPcrColLabels(lang);
+      document.querySelectorAll('#pcr-summary-tfoot tr').forEach(tr => {
+        if (tr.cells[1]) tr.cells[1].setAttribute('data-label', labels.stock);
+        if (tr.cells[2]) tr.cells[2].setAttribute('data-label', labels.final);
+        if (tr.cells[3]) tr.cells[3].setAttribute('data-label', labels.perRxn);
+        if (tr.cells[4]) tr.cells[4].setAttribute('data-label', labels.premix);
+      });
+    }
+
+    function updatePcrFootnote(lang) {
+      const el = document.getElementById('pcr-footnote');
+      if (!el) return;
+      if (pcrInputMode === 'volume') {
+        el.innerHTML = lang === 'en'
+          ? '※ Volume Mode: Enter each component volume per reaction directly. Water (Reaction Volume − Template DNA − all components) and Master Mix premix volumes (Vol. per rxn × Total reactions) are calculated automatically.'
+          : '※ 體積模式：直接輸入各成分的單管體積，系統將自動計算純水補水量（單管總體積 − 模板 DNA − 所有成分體積）及混合液總體積（單管體積 × 總配製管數）。';
+      } else {
+        el.innerHTML = lang === 'en'
+          ? '※ Concentration Mode: Volume per rxn = Reaction Volume × (Final Conc. ÷ Stock Conc.); Premix volume = Volume per rxn × Total reactions. All entered components (including custom components) and template DNA are automatically subtracted from water.'
+          : '※ 濃度模式：單管體積 = 單管反應總體積 × (最終濃度 ÷ 原液濃度)；混合液總體積 = 單管體積 × 總配製管數。所有已填入之成分（含自訂成分）與模板體積均會自動從純水扣除。';
+      }
+    }
+
+    function switchPcrReagentMode(mode) {
+      if (mode !== 'masterMix' && mode !== 'nonMasterMix') return;
+      if (mode === pcrReagentMode) return;
+      syncPcrDomToState();
+      pcrReagentMode = mode;
+      renderPcrTable();
+    }
+
+    function switchPcrInputMode(mode) {
+      if (mode !== 'volume' && mode !== 'concentration') return;
+      if (mode === pcrInputMode) return;
+      syncPcrDomToState();
+      pcrInputMode = mode;
+      renderPcrTable();
+    }
+
+    function addPcrCustomRow() {
+      syncPcrDomToState();
+      pcrCustomRowSeq += 1;
+      pcrRowsState[pcrReagentMode].push({
+        uid: `custom_${pcrCustomRowSeq}`,
+        name: '',
+        isCustom: true,
+        unit: '',
+        vol: '',
+        stock: '',
+        final: ''
+      });
+      renderPcrTable();
+      const newInput = document.querySelector(`#pcr-comp-tbody tr[data-uid="custom_${pcrCustomRowSeq}"] .pcr-custom-name`);
+      if (newInput) newInput.focus();
+    }
+
+    function removePcrCustomRow(uid) {
+      syncPcrDomToState();
+      pcrRowsState[pcrReagentMode] = pcrRowsState[pcrReagentMode].filter(r => r.uid !== uid);
+      renderPcrTable();
+    }
+
+    function resetPcrMix() {
+      document.getElementById('pcr-rxn-vol').value = '';
+      document.getElementById('pcr-template-vol').value = '';
+      document.getElementById('pcr-num-rxns').value = '';
+      document.getElementById('pcr-extra-rxns').value = '';
+      pcrRowsState[pcrReagentMode] = createInitialPcrRows(pcrReagentMode);
+      renderPcrTable();
+    }
+
+    function loadPcrExample() {
+      document.getElementById('pcr-rxn-vol').value = 25;
+      document.getElementById('pcr-template-vol').value = 1;
+      document.getElementById('pcr-num-rxns').value = 10;
+      document.getElementById('pcr-extra-rxns').value = 1;
+
+      const freshRows = createInitialPcrRows(pcrReagentMode);
+      if (pcrReagentMode === 'masterMix') {
+        const examples = {
+          masterMix: { vol: '12.5', stock: '2', final: '1', unit: 'x' },
+          primerF:   { vol: '1',    stock: '10', final: '0.4', unit: 'µM' },
+          primerR:   { vol: '1',    stock: '10', final: '0.4', unit: 'µM' }
+        };
+        freshRows.forEach(r => {
+          if (examples[r.uid]) Object.assign(r, examples[r.uid]);
+        });
+      } else {
+        const examples = {
+          buffer:     { vol: '5',    stock: '5',   final: '1',    unit: 'x' },
+          polymerase: { vol: '0.25', stock: '5',   final: '0.05', unit: 'U/µL' },
+          dntp:       { vol: '2',    stock: '2.5', final: '0.2',  unit: 'mM' },
+          primerF:    { vol: '1.25', stock: '10',  final: '0.5',  unit: 'µM' },
+          primerR:    { vol: '1.25', stock: '10',  final: '0.5',  unit: 'µM' }
+        };
+        freshRows.forEach(r => {
+          if (examples[r.uid]) Object.assign(r, examples[r.uid]);
+        });
+      }
+
+      pcrRowsState[pcrReagentMode] = freshRows;
+      renderPcrTable();
+    }
+
+    function recalcPcrMix() {
+      const tplRaw = document.getElementById('pcr-template-vol').value.trim();
+      const rxnRaw = document.getElementById('pcr-rxn-vol').value.trim();
+      const numRaw = document.getElementById('pcr-num-rxns').value.trim();
+      const extraRaw = document.getElementById('pcr-extra-rxns').value.trim();
+
+      const tplVol = tplRaw === '' ? 0 : parseFloat(tplRaw);
+      const rxnVol = rxnRaw === '' ? NaN : parseFloat(rxnRaw);
+      const numRxns = numRaw === '' ? NaN : parseFloat(numRaw);
+      const extraRxns = extraRaw === '' ? 0 : parseFloat(extraRaw);
+
+      const warnings = [];
+      const isEn = currentLanguage === 'en';
+      const isVolMode = pcrInputMode === 'volume';
+
+      let hasNegativeParam = false;
+      if ((tplRaw !== '' && (isNaN(tplVol) || tplVol < 0)) ||
+          (rxnRaw !== '' && (isNaN(rxnVol) || rxnVol < 0)) ||
+          (numRaw !== '' && (isNaN(numRxns) || numRxns < 0)) ||
+          (extraRaw !== '' && (isNaN(extraRxns) || extraRxns < 0))) {
+        hasNegativeParam = true;
+        warnings.push(isEn
+          ? '⚠️ All reaction parameters must be non-negative numbers.'
+          : '⚠️ 反應參數不可為負數，請檢查輸入值。');
+      } else if ((rxnRaw !== '' && !isNaN(rxnVol) && rxnVol === 0) ||
+                 (numRaw !== '' && !isNaN(numRxns) && numRxns === 0)) {
+        warnings.push(isEn
+          ? '⚠️ Reaction Volume and Number of reactions must be greater than 0.'
+          : '⚠️ 單管反應總體積與反應管數必須大於 0。');
+      }
+
+      const hasRxnVol = !isNaN(rxnVol) && rxnVol > 0 && !hasNegativeParam;
+      const hasNumRxns = !isNaN(numRxns) && numRxns > 0 && !hasNegativeParam;
+      const totalRxns = hasNumRxns ? (numRxns + extraRxns) : NaN;
+
+      const totalRxnsEl = document.getElementById('pcr-total-rxns-display');
+      const totalVolEl = document.getElementById('pcr-total-vol-display');
+
+      totalRxnsEl.textContent = hasNumRxns
+        ? (isEn ? `${formatPcrVol(totalRxns)} rxns` : `${formatPcrVol(totalRxns)} 管`)
+        : '—';
+
+      totalVolEl.textContent = (hasRxnVol && hasNumRxns)
+        ? `${formatPcrVol(rxnVol * totalRxns)} µL`
+        : '—';
+
+      let sumComponents = 0;
+      let hasMissingStock = false;
+      let hasNegativeRow = false;
+
+      document.querySelectorAll('#pcr-comp-tbody tr.pcr-comp-row').forEach(tr => {
+        const premixCell = tr.querySelector('.pcr-row-premix');
+
+        if (isVolMode) {
+          const volInput = tr.querySelector('.pcr-vol-input');
+          if (volInput) volInput.classList.remove('pcr-input-warn');
+          const volRaw = volInput ? volInput.value.trim() : '';
+          const volVal = volRaw === '' ? NaN : parseFloat(volRaw);
+
+          if (!isNaN(volVal) && volVal < 0) {
+            hasNegativeRow = true;
+            if (volInput) volInput.classList.add('pcr-input-warn');
+            premixCell.textContent = '—';
+          } else if (!isNaN(volVal) && volVal >= 0) {
+            sumComponents += volVal;
+            premixCell.textContent = hasNumRxns ? `${formatPcrVol(volVal * totalRxns)} µL` : '—';
+          } else {
+            premixCell.textContent = (hasRxnVol && hasNumRxns) ? '0 µL' : '—';
+          }
+        } else {
+          const stockInput = tr.querySelector('.pcr-stock-input');
+          const finalInput = tr.querySelector('.pcr-final-input');
+          const perRxnCell = tr.querySelector('.pcr-row-per-rxn');
+
+          if (stockInput) stockInput.classList.remove('pcr-input-warn');
+          if (finalInput) finalInput.classList.remove('pcr-input-warn');
+
+          const stockRaw = stockInput ? stockInput.value.trim() : '';
+          const finalRaw = finalInput ? finalInput.value.trim() : '';
+          const stockVal = stockRaw === '' ? NaN : parseFloat(stockRaw);
+          const finalVal = finalRaw === '' ? NaN : parseFloat(finalRaw);
+
+          if (!isNaN(stockVal) && stockVal < 0) {
+            hasNegativeRow = true;
+            if (stockInput) stockInput.classList.add('pcr-input-warn');
+          }
+          if (!isNaN(finalVal) && finalVal < 0) {
+            hasNegativeRow = true;
+            if (finalInput) finalInput.classList.add('pcr-input-warn');
+          }
+
+          let volPerRxn = 0;
+          let showVol = false;
+
+          if (hasRxnVol && !isNaN(finalVal) && finalVal > 0) {
+            if (!isNaN(stockVal) && stockVal > 0) {
+              volPerRxn = (rxnVol * finalVal) / stockVal;
+              sumComponents += volPerRxn;
+              showVol = true;
+            } else {
+              hasMissingStock = true;
+              if (stockInput) stockInput.classList.add('pcr-input-warn');
+            }
+          } else if (hasRxnVol) {
+            volPerRxn = 0;
+            showVol = true;
+          }
+
+          if (showVol) {
+            perRxnCell.textContent = `${formatPcrVol(volPerRxn)} µL`;
+            premixCell.textContent = hasNumRxns ? `${formatPcrVol(volPerRxn * totalRxns)} µL` : '—';
+          } else {
+            perRxnCell.textContent = '—';
+            premixCell.textContent = '—';
+          }
+        }
+      });
+
+      if (hasNegativeRow) {
+        warnings.push(isVolMode
+          ? (isEn ? '⚠️ Component volumes cannot be negative.' : '⚠️ 成分體積不可為負數，請檢查標示欄位。')
+          : (isEn ? '⚠️ Concentrations cannot be negative.' : '⚠️ 成分濃度不可為負數，請檢查標示欄位。'));
+      }
+      if (hasMissingStock) {
+        warnings.push(isEn
+          ? '⚠️ One or more components have a Final concentration set without a valid Stock concentration (> 0).'
+          : '⚠️ 有成分已填入最終濃度，但尚未填入有效的原液濃度（需大於 0）。');
+      }
+
+      const waterRow = document.getElementById('pcr-water-row');
+      const waterPerRxnEl = document.getElementById('pcr-water-per-rxn');
+      const waterPremixEl = document.getElementById('pcr-water-premix');
+      const noTplPerRxnEl = document.getElementById('pcr-no-tpl-per-rxn');
+      const noTplPremixEl = document.getElementById('pcr-no-tpl-premix');
+      const tplPerRxnEl = document.getElementById('pcr-tpl-per-rxn');
+      const withTplPerRxnEl = document.getElementById('pcr-with-tpl-per-rxn');
+      const tipBox = document.getElementById('pcr-pipette-tip');
+
+      waterRow.classList.remove('pcr-row-error');
+
+      if (hasRxnVol) {
+        const hasInvalidRow = hasMissingStock || hasNegativeRow;
+        const waterPerRxn = rxnVol - tplVol - sumComponents;
+        const noTplPerRxn = rxnVol - tplVol;
+        const isExceeded = !hasInvalidRow && waterPerRxn < -1e-9;
+
+        if (hasInvalidRow) {
+          waterPerRxnEl.textContent = '—';
+          waterPremixEl.textContent = '—';
+        } else {
+          waterPerRxnEl.textContent = `${formatPcrVol(waterPerRxn)} µL`;
+          waterPremixEl.textContent = hasNumRxns ? `${formatPcrVol(waterPerRxn * totalRxns)} µL` : '—';
+        }
+        noTplPerRxnEl.textContent = `${formatPcrVol(noTplPerRxn)} µL`;
+        noTplPremixEl.textContent = hasNumRxns ? `${formatPcrVol(noTplPerRxn * totalRxns)} µL` : '—';
+        tplPerRxnEl.textContent = `${formatPcrVol(tplVol)} µL`;
+        withTplPerRxnEl.textContent = `${formatPcrVol(rxnVol)} µL`;
+
+        if (isExceeded) {
+          waterRow.classList.add('pcr-row-error');
+          warnings.push(isVolMode
+            ? (isEn
+                ? '⚠️ Volume was exceeded! Sum of components and template DNA exceeds the Reaction Volume.'
+                : '⚠️ 體積已超出限制！各成分與模板總體積超過單管反應總體積，請減少成分體積或模板體積。')
+            : (isEn
+                ? '⚠️ Volume was exceeded! Please reduce component volumes by decreasing final concentrations or template DNA volume.'
+                : '⚠️ 體積已超出限制！各成分與模板總體積超過單管反應總體積，請降低最終濃度、提高原液濃度或減少模板 DNA 體積。'));
+          tipBox.style.display = 'none';
+        } else if (hasNumRxns && !hasInvalidRow && sumComponents > 0) {
+          const mmTotalStr = formatPcrVol(noTplPerRxn * totalRxns);
+          const mmPerStr = formatPcrVol(noTplPerRxn);
+          const tplStr = formatPcrVol(tplVol);
+          const rxnStr = formatPcrVol(rxnVol);
+          if (tplVol > 0) {
+            tipBox.innerHTML = isEn
+              ? `💡 <strong>Pipetting Tip:</strong> Mix the Master Mix thoroughly (<strong>${mmTotalStr} µL</strong> total without template), aliquot <strong>${mmPerStr} µL</strong> into each reaction tube, then add <strong>${tplStr} µL</strong> of template DNA per tube (final <strong>${rxnStr} µL</strong>/rxn).`
+              : `💡 <strong>分裝提示：</strong>將上述不含模板之混合液（總計 <strong>${mmTotalStr} µL</strong>）混合均勻後，每管分裝 <strong>${mmPerStr} µL</strong>，最後各管分別加入 <strong>${tplStr} µL</strong> 模板 DNA（單管總體積 <strong>${rxnStr} µL</strong>）。`;
+          } else {
+            tipBox.innerHTML = isEn
+              ? `💡 <strong>Pipetting Tip:</strong> Mix the Master Mix thoroughly (<strong>${mmTotalStr} µL</strong> total) and aliquot <strong>${mmPerStr} µL</strong> into each reaction tube.`
+              : `💡 <strong>分裝提示：</strong>將上述混合液（總計 <strong>${mmTotalStr} µL</strong>）混合均勻後，每管分裝 <strong>${mmPerStr} µL</strong>。`;
+          }
+          tipBox.style.display = 'block';
+        } else {
+          tipBox.style.display = 'none';
+        }
+      } else {
+        waterPerRxnEl.textContent = '—';
+        waterPremixEl.textContent = '—';
+        noTplPerRxnEl.textContent = '—';
+        noTplPremixEl.textContent = '—';
+        tplPerRxnEl.textContent = tplRaw !== '' && !hasNegativeParam ? `${formatPcrVol(tplVol)} µL` : '—';
+        withTplPerRxnEl.textContent = '—';
+        tipBox.style.display = 'none';
+      }
+
+      const warnBox = document.getElementById('pcr-warning-box');
+      if (warnings.length > 0) {
+        warnBox.innerHTML = warnings.join('<br>');
+        warnBox.style.display = 'block';
+      } else {
+        warnBox.style.display = 'none';
+        warnBox.innerHTML = '';
+      }
+    }
+
+    function updatePcrMixLanguage(lang) {
+      const labels = getPcrColLabels(lang);
+      const customPlaceholder = lang === 'en' ? 'Type your component...' : '輸入自訂成分名稱...';
+      const isVolMode = pcrInputMode === 'volume';
+
+      document.querySelectorAll('#pcr-comp-tbody tr.pcr-comp-row').forEach(tr => {
+        if (isVolMode) {
+          if (tr.cells[1]) tr.cells[1].setAttribute('data-label', labels.perRxn);
+          if (tr.cells[2]) tr.cells[2].setAttribute('data-label', labels.premix);
+        } else {
+          if (tr.cells[1]) tr.cells[1].setAttribute('data-label', labels.stock);
+          if (tr.cells[2]) tr.cells[2].setAttribute('data-label', labels.final);
+          if (tr.cells[3]) tr.cells[3].setAttribute('data-label', labels.perRxn);
+          if (tr.cells[4]) tr.cells[4].setAttribute('data-label', labels.premix);
+        }
+        const nameInput = tr.querySelector('.pcr-custom-name');
+        if (nameInput) nameInput.placeholder = customPlaceholder;
+      });
+
+      updatePcrTfootLabels(lang);
+      updatePcrFootnote(lang);
+      recalcPcrMix();
+    }
+
     document.addEventListener('DOMContentLoaded', function() {
         // 新增：防止點擊計算機按鈕時輸入框失去焦點
         document.querySelectorAll('.calc-btn').forEach(btn => {
@@ -4373,6 +5710,7 @@ function setScientificInputs(baseId, expId, num) {
             });
         });
         
+        renderPcrTable();
         switchLanguage('zh'); addSolute(); 
         for(let i=0; i<3; i++) addRow();
         for(let i=0; i<2; i++) { updateCountdownDisplay(i); updateStopwatchDisplay(i); }
