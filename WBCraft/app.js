@@ -6099,6 +6099,77 @@
     triggerDownload(blob, filename);
   }
 
+  function sanitizeXlsxSheetName(name, usedNames) {
+    let base = String(name || "Sheet")
+      .replace(/[:\\/?*\[\]]/g, "_")
+      .trim();
+    if (!base) base = "Sheet";
+    base = base.slice(0, 31);
+    let candidate = base;
+    let idx = 2;
+    while (usedNames.has(candidate)) {
+      const suffix = `_${idx++}`;
+      candidate = base.slice(0, 31 - suffix.length) + suffix;
+    }
+    usedNames.add(candidate);
+    return candidate;
+  }
+
+  function sanitizeXlsxCell(val) {
+    if (val === null || val === undefined) return "";
+    if (typeof val === "number") return Number.isFinite(val) ? val : "";
+    if (typeof val === "boolean") return val;
+    // Native .xlsx string cells (t="s") are never evaluated as formulas by Excel,
+    // so preserve exact text (e.g., "+Drug", "-Ctrl", "-/-") without adding a literal quote.
+    return String(val);
+  }
+
+  function computeXlsxColWidths(aoa) {
+    const widths = [];
+    const displayLen = (str) => {
+      let len = 0;
+      for (const ch of String(str ?? "")) {
+        len += ch.charCodeAt(0) > 255 ? 2 : 1;
+      }
+      return len;
+    };
+    (aoa || []).forEach((row) => {
+      if (!Array.isArray(row)) return;
+      row.forEach((cell, ci) => {
+        const w = displayLen(cell);
+        if (!widths[ci] || w > widths[ci]) widths[ci] = w;
+      });
+    });
+    return widths.map((w) => ({ wch: Math.max(10, Math.min(48, w + 3)) }));
+  }
+
+  function downloadXlsx(filename, sheets) {
+    if (!window.XLSX || !window.XLSX.utils) {
+      showToast("未載入離線 Excel 引擎，已自動改用 CSV 匯出");
+      if (sheets && sheets[0] && sheets[0].rows && sheets[0].rows.length) {
+        const [hdr, ...rest] = sheets[0].rows;
+        downloadCsv(filename.replace(/\.xlsx$/i, ".csv"), hdr, rest);
+      }
+      return;
+    }
+    const wb = window.XLSX.utils.book_new();
+    const usedNames = new Set();
+    (sheets || []).forEach((sh) => {
+      const safeRows = (sh.rows || []).map((row) =>
+        Array.isArray(row) ? row.map(sanitizeXlsxCell) : []
+      );
+      const ws = window.XLSX.utils.aoa_to_sheet(safeRows);
+      ws["!cols"] = computeXlsxColWidths(safeRows);
+      const sheetName = sanitizeXlsxSheetName(sh.name || "Sheet1", usedNames);
+      window.XLSX.utils.book_append_sheet(wb, ws, sheetName);
+    });
+    const out = window.XLSX.write(wb, { bookType: "xlsx", type: "array" });
+    const blob = new Blob([out], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    triggerDownload(blob, filename);
+  }
+
   function base64ToUint16(b64) {
     const bin = atob(b64);
     const n = bin.length >> 1;
@@ -8875,14 +8946,31 @@
       scheduleSave();
     });
 
-    document.getElementById("exportQuantCsvBtn").addEventListener("click", async () => {
-      await flushPendingRotateQuant();
-      const grp = getActiveGroup();
-      if (!grp || !grp.blots.length) return showToast("尚無可匯出的定量資料");
+    function buildQuantExportPayload(grp, asNumeric) {
       const includePairCol = Boolean(grp.enablePairId);
       const refBlotObj = grp.refBlotId ? grp.blots.find((b) => b.id === grp.refBlotId) || null : null;
       const isTpnRef = Boolean(refBlotObj && refBlotObj.role === "total_protein");
       const metricsRows = computeGroupMetrics(grp);
+      const headers = [
+        "蛋白名稱",
+        "位元深度",
+        "定量通道",
+        "角色",
+        "泳道",
+        "實驗分組",
+        ...(includePairCol ? ["配對編號"] : []),
+        "採樣面積(px)",
+        "原始積分(Raw Vol.)",
+        "扣除背景體積(Adj. Vol.)",
+        "訊號狀態",
+        ...(isTpnRef ? ["泳道歸一化因子(LNF)", "TPN校正體積(Target/LNF)"] : []),
+        isTpnRef ? "目標/總蛋白比值(TPN)" : "目標/內參比值",
+        "歸一化相對表達量",
+      ];
+      const fmtFixed = (val, digits) => {
+        if (val == null || !Number.isFinite(val)) return "";
+        return asNumeric ? Number(val.toFixed(digits)) : val.toFixed(digits);
+      };
       const rows = metricsRows.map((r) => [
         r.protein,
         r.native16Bit ? `${r.bitDepth}-bit 原圖` : "8-bit",
@@ -8907,34 +8995,39 @@
         })(),
         ...(isTpnRef
           ? [
-              r.lnf != null ? r.lnf.toFixed(4) : "",
+              fmtFixed(r.lnf, 4),
               r.isSelfRef ? "" : r.tpnNormVol != null ? Math.round(r.tpnNormVol) : "",
             ]
           : []),
-        r.isSelfRef ? "" : r.ratio != null ? r.ratio.toFixed(6) : "",
-        r.isSelfRef ? "" : r.normalized != null ? r.normalized.toFixed(4) : "",
+        r.isSelfRef ? "" : fmtFixed(r.ratio, 6),
+        r.isSelfRef ? "" : fmtFixed(r.normalized, 4),
       ]);
+      return { headers, rows };
+    }
+
+    document.getElementById("exportQuantCsvBtn").addEventListener("click", async () => {
+      await flushPendingRotateQuant();
+      const grp = getActiveGroup();
+      if (!grp || !grp.blots.length) return showToast("尚無可匯出的定量資料");
+      const { headers, rows } = buildQuantExportPayload(grp, false);
       downloadCsv(
         `${sanitizeFilename(grp.name, "WBCraft")}_灰階定量結果.csv`,
-        [
-          "蛋白名稱",
-          "位元深度",
-          "定量通道",
-          "角色",
-          "泳道",
-          "實驗分組",
-          ...(includePairCol ? ["配對編號"] : []),
-          "採樣面積(px)",
-          "原始積分(Raw Vol.)",
-          "扣除背景體積(Adj. Vol.)",
-          "訊號狀態",
-          ...(isTpnRef ? ["泳道歸一化因子(LNF)", "TPN校正體積(Target/LNF)"] : []),
-          isTpnRef ? "目標/總蛋白比值(TPN)" : "目標/內參比值",
-          "歸一化相對表達量",
-        ],
+        headers,
         rows
       );
       showToast("已匯出 CSV 定量表格");
+    });
+
+    document.getElementById("exportQuantXlsxBtn")?.addEventListener("click", async () => {
+      await flushPendingRotateQuant();
+      const grp = getActiveGroup();
+      if (!grp || !grp.blots.length) return showToast("尚無可匯出的定量資料");
+      const { headers, rows } = buildQuantExportPayload(grp, true);
+      downloadXlsx(
+        `${sanitizeFilename(grp.name, "WBCraft")}_灰階定量結果.xlsx`,
+        [{ name: "灰階定量結果", rows: [headers, ...rows] }]
+      );
+      showToast("已匯出灰階定量 Excel (.xlsx)");
     });
 
     // Layout View Events
@@ -9537,13 +9630,12 @@
       }
     });
 
-    document.getElementById("exportStatsCsvBtn").addEventListener("click", () => {
+    function buildStatsExportBundle() {
       const entries = Array.isArray(lastStatsExportData?.proteinEntries)
         ? lastStatsExportData.proteinEntries
         : [];
-      if (!lastStatsExportData || !entries.length) {
-        return showToast("尚無統計摘要可匯出");
-      }
+      if (!lastStatsExportData || !entries.length) return null;
+
       const isMulti = Boolean(lastStatsExportData.isMultiProtein && entries.length > 1);
       const baseName = getStatsExportBaseName();
       const pHeader = document.getElementById("statsPValColHead")?.textContent || "p值(vs對照組)";
@@ -9556,7 +9648,12 @@
             : p < 1e-6
               ? p.toExponential(4)
               : Number(p.toPrecision(6));
-      const rows = isMulti
+
+      const csvHeaders = isMulti
+        ? ["目標蛋白", "實驗分組", "樣本數(n)", "平均值(Mean)", "標準差(SD)", "標準誤(SEM)", pHeader, "顯著性"]
+        : ["實驗分組", "樣本數(n)", "平均值(Mean)", "標準差(SD)", "標準誤(SEM)", pHeader, "顯著性"];
+
+      const summaryDataRows = isMulti
         ? entries.flatMap((pe) =>
             pe.summaries.map((s) => [
               pe.protein,
@@ -9578,15 +9675,16 @@
             fmtP(s.pValue),
             s.sig,
           ]);
+
+      const metaRows = [];
       const meta = lastStatsExportData.meta;
       if (meta) {
-        rows.push([]);
-        rows.push(["統計設定摘要（供 Prism / R 複驗）"]);
+        metaRows.push(["統計設定摘要（供 Prism / R 複驗）"]);
         if (isMulti) {
-          rows.push(["納入合併蛋白", entries.map((pe) => pe.protein).join("、")]);
+          metaRows.push(["納入合併蛋白", entries.map((pe) => pe.protein).join("、")]);
         }
-        rows.push(["指標", meta.metric === "ratio" ? "目標 / 內參比值" : "扣除背景原始灰階值"]);
-        rows.push(["實驗設計", meta.isPaired ? `配對 / 重複測量${meta.useGG ? " (Geisser-Greenhouse)" : ""}` : `獨立樣本${meta.useWelchAnova ? " (Welch / Brown-Forsythe + Dunnett T3)" : ""}`]);
+        metaRows.push(["指標", meta.metric === "ratio" ? "目標 / 內參比值" : "扣除背景原始灰階值"]);
+        metaRows.push(["實驗設計", meta.isPaired ? `配對 / 重複測量${meta.useGG ? " (Geisser-Greenhouse)" : ""}` : `獨立樣本${meta.useWelchAnova ? " (Welch / Brown-Forsythe + Dunnett T3)" : ""}`]);
         if (meta.isPaired && meta.pairMode) {
           const pairModeLabel =
             meta.pairMode === "pair_id"
@@ -9596,9 +9694,9 @@
                 : meta.pairMode === "batch"
                   ? "跨圖組依批次（每張膜為一配對單位）"
                   : "單一圖組依泳道由左至右順序配對";
-          rows.push(["配對規則", pairModeLabel]);
+          metaRows.push(["配對規則", pairModeLabel]);
         }
-        rows.push(["檢定方法", meta.testMethodLabel || meta.testMethod]);
+        metaRows.push(["檢定方法", meta.testMethodLabel || meta.testMethod]);
         const blockedEntries = entries.filter((pe) => pe.log2Blocked);
         const allLog2Blocked = blockedEntries.length > 0 && blockedEntries.length === entries.length;
         const statScaleLabel =
@@ -9611,43 +9709,46 @@
             : meta.statScaleMode === "per_batch_norm" || (!meta.isPaired && meta.applyPerBatch)
               ? "跨圖組逐批次歸一化線性尺度"
               : "線性原始尺度";
-        rows.push(["統計轉換尺度", statScaleLabel]);
+        metaRows.push(["統計轉換尺度", statScaleLabel]);
         if (blockedEntries.length) {
-          rows.push([
+          metaRows.push([
             "Log2 檢定阻斷狀態",
             isMulti
               ? `以下蛋白因含 ≤ 0 數值無法執行 Log2 轉換，已停用顯著性檢定（p 值為 —）：${blockedEntries.map((pe) => pe.protein).join("、")}；建議取消勾選 Log2 改用線性尺度檢定`
               : "因資料含有 ≤ 0 數值（如完整 Knockout 組）無法執行 Log2 轉換，已停用本次顯著性檢定（p 值為 —）；建議取消勾選 Log2 改用線性尺度檢定",
           ]);
         }
-        rows.push(["圖表歸一化", meta.normalize ? (meta.applyPerBatch ? "跨圖組逐批次歸一化 (Control=1.0)" : "依總對照組均值歸一化 (Control=1.0)") : "未歸一化"]);
-        rows.push(["對照組", meta.controlGroup || ""]);
+        metaRows.push(["圖表歸一化", meta.normalize ? (meta.applyPerBatch ? "跨圖組逐批次歸一化 (Control=1.0)" : "依總對照組均值歸一化 (Control=1.0)") : "未歸一化"]);
+        metaRows.push(["對照組", meta.controlGroup || ""]);
         if (!isMulti && meta.batchDfDeduct > 0) {
-          rows.push(["批次自由度扣除", `Unpaired 跨批次逐批次對照組歸一化已於 ANOVA 組內自由度 df2 扣除 ${meta.batchDfDeduct}（有效批次數 − 1；註：GraphPad Prism / R 預設 aov() 不扣除批次自由度，本工具較為保守）`]);
+          metaRows.push(["批次自由度扣除", `Unpaired 跨批次逐批次對照組歸一化已於 ANOVA 組內自由度 df2 扣除 ${meta.batchDfDeduct}（有效批次數 − 1；註：GraphPad Prism / R 預設 aov() 不扣除批次自由度，本工具較為保守）`]);
         } else if (isMulti) {
           const dfDeductNotes = entries
             .filter((pe) => (pe.batchDfDeduct || 0) > 0)
             .map((pe) => `${pe.protein}（扣除 ${pe.batchDfDeduct}）`);
           if (dfDeductNotes.length) {
-            rows.push(["批次自由度扣除", `Unpaired 跨批次逐批次對照組歸一化已於 ANOVA 組內自由度 df2 扣除：${dfDeductNotes.join("、")}（註：GraphPad Prism / R 預設 aov() 不扣除批次自由度，本工具較為保守）`]);
+            metaRows.push(["批次自由度扣除", `Unpaired 跨批次逐批次對照組歸一化已於 ANOVA 組內自由度 df2 扣除：${dfDeductNotes.join("、")}（註：GraphPad Prism / R 預設 aov() 不扣除批次自由度，本工具較為保守）`]);
           }
         }
         if (meta.pairedCollapsedTechReps) {
-          rows.push(["技術重複處理", "已先對各配對單位內同組技術重複取均值後再執行配對檢定"]);
+          metaRows.push(["技術重複處理", "已先對各配對單位內同組技術重複取均值後再執行配對檢定"]);
         }
       }
+
+      const anovaRows = [];
       const anovaLines = entries
         .map((pe) => ({ protein: pe.protein, text: formatAnovaBannerText(pe.anova, pe.brownForsythe, false) }))
         .filter((item) => item.text);
       if (anovaLines.length) {
-        rows.push([]);
         if (isMulti) {
-          rows.push(["各蛋白整體檢定", "檢定結果"]);
-          anovaLines.forEach((item) => rows.push([item.protein, item.text]));
+          anovaRows.push(["各蛋白整體檢定", "檢定結果"]);
+          anovaLines.forEach((item) => anovaRows.push([item.protein, item.text]));
         } else {
-          rows.push(["整體檢定", anovaLines[0].text]);
+          anovaRows.push(["整體檢定", anovaLines[0].text]);
         }
       }
+
+      const postHocRows = [];
       const tRows = entries.flatMap((pe) =>
         pe.summaries
           .filter((s) => !s.isCtrl && s.tStat != null)
@@ -9657,14 +9758,13 @@
         const tPHeader = meta?.isPaired
           ? "Paired t 檢定 p 值 (vs 對照組)"
           : "Welch's t 檢定 p 值 (vs 對照組)";
-        rows.push([]);
-        rows.push(
+        postHocRows.push(
           isMulti
             ? ["目標蛋白", "t 檢定明細", "t 值", "自由度 (df)", tPHeader, "顯著性"]
             : ["t 檢定明細", "t 值", "自由度 (df)", tPHeader, "顯著性"]
         );
         tRows.forEach(({ protein: pName, s }) => {
-          rows.push([
+          postHocRows.push([
             ...(isMulti ? [pName] : []),
             `${s.group} vs ${meta?.controlGroup || "Control"}`,
             Number.isFinite(s.tStat) ? Number(s.tStat.toPrecision(8)) : "∞",
@@ -9674,6 +9774,7 @@
           ]);
         });
       }
+
       const dunnettRows = entries.flatMap((pe) =>
         pe.summaries
           .filter((s) => !s.isCtrl && s.postHocStat != null)
@@ -9685,14 +9786,14 @@
         const postHocPHeader = dunnettRows.every((item) => item.s.postHocStatName === "t (Dunnett's T3)")
           ? "Dunnett T3 校正 p 值 (vs 對照組)"
           : "Dunnett 校正 p 值 (vs 對照組)";
-        rows.push([]);
-        rows.push(
+        if (postHocRows.length) postHocRows.push([]);
+        postHocRows.push(
           isMulti
             ? ["目標蛋白", "事後比較明細 (vs 對照組)", statColLabel, "自由度 (df)", postHocPHeader, "顯著性"]
             : ["事後比較明細 (vs 對照組)", statColLabel, "自由度 (df)", postHocPHeader, "顯著性"]
         );
         dunnettRows.forEach(({ protein: pName, s }) => {
-          rows.push([
+          postHocRows.push([
             ...(isMulti ? [pName] : []),
             `${s.group} vs ${meta?.controlGroup || "Control"}`,
             Number.isFinite(s.postHocStat) ? Number(s.postHocStat.toPrecision(8)) : "∞",
@@ -9702,6 +9803,7 @@
           ]);
         });
       }
+
       const pairwiseEntries = entries.filter((pe) => Array.isArray(pe.pairwise) && pe.pairwise.length > 0);
       const allPairwise = pairwiseEntries.flatMap((pe) => pe.pairwise.map((p) => ({ protein: pe.protein, ...p })));
       if (allPairwise.length) {
@@ -9715,8 +9817,8 @@
         const statDiffLabel = meta?.useLog2
           ? "Log2 均值差 (A − B, 檢定尺度)"
           : "檢定尺度均值差 (A − B, 原始值)";
-        rows.push([]);
-        rows.push([
+        if (postHocRows.length) postHocRows.push([]);
+        postHocRows.push([
           ...(isMulti ? ["目標蛋白"] : []),
           pairTitleTxt,
           pairDiffTxt,
@@ -9726,7 +9828,7 @@
           "顯著性",
         ]);
         allPairwise.forEach((p) => {
-          rows.push([
+          postHocRows.push([
             ...(isMulti ? [p.protein] : []),
             `${p.groupA} vs ${p.groupB}`,
             fmtNum(p.meanDiff),
@@ -9737,21 +9839,23 @@
           ]);
         });
       }
+
+      const pairedMatrixRows = [];
       if (meta?.isPaired) {
         entries.forEach((pe) => {
           if (!pe.pairedMatrix?.rows?.length) return;
           const pm = pe.pairedMatrix;
           const scaleNote = meta.useLog2 ? "Log2 檢定尺度" : "原始線性檢定尺度";
           const pPrefix = isMulti ? `[${pe.protein}] ` : "";
-          rows.push([]);
-          rows.push([
+          if (pairedMatrixRows.length) pairedMatrixRows.push([]);
+          pairedMatrixRows.push([
             pe.pairedCollapsedTechReps
               ? `${pPrefix}配對統計實際輸入矩陣（已折疊單位內技術重複均值；${scaleNote}，供 Prism / R 直接複驗）`
               : `${pPrefix}配對統計實際輸入矩陣（${scaleNote}，供 Prism / R 直接複驗）`,
           ]);
-          rows.push(["配對單位", ...pm.groupNames]);
+          pairedMatrixRows.push(["配對單位", ...pm.groupNames]);
           pm.rows.forEach((r) => {
-            rows.push([r.pairLabel, ...r.statValues.map((v) => fmtNum(v))]);
+            pairedMatrixRows.push([r.pairLabel, ...r.statValues.map((v) => fmtNum(v))]);
           });
           if (pe.displayScaleDiffersFromStat) {
             const dispScaleLabel = meta.normalize
@@ -9759,15 +9863,17 @@
                 ? "跨圖組逐批次歸一化線性尺度"
                 : "歸一化線性尺度"
               : "未歸一化原始線性尺度";
-            rows.push([]);
-            rows.push([`${pPrefix}配對圖表顯示矩陣（${dispScaleLabel}）`]);
-            rows.push(["配對單位", ...pm.groupNames]);
+            pairedMatrixRows.push([]);
+            pairedMatrixRows.push([`${pPrefix}配對圖表顯示矩陣（${dispScaleLabel}）`]);
+            pairedMatrixRows.push(["配對單位", ...pm.groupNames]);
             pm.rows.forEach((r) => {
-              rows.push([r.pairLabel, ...r.linearValues.map((v) => fmtNum(v))]);
+              pairedMatrixRows.push([r.pairLabel, ...r.linearValues.map((v) => fmtNum(v))]);
             });
           }
         });
       }
+
+      const sampleDetailRows = [];
       const allExportRecs = entries.flatMap((pe) =>
         Array.isArray(pe.exportRecords) && pe.exportRecords.length
           ? pe.exportRecords.map((rec) => ({ ...rec, protein: rec.protein || pe.protein }))
@@ -9796,9 +9902,7 @@
           !meta?.isPaired && meta?.applyPerBatch
             ? "Log2 檢定值（由逐批次歸一化值轉換）"
             : "Log2 檢定值（由原始值轉換）";
-        rows.push([]);
-        rows.push(["樣本明細（供 Prism / R 複驗）"]);
-        rows.push([
+        sampleDetailRows.push([
           ...(isMulti ? ["目標蛋白"] : []),
           "批次 / 圖組",
           "泳道",
@@ -9809,7 +9913,7 @@
           ...(includeLog2Col ? [log2ColLabel] : []),
         ]);
         allExportRecs.forEach((rec) => {
-          rows.push([
+          sampleDetailRows.push([
             ...(isMulti ? [rec.protein || ""] : []),
             rec.batchName || rec.batchId || "",
             rec.laneName || "",
@@ -9821,11 +9925,44 @@
           ]);
         });
       }
-      const csvHeaders = isMulti
-        ? ["目標蛋白", "實驗分組", "樣本數(n)", "平均值(Mean)", "標準差(SD)", "標準誤(SEM)", pHeader, "顯著性"]
-        : ["實驗分組", "樣本數(n)", "平均值(Mean)", "標準差(SD)", "標準誤(SEM)", pHeader, "顯著性"];
-      downloadCsv(`${baseName}_統計摘要.csv`, csvHeaders, rows);
+
+      // Combine for flat CSV
+      const flatCsvRows = [...summaryDataRows];
+      if (metaRows.length) { flatCsvRows.push([]); flatCsvRows.push(...metaRows); }
+      if (anovaRows.length) { flatCsvRows.push([]); flatCsvRows.push(...anovaRows); }
+      if (postHocRows.length) { flatCsvRows.push([]); flatCsvRows.push(...postHocRows); }
+      if (pairedMatrixRows.length) { flatCsvRows.push([]); flatCsvRows.push(...pairedMatrixRows); }
+      if (sampleDetailRows.length) {
+        flatCsvRows.push([]);
+        flatCsvRows.push(["樣本明細（供 Prism / R 複驗）"]);
+        flatCsvRows.push(...sampleDetailRows);
+      }
+
+      // Clean multi-sheet workbook for Excel (.xlsx)
+      const summarySheetRows = [csvHeaders, ...summaryDataRows];
+      if (anovaRows.length) { summarySheetRows.push([]); summarySheetRows.push(...anovaRows); }
+      if (metaRows.length) { summarySheetRows.push([]); summarySheetRows.push(...metaRows); }
+
+      const sheets = [{ name: "統計摘要", rows: summarySheetRows }];
+      if (postHocRows.length) sheets.push({ name: "事後比較與檢定", rows: postHocRows });
+      if (pairedMatrixRows.length) sheets.push({ name: "配對輸入矩陣", rows: pairedMatrixRows });
+      if (sampleDetailRows.length) sheets.push({ name: "樣本明細", rows: sampleDetailRows });
+
+      return { baseName, csvHeaders, flatCsvRows, sheets };
+    }
+
+    document.getElementById("exportStatsCsvBtn").addEventListener("click", () => {
+      const bundle = buildStatsExportBundle();
+      if (!bundle) return showToast("尚無統計摘要可匯出");
+      downloadCsv(`${bundle.baseName}_統計摘要.csv`, bundle.csvHeaders, bundle.flatCsvRows);
       showToast("已匯出統計摘要與原始樣本 CSV");
+    });
+
+    document.getElementById("exportStatsXlsxBtn")?.addEventListener("click", () => {
+      const bundle = buildStatsExportBundle();
+      if (!bundle) return showToast("尚無統計摘要可匯出");
+      downloadXlsx(`${bundle.baseName}_統計摘要.xlsx`, bundle.sheets);
+      showToast(`已匯出統計摘要 Excel（共 ${bundle.sheets.length} 個工作表）`);
     });
 
     // Help Modal Events

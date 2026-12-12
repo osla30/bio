@@ -284,7 +284,8 @@
                   <span>歸一化對照組</span>
                   <select id="controlGroupSelect" class="input-compact"></select>
                 </label>
-                <button type="button" id="exportQuantCsvBtn" class="btn-primary sm">匯出 CSV 表格</button>
+                <button type="button" id="exportQuantXlsxBtn" class="btn-primary sm">匯出 Excel (.xlsx)</button>
+                <button type="button" id="exportQuantCsvBtn" class="btn-secondary sm">匯出 CSV 表格</button>
               </div>
             </div>
 
@@ -541,6 +542,7 @@
             <div class="export-stack">
               <button type="button" id="exportStatsSvgBtn" class="btn-primary">匯出統計圖 SVG</button>
               <button type="button" id="exportStatsPngBtn" class="btn-secondary">匯出統計圖 PNG</button>
+              <button type="button" id="exportStatsXlsxBtn" class="btn-secondary">匯出統計摘要 Excel (.xlsx)</button>
               <button type="button" id="exportStatsCsvBtn" class="btn-ghost">匯出統計摘要 CSV</button>
             </div>
           </div>
@@ -641,7 +643,7 @@
           <h4>標準工作流程（4 步驟完成論文圖表）</h4>
           <ol class="help-steps">
             <li><strong>建立實驗圖組</strong>：在左側「專案與批次圖組」點 <code>＋</code>，可為每次獨立重複實驗（如 <code>Rep 1</code>、<code>Rep 2</code>、<code>Rep 3</code>）各自建立圖組。</li>
-            <li><strong>條帶分析與定量</strong>：一次拖曳上傳多張目標蛋白與內參圖片 → 拖曳拉出長形測量框並微調泳道 → 填寫泳道樣本與分組標籤 → 即時取得灰階比值與 CSV。</li>
+            <li><strong>條帶分析與定量</strong>：一次拖曳上傳多張目標蛋白與內參圖片 → 拖曳拉出長形測量框並微調泳道 → 填寫泳道樣本與分組標籤 → 即時取得灰階比值、Excel (.xlsx) 與 CSV。</li>
             <li><strong>條帶排版編輯</strong>：自動依各圖 ROI 裁切並對齊泳道，設定字型、分子量與分組橫線後，一鍵匯出 <b>300 DPI PNG</b> 或可於 AI / PPT 編輯的 <b>SVG</b>。</li>
             <li><strong>條帶統計繪圖</strong>：勾選單一或多個重複實驗圖組，自動合併同名目標蛋白進行 ANOVA / t-test 統計檢定並繪製長條圖。</li>
           </ol>
@@ -790,7 +792,7 @@
           <ul class="help-list">
             <li><b>跨圖組逐批次歸一化</b>：多張膜合併統計時建議勾選，以消除跨膜曝光與批次誤差（Unpaired 模式下會自動扣除批次自由度；Paired 模式僅用於圖表顯示，檢定則使用原始或 Log2 尺度）。</li>
             <li><b>Log2 轉換統計（圖表維持線性）</b>：若各組變異數差異過大或跨膜乘性強度落差明顯，建議勾選此項，讓檢定符合同質變異與對稱倍率假設，同時圖表維持直覺的線性 Fold Change。</li>
-            <li>支援切換 <b>Mean ± SD / Mean ± SEM</b>、疊加個別樣本散點、配對連線（配對模式）、顯示顯著性星號（<code>*</code> 至 <code>****</code>；無顯著組不額外標註 <code>ns</code> 以保持版面清爽）、切換<b>期刊式黑白柱狀圖</b>（黑、灰、白配色），並匯出 <b>SVG / PNG / 統計摘要與原始樣本 CSV</b>。</li>
+            <li>支援切換 <b>Mean ± SD / Mean ± SEM</b>、疊加個別樣本散點、配對連線（配對模式）、顯示顯著性星號（<code>*</code> 至 <code>****</code>；無顯著組不額外標註 <code>ns</code> 以保持版面清爽）、切換<b>期刊式黑白柱狀圖</b>（黑、灰、白配色），並匯出 <b>SVG / PNG / 多分頁 Excel (.xlsx) / 統計摘要與原始樣本 CSV</b>。</li>
           </ul>
         </div>
 
@@ -910,6 +912,7 @@
   <!-- 輕量通知條 -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
+  <script src="./vendor/xlsx.full.min.js"></script>
   <script src="./db.js"></script>
   <script src="./quant.js"></script>
   <script src="./layout-composer.js"></script>
