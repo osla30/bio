@@ -1012,6 +1012,117 @@ body.english .lang-en { display: inline; }
     font-size: 13px;
   }
 }
+
+/* ===== 連續稀釋 (#serialdil) 精簡網頁版樣式 ===== */
+#serialdil .sd-top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+#serialdil .sd-seg { display: inline-flex; background: #e2e8f0; border-radius: 9px; padding: 3px; gap: 3px; }
+#serialdil .sd-seg button { margin: 0; padding: 6px 14px; border: 0; border-radius: 7px; background: transparent; color: #475569; font-size: 13px; font-weight: 600; box-shadow: none; transform: none; }
+#serialdil .sd-seg button:hover { background: rgba(255,255,255,0.5); color: #1e293b; transform: none; box-shadow: none; }
+#serialdil .sd-seg button.active { background: #fff; color: #2563eb; box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+#serialdil .sd-panel { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+#serialdil .sd-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
+#serialdil .sd-serial-bar { margin-top: 10px; padding: 10px 12px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 9px; display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; align-items: end; }
+#serialdil .sd-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#serialdil .sd-field label { min-width: 0; font-size: 12.5px; font-weight: 600; color: #475569; margin: 0; }
+#serialdil .sd-field input, #serialdil .sd-field select { width: 100%; max-width: none; height: 36px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 14px; font-weight: 600; background: #fff; color: #1e293b; }
+#serialdil .sd-chk { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 36px; font-size: 13px; font-weight: 600; color: #334155; cursor: pointer; user-select: none; margin: 0; }
+#serialdil .sd-chk input { width: 16px; height: 16px; max-width: none; padding: 0; margin: 0; accent-color: #2563eb; }
+#serialdil .sd-btn { margin: 0; padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff; color: #1e293b; font-size: 13px; font-weight: 600; box-shadow: none; }
+#serialdil .sd-btn:hover { background: #f1f5f9; border-color: #94a3b8; transform: none; box-shadow: none; }
+#serialdil .sd-btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+#serialdil .sd-btn.primary:hover { background: #1d4ed8; }
+#serialdil .sd-btn.soft { background: #eff6ff; border-color: #bfdbfe; color: #2563eb; }
+#serialdil .sd-btn.soft:hover { background: #dbeafe; }
+#serialdil .sd-btn.danger { background: #fef2f2; border-color: #fecaca; color: #dc2626; }
+#serialdil .sd-btn.danger:hover { background: #fee2e2; }
+#serialdil .sd-alert { display: none; padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+#serialdil .sd-alert.show { display: block; }
+#serialdil .sd-alert.danger { background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; }
+#serialdil .sd-alert.warn { background: #fffbeb; color: #b45309; border: 1px solid #fcd34d; }
+#serialdil .sd-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+#serialdil .sd-kpi { background: #f8fafc; border: 1px solid #d7e0ec; border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+#serialdil .sd-kpi-l { font-size: 12px; font-weight: 600; color: #64748b; white-space: nowrap; }
+#serialdil .sd-kpi-v { font-size: 16px; font-weight: 700; color: #1e3a5f; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#serialdil .sd-kpi.good .sd-kpi-v { color: #0f766e; }
+#serialdil .sd-kpi.danger { border-color: #fca5a5; background: #fef2f2; }
+#serialdil .sd-kpi.danger .sd-kpi-v { color: #dc2626; }
+#serialdil .sd-tbl-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+#serialdil .sd-tbl-group { display: flex; flex-wrap: wrap; gap: 6px; }
+#serialdil .sd-tbl-wrap { border: 1px solid #cbd5e1; border-radius: 10px; overflow-x: auto; background: #fff; }
+#serialdil table.sd-tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+#serialdil table.sd-tbl thead th { background: #1e3a5f; color: #fff; font-weight: 600; padding: 9px 8px; text-align: center; white-space: nowrap; }
+#serialdil table.sd-tbl tbody td { padding: 6px 8px; border-bottom: 1px solid #e6ecf5; text-align: center; vertical-align: middle; }
+#serialdil table.sd-tbl tbody tr:last-child td { border-bottom: 0; }
+#serialdil table.sd-tbl tbody tr:hover { background: #f8fbff; }
+#serialdil table.sd-tbl tbody tr.sd-zero { background: #f8fafc; }
+#serialdil .sd-tube { font-weight: 700; color: #2563eb; }
+#serialdil .sd-conc-in { width: 82px; max-width: 82px; height: 30px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 6px; text-align: center; font-size: 13.5px; font-weight: 600; }
+#serialdil .sd-src-cell { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#serialdil .sd-src-sel { width: auto; max-width: 120px; height: 26px; padding: 0 6px; border: 1px solid #bfdbfe; border-radius: 6px; background: #eff6ff; color: #2563eb; font-size: 12px; font-weight: 600; }
+#serialdil .sd-src-tag { display: inline-block; padding: 2px 7px; border-radius: 6px; background: #eff6ff; color: #2563eb; font-size: 12px; font-weight: 600; }
+#serialdil .sd-final { font-weight: 700; color: #2563eb; font-size: 14.5px; }
+#serialdil .sd-del-btn { margin: 0; padding: 0; width: 26px; height: 26px; border: 0; border-radius: 6px; background: #fef2f2; color: #dc2626; font-weight: 700; box-shadow: none; }
+#serialdil .sd-del-btn:hover { background: #fecaca; transform: none; box-shadow: none; }
+#serialdil .sd-empty { padding: 24px 12px; text-align: center; color: #64748b; }
+#serialdil .sd-toast { position: fixed; right: 20px; bottom: 20px; background: #1e293b; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; opacity: 0; transform: translateY(8px); transition: all 0.18s; pointer-events: none; z-index: 2500; }
+#serialdil .sd-toast.show { opacity: 1; transform: translateY(0); }
+@media (max-width: 640px) {
+  #serialdil .sd-summary { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* ===== 分子量計算 (#mwcalc) 網頁版樣式 ===== */
+#mwcalc .mw-wrap { max-width: 780px; margin: 0 auto; }
+#mwcalc .mw-display { background: #f8fafc; border: 1px solid #cbd5e1; border-top: 4px solid var(--primary); border-radius: 14px; padding: 16px 20px; margin-bottom: 14px; }
+#mwcalc .mw-top-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#mwcalc .mw-lbl { font-size: 13px; font-weight: 600; color: var(--text-muted); }
+#mwcalc .mw-hint { font-size: 12px; color: #94a3b8; font-weight: 500; }
+#mwcalc .mw-copy-btn { margin: 0; padding: 4px 12px; border: 1px solid #bfdbfe; border-radius: 7px; background: #eff6ff; color: var(--primary-hover); font-size: 12.5px; font-weight: 600; box-shadow: none; }
+#mwcalc .mw-copy-btn:hover { background: #dbeafe; transform: none; box-shadow: none; }
+#mwcalc .mw-val { font-size: 34px; font-weight: 800; color: var(--primary-hover); text-align: center; font-variant-numeric: tabular-nums; line-height: 1.2; margin: 6px 0 12px; }
+#mwcalc .mw-formula-wrap { border-top: 1px solid #e2e8f0; padding-top: 10px; }
+#mwcalc .mw-formula { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; min-height: 34px; margin-top: 6px; }
+#mwcalc .mw-formula-empty { color: #94a3b8; font-size: 18px; font-weight: 600; }
+#mwcalc .mw-chip { margin: 0; display: inline-flex; align-items: baseline; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a5f; border-radius: 8px; padding: 4px 10px; font-size: 16px; font-weight: 700; box-shadow: none; }
+#mwcalc .mw-chip:hover { background: #dbeafe; border-color: var(--primary); transform: none; box-shadow: none; }
+#mwcalc .mw-chip sub { font-size: 11.5px; font-weight: 700; color: var(--primary-hover); margin-left: 1px; }
+#mwcalc .mw-actions { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+#mwcalc .mw-act-btn { flex: 1 1 120px; margin: 0; height: 40px; padding: 0 14px; border-radius: 9px; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+#mwcalc .mw-act-btn.primary { background: var(--primary); color: #fff; }
+#mwcalc .mw-act-btn.primary.alt { background: #eff6ff; color: var(--primary-hover); border: 1px solid #bfdbfe; box-shadow: none; }
+#mwcalc .mw-act-btn.undo { background: #fff; color: var(--text-main); border: 1px solid #cbd5e1; box-shadow: none; }
+#mwcalc .mw-act-btn.undo:hover { background: #f1f5f9; }
+#mwcalc .mw-act-btn.clear { background: #fef2f2; color: var(--danger); border: 1px solid #fecaca; box-shadow: none; }
+#mwcalc .mw-act-btn.clear:hover { background: #fee2e2; }
+#mwcalc .mw-search-wrap { display: none; margin-bottom: 12px; }
+#mwcalc .mw-search-wrap.show { display: block; }
+#mwcalc .mw-search { width: 100%; max-width: none; height: 40px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; padding: 0 14px; font-size: 14px; }
+#mwcalc .mw-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+#mwcalc .mw-key { position: relative; margin: 0; height: 54px; border-radius: 10px; background: #fff; border: 1px solid #cbd5e1; color: var(--text-main); box-shadow: 0 1px 2px rgba(15,23,42,0.05); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 3px 4px; line-height: 1.15; overflow: hidden; }
+#mwcalc .mw-key:hover { background: #f8fafc; border-color: var(--primary); transform: translateY(-1px); }
+#mwcalc .mw-key.group { background: #eff6ff; border-color: #bfdbfe; }
+#mwcalc .mw-key.group:hover { background: #dbeafe; }
+#mwcalc .mw-key.used { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(59,130,246,0.22); }
+#mwcalc .mw-key-sym { font-size: 16px; font-weight: 700; color: var(--text-main); }
+#mwcalc .mw-key.group .mw-key-sym { color: var(--primary-hover); }
+#mwcalc .mw-key-sym sub { font-size: 10.5px; font-weight: 700; }
+#mwcalc .mw-key-name { font-size: 11px; color: var(--text-muted); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; font-weight: 500; }
+#mwcalc .mw-key-num { position: absolute; top: 3px; left: 5px; font-size: 9.5px; font-weight: 600; color: #94a3b8; line-height: 1; }
+#mwcalc .mw-key-badge { position: absolute; top: 3px; right: 5px; font-size: 10px; font-weight: 700; color: var(--primary-hover); line-height: 1; }
+#mwcalc .mw-empty { grid-column: 1 / -1; text-align: center; color: var(--text-muted); font-size: 14px; padding: 24px 12px; }
+#mwcalc .mw-toast { position: fixed; right: 20px; bottom: 20px; background: #1e293b; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; opacity: 0; transform: translateY(8px); transition: all 0.18s; pointer-events: none; z-index: 2500; }
+#mwcalc .mw-toast.show { opacity: 1; transform: translateY(0); }
+@media (max-width: 639px) {
+  #mwcalc .mw-grid { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  #mwcalc .mw-key { height: 48px; }
+}
+
+/* ===== 離心力計算 (#centrifuge) 網頁版樣式 ===== */
+#centrifuge input.cf-computed { color: var(--primary-hover); font-weight: 700; background-color: #eff6ff; border-color: #93c5fd; }
+#centrifuge .cf-warn { display: none; font-size: 13px; font-weight: 600; color: #991b1b; background: var(--danger-bg); border-left: 4px solid var(--danger); border-radius: var(--radius-md); padding: 10px 14px; margin: 12px 0; }
+#centrifuge .cf-warn.show { display: block; }
+@media (min-width: 640px) {
+  #centrifuge .form-row-inline label { min-width: 168px; }
+}
 	</style>
 </head>
 <body>
@@ -1026,6 +1137,8 @@ body.english .lang-en { display: inline; }
 		<div class="tab" id="tab-dilution" onclick="switchTab('dilution')" data-text="tab-dilution">稀釋計算</div>
 		<div class="tab" id="tab-acidbase" onclick="switchTab('acidbase')" data-text="tab-acidbase">酸鹼濃度</div>
         <div class="tab" id="tab-solprep" onclick="switchTab('solprep')" data-text="tab-solprep">溶液配製</div>
+        <div class="tab" id="tab-serialdil" onclick="switchTab('serialdil')" data-text="tab-serialdil">連續稀釋</div>
+        <div class="tab" id="tab-mwcalc" onclick="switchTab('mwcalc')" data-text="tab-mwcalc">分子量計算</div>
 		<div class="tab" id="tab-animal" onclick="switchTab('animal')" data-text="tab-animal">動物投藥計算</div>
 		<div class="tab" id="tab-primer" onclick="switchTab('primer')" data-text="tab-primer">Primer 回溶/稀釋</div>
         <div class="tab" id="tab-tmcalc" onclick="switchTab('tmcalc')" data-text="tab-tmcalc">Primer Tm 計算</div>
@@ -1034,6 +1147,7 @@ body.english .lang-en { display: inline; }
 		<div class="tab" id="tab-ligation" onclick="switchTab('ligation')" data-text="tab-ligation">Ligation 計算</div>
 		<div class="tab" id="tab-cellcount" onclick="switchTab('cellcount')" data-text="tab-cellcount">細胞 計數/種植</div>
     <div class="tab" id="tab-celldilution" onclick="switchTab('celldilution')" data-text="tab-celldilution">細胞 凍存/稀釋</div>
+    <div class="tab" id="tab-centrifuge" onclick="switchTab('centrifuge')" data-text="tab-centrifuge">離心力計算</div>
     <div class="tab" id="tab-scientific" onclick="switchTab('scientific')" data-text="tab-scientific">通用計算機</div>
     <div class="tab" id="tab-gelcast" onclick="switchTab('gelcast')" data-text="tab-gelcast">鑄膠計算</div>
 		<div class="tab" id="tab-timer" onclick="switchTab('timer')" data-text="tab-timer">計時器</div>
@@ -1179,6 +1293,163 @@ body.english .lang-en { display: inline; }
           <button class="clear" onclick="clearSolPrep()" data-text="solprep-clear">清除全部</button>
         </div>
         <div id="solprepResult" class="result" style="display:none;"></div>
+    </div>
+
+    <div class="tab-content" id="serialdil" style="display:none;">
+      <div class="sd-panel">
+        <div class="sd-top-bar">
+          <div class="sd-seg">
+            <button id="sd-mode-stock" class="active" onclick="sdSetMode('stock')" data-text="sd-mode-stock">固定 Stock 總量（自動均分）</button>
+            <button id="sd-mode-target" onclick="sdSetMode('target')" data-text="sd-mode-target">指定每管最終體積</button>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+            <div class="sd-seg">
+              <button id="sd-conc-serial" class="active" onclick="sdSetConcMode('serial')" data-text="sd-conc-serial">倍數連續稀釋</button>
+              <button id="sd-conc-custom" onclick="sdSetConcMode('custom')" data-text="sd-conc-custom">自訂各管濃度</button>
+            </div>
+            <div class="sd-seg" aria-label="volume unit">
+              <button id="sd-unit-ul" class="active" onclick="sdSetUnit('μL')">μL</button>
+              <button id="sd-unit-ml" onclick="sdSetUnit('mL')">mL</button>
+            </div>
+            <button class="sd-btn soft" onclick="sdLoadExample()" data-text="sd-example">範例 (9管)</button>
+          </div>
+        </div>
+
+        <div class="sd-inputs">
+          <div class="sd-field">
+            <label data-text="sd-stock-conc">Stock 濃度</label>
+            <input id="sd-stock-conc" type="number" value="" min="0.0001" step="any" oninput="sdOnParamChange()">
+          </div>
+          <div class="sd-field" id="sd-stock-vol-wrap">
+            <label data-text="sd-stock-vol">可用 Stock 體積 (<span class="sd-u">μL</span>)</label>
+            <input id="sd-stock-vol" type="number" value="" min="0.0001" step="any" oninput="sdRecalc()">
+          </div>
+          <div class="sd-field" id="sd-target-vol-wrap" style="display:none;">
+            <label data-text="sd-target-vol">每管目標體積 (<span class="sd-u">μL</span>)</label>
+            <input id="sd-target-vol" type="number" value="" min="0.0001" step="any" oninput="sdRecalc()">
+          </div>
+          <div class="sd-field">
+            <label data-text="sd-step">吸取進位單位 (<span class="sd-u">μL</span>)</label>
+            <select id="sd-step" onchange="sdRecalc()">
+              <option value="10" selected>10 μL</option>
+              <option value="5">5 μL</option>
+              <option value="1">1 μL</option>
+              <option value="0.5">0.5 μL</option>
+              <option value="0" id="sd-step-exact">不進位 (精確)</option>
+            </select>
+          </div>
+          <div class="sd-field">
+            <label data-text="sd-max-tube">單管上限 (<span class="sd-u">μL</span>)</label>
+            <input id="sd-max-tube" type="number" value="" min="0.0001" step="any" oninput="sdRecalc()">
+          </div>
+          <label class="sd-chk" id="sd-atleast-wrap" style="display:none;">
+            <input type="checkbox" id="sd-atleast" onchange="sdRecalc()">
+            <span data-text="sd-atleast">每管 ≥ 目標體積</span>
+          </label>
+        </div>
+
+        <div class="sd-serial-bar" id="sd-serial-panel">
+          <div class="sd-field">
+            <label data-text="sd-ser-max">最高濃度（≤ Stock）</label>
+            <input id="sd-ser-max" type="number" value="" min="0.0001" step="any" oninput="sdApplySerial()">
+          </div>
+          <div class="sd-field">
+            <label data-text="sd-ser-fold">稀釋倍數</label>
+            <input id="sd-ser-fold" type="number" value="" min="1.01" step="any" oninput="sdApplySerial()">
+          </div>
+          <div class="sd-field">
+            <label data-text="sd-ser-cnt">稀釋管數</label>
+            <input id="sd-ser-cnt" type="number" value="" min="1" max="25" step="1" oninput="sdApplySerial()">
+          </div>
+          <label class="sd-chk">
+            <input type="checkbox" id="sd-ser-zero" checked onchange="sdApplySerial()">
+            <span data-text="sd-ser-zero">加入一管「濃度 0」</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="sd-alert" class="sd-alert"></div>
+
+      <div class="sd-summary">
+        <div class="sd-kpi">
+          <span class="sd-kpi-l" data-text="sd-kpi-stock">總消耗 Stock</span>
+          <span class="sd-kpi-v" id="sd-kpi-stock">—</span>
+        </div>
+        <div class="sd-kpi">
+          <span class="sd-kpi-l" data-text="sd-kpi-dil">總消耗稀釋液</span>
+          <span class="sd-kpi-v" id="sd-kpi-dil">—</span>
+        </div>
+        <div class="sd-kpi" id="sd-kpi-prep-box">
+          <span class="sd-kpi-l" data-text="sd-kpi-prep">單管最大配製</span>
+          <span class="sd-kpi-v" id="sd-kpi-prep">—</span>
+        </div>
+        <div class="sd-kpi good">
+          <span class="sd-kpi-l" data-text="sd-kpi-final">各管最終體積</span>
+          <span class="sd-kpi-v" id="sd-kpi-range">—</span>
+        </div>
+      </div>
+
+      <div class="sd-tbl-toolbar">
+        <div class="sd-tbl-group" id="sd-custom-actions">
+          <button class="sd-btn soft" onclick="sdAddVial()" data-text="sd-add">＋ 新增管</button>
+        </div>
+        <div class="sd-tbl-group">
+          <button class="sd-btn danger" onclick="sdClearVials()" data-text="sd-clear">清空</button>
+          <button class="sd-btn" onclick="sdCopyTable()" data-text="sd-copy">複製表格</button>
+          <button class="sd-btn" onclick="sdExportCSV()" data-text="sd-csv">匯出 CSV</button>
+        </div>
+      </div>
+
+      <div class="sd-tbl-wrap">
+        <table class="sd-tbl">
+          <thead>
+            <tr>
+              <th style="width:44px">#</th>
+              <th data-text="sd-th-conc">目標濃度</th>
+              <th data-text="sd-th-dil">稀釋液 (μL)</th>
+              <th data-text="sd-th-take">加入來源 (μL)</th>
+              <th data-text="sd-th-prep">配製總量 (μL)</th>
+              <th data-text="sd-th-taken">被取走 (μL)</th>
+              <th data-text="sd-th-final">最終體積 (μL)</th>
+              <th style="width:44px" id="sd-th-del"></th>
+            </tr>
+          </thead>
+          <tbody id="sd-tbody"></tbody>
+        </table>
+      </div>
+      <div id="sd-toast" class="sd-toast"></div>
+    </div>
+
+    <div class="tab-content" id="mwcalc" style="display:none;">
+      <div class="mw-wrap">
+        <div class="mw-display">
+          <div class="mw-top-row">
+            <span class="mw-lbl" data-text="mw-weight-lbl">分子量 (g/mol)</span>
+            <button type="button" class="mw-copy-btn" onclick="mwCopy()" data-text="mw-copy">複製</button>
+          </div>
+          <div class="mw-val" id="mw-val">0</div>
+          <div class="mw-formula-wrap">
+            <div class="mw-top-row">
+              <span class="mw-lbl" data-text="mw-formula-lbl">分子式</span>
+              <span class="mw-hint" id="mw-hint" style="display:none;" data-text="mw-tap-hint">點選元素可 −1</span>
+            </div>
+            <div class="mw-formula" id="mw-formula"><span class="mw-formula-empty">—</span></div>
+          </div>
+        </div>
+
+        <div class="mw-actions">
+          <button type="button" class="mw-act-btn primary" id="mw-toggle-all" onclick="mwToggleAll()" data-text="mw-all-btn">全部元素</button>
+          <button type="button" class="mw-act-btn undo" onclick="mwUndo()" data-text="mw-undo-btn">⌫ 退格</button>
+          <button type="button" class="mw-act-btn clear" onclick="mwClear()" data-text="mw-clear-btn">清空</button>
+        </div>
+
+        <div class="mw-search-wrap" id="mw-search-wrap">
+          <input class="mw-search" id="mw-search" type="text" oninput="mwRenderGrid()" data-placeholder="mw-search-ph" placeholder="搜尋元素符號、中文或英文...">
+        </div>
+
+        <div class="mw-grid" id="mw-grid"></div>
+      </div>
+      <div class="mw-toast" id="mw-toast"></div>
     </div>
 
     <div class="tab-content" id="animal" style="display:none;">
@@ -1793,6 +2064,41 @@ body.english .lang-en { display: inline; }
         </div>
       </div>
     </div>
+
+    <div class="tab-content" id="centrifuge" style="display:none;">
+      <div class="form-container">
+        <div class="form-row-inline">
+          <label for="cf-radius" data-text="cf-radius">轉子半徑：</label>
+          <div class="input-group">
+            <input id="cf-radius" type="number" min="0" step="any" oninput="cfOnRadius()">
+            <select id="cf-radius-unit" onchange="cfOnRadius()" style="max-width: 90px;">
+              <option value="cm" selected>cm</option>
+              <option value="mm">mm</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row-inline">
+          <label for="cf-rpm" data-text="cf-rpm">轉速 (RPM)：</label>
+          <div class="input-group">
+            <input id="cf-rpm" type="number" min="0" step="any" oninput="cfOnRpm()">
+            <span class="fixed-unit">rpm</span>
+          </div>
+        </div>
+        <div class="form-row-inline">
+          <label for="cf-rcf" data-text="cf-rcf">相對離心力 (RCF)：</label>
+          <div class="input-group">
+            <input id="cf-rcf" type="number" min="0" step="any" oninput="cfOnRcf()">
+            <span class="fixed-unit">× g</span>
+          </div>
+        </div>
+      </div>
+      <div id="cf-warn" class="cf-warn"></div>
+      <div class="note" data-text="cf-note">公式：RCF = 1.118 × 10⁻⁵ × r (cm) × RPM²<br>轉子半徑 r 為轉軸中心至離心管底部的距離。<br>填寫轉速或相對離心力其中一項，即會即時換算另一項。</div>
+      <div class="button-group">
+        <button class="clear" onclick="cfClear()" data-text="cf-clear">清空</button>
+      </div>
+    </div>
+
     <!-- 新增通用計算機分頁 -->
     <div class="tab-content" id="scientific" style="display:none;">
         <div class="scientific-calculator">
@@ -2806,6 +3112,9 @@ body.english .lang-en { display: inline; }
       updateSelectOptions(lang);
       updateSolPrepList(lang);
       updatePcrMixLanguage(lang);
+      if (typeof sdRefreshLang === 'function') sdRefreshLang();
+      if (typeof mwRefreshLang === 'function') mwRefreshLang();
+      if (typeof cfRefreshLang === 'function') cfRefreshLang();
       updateDisplayedResults();
       // 更新 Tm 計算表的手機版 data-label
       document.querySelectorAll('#tableBody tr').forEach(row => {
@@ -2870,7 +3179,7 @@ body.english .lang-en { display: inline; }
       if (resultId) hideResult(resultId);
     }
 
-    const TAB_LIST = ['mass', 'dilution', 'acidbase', 'solprep', 'animal', 'primer', 'tmcalc', 'pcrmix', 'revcomp', 'ligation', 'cellcount', 'celldilution', 'scientific', 'gelcast', 'timer'];
+    const TAB_LIST = ['mass', 'dilution', 'acidbase', 'solprep', 'serialdil', 'mwcalc', 'animal', 'primer', 'tmcalc', 'pcrmix', 'revcomp', 'ligation', 'cellcount', 'celldilution', 'centrifuge', 'scientific', 'gelcast', 'timer'];
 
     // === M. 通用計算機邏輯 (Google Style) - math.js AST 版本 ===
     let calcExpression = "";
@@ -5715,6 +6024,1193 @@ function setScientificInputs(baseId, expId, num) {
         for(let i=0; i<3; i++) addRow();
         for(let i=0; i<2; i++) { updateCountdownDisplay(i); updateStopwatchDisplay(i); }
     });
+    </script>
+    <script>
+    /* ===== 連續稀釋 (Serial Dilution Equal-Volume Optimizer) ===== */
+    Object.assign(translations.zh, {
+      "tab-serialdil": "連續稀釋",
+      "sd-mode-stock": "固定 Stock 總量（自動均分）",
+      "sd-mode-target": "指定每管最終體積",
+      "sd-conc-custom": "自訂各管濃度",
+      "sd-conc-serial": "倍數連續稀釋",
+      "sd-example": "範例 (9管)",
+      "sd-stock-conc": "Stock 濃度",
+      "sd-stock-vol": "可用 Stock 體積 (<span class='sd-u'>μL</span>)",
+      "sd-target-vol": "每管目標體積 (<span class='sd-u'>μL</span>)",
+      "sd-step": "吸取進位單位 (<span class='sd-u'>μL</span>)",
+      "sd-max-tube": "單管上限 (<span class='sd-u'>μL</span>)",
+      "sd-atleast": "每管 ≥ 目標體積",
+      "sd-ser-max": "最高濃度（≤ Stock）",
+      "sd-ser-fold": "稀釋倍數",
+      "sd-ser-cnt": "稀釋管數",
+      "sd-ser-zero": "加入一管「濃度 0」",
+      "sd-kpi-stock": "總消耗 Stock",
+      "sd-kpi-dil": "總消耗稀釋液",
+      "sd-kpi-prep": "單管最大配製",
+      "sd-kpi-final": "各管最終體積",
+      "sd-add": "＋ 新增管",
+      "sd-clear": "清空",
+      "sd-copy": "複製表格",
+      "sd-csv": "匯出 CSV",
+      "sd-th-conc": "目標濃度",
+      "sd-th-dil": "稀釋液 (<span class='sd-u'>μL</span>)",
+      "sd-th-take": "加入來源 (<span class='sd-u'>μL</span>)",
+      "sd-th-prep": "配製總量 (<span class='sd-u'>μL</span>)",
+      "sd-th-taken": "被取走 (<span class='sd-u'>μL</span>)",
+      "sd-th-final": "最終體積 (<span class='sd-u'>μL</span>)"
+    });
+    Object.assign(translations.en, {
+      "tab-serialdil": "Serial Dilution",
+      "sd-mode-stock": "Fixed Stock (Auto-Balance)",
+      "sd-mode-target": "Target Final Vol. / Tube",
+      "sd-conc-custom": "Custom Conc.",
+      "sd-conc-serial": "Serial Fold",
+      "sd-example": "Example (9)",
+      "sd-stock-conc": "Stock Conc.",
+      "sd-stock-vol": "Stock Vol. (<span class='sd-u'>μL</span>)",
+      "sd-target-vol": "Target Vol. (<span class='sd-u'>μL</span>)",
+      "sd-step": "Pipette Step (<span class='sd-u'>μL</span>)",
+      "sd-max-tube": "Max Tube Vol. (<span class='sd-u'>μL</span>)",
+      "sd-atleast": "Each Tube ≥ Target",
+      "sd-ser-max": "Max Conc. (≤ Stock)",
+      "sd-ser-fold": "Dilution Fold",
+      "sd-ser-cnt": "Tube Count",
+      "sd-ser-zero": "Include \"Conc. 0\" Tube",
+      "sd-kpi-stock": "Stock Used",
+      "sd-kpi-dil": "Diluent Used",
+      "sd-kpi-prep": "Max Prepared",
+      "sd-kpi-final": "Final Vol. Range",
+      "sd-add": "+ Add Tube",
+      "sd-clear": "Clear",
+      "sd-copy": "Copy Table",
+      "sd-csv": "Export CSV",
+      "sd-th-conc": "Target Conc.",
+      "sd-th-dil": "Diluent (<span class='sd-u'>μL</span>)",
+      "sd-th-take": "Add Source (<span class='sd-u'>μL</span>)",
+      "sd-th-prep": "Prepared (<span class='sd-u'>μL</span>)",
+      "sd-th-taken": "Taken (<span class='sd-u'>μL</span>)",
+      "sd-th-final": "Final Vol. (<span class='sd-u'>μL</span>)"
+    });
+
+    (function () {
+      let sdMode = 'stock';
+      let sdConcMode = 'serial';
+      let sdUnit = 'μL';
+      let sdCustomVials = [];
+      let sdSerialVials = [];
+      let sdVials = sdSerialVials;
+      let sdLastSolved = null;
+      let sdToastTimer = null;
+
+      function syncUnitLabels() {
+        document.querySelectorAll('#serialdil .sd-u').forEach(el => { el.textContent = sdUnit; });
+        const exactOpt = document.getElementById('sd-step-exact');
+        if (exactOpt) exactOpt.textContent = isZh() ? '不進位 (精確)' : 'Exact (No Rounding)';
+      }
+
+      function rebuildStepSelect(defaultVal) {
+        const sel = document.getElementById('sd-step');
+        if (!sel) return;
+        const u = sdUnit;
+        const exactLabel = isZh() ? '不進位 (精確)' : 'Exact (No Rounding)';
+        const opts = u === 'mL'
+          ? [{ v: '1', t: `1 ${u}` }, { v: '5', t: `5 ${u}` }, { v: '10', t: `10 ${u}` }, { v: '0.5', t: `0.5 ${u}` }, { v: '0.1', t: `0.1 ${u}` }, { v: '0', t: exactLabel, id: 'sd-step-exact' }]
+          : [{ v: '10', t: `10 ${u}` }, { v: '5', t: `5 ${u}` }, { v: '1', t: `1 ${u}` }, { v: '0.5', t: `0.5 ${u}` }, { v: '0', t: exactLabel, id: 'sd-step-exact' }];
+        sel.innerHTML = opts.map(o => `<option value="${o.v}"${o.id ? ` id="${o.id}"` : ''}${o.v === defaultVal ? ' selected' : ''}>${o.t}</option>`).join('');
+      }
+
+      const SD_EXAMPLE = [
+        { id: 'e1', name: 'A', conc: 2,     source: 'auto' },
+        { id: 'e2', name: 'B', conc: 1.5,   source: 'auto' },
+        { id: 'e3', name: 'C', conc: 1,     source: 'auto' },
+        { id: 'e4', name: 'D', conc: 0.75,  source: 'auto' },
+        { id: 'e5', name: 'E', conc: 0.5,   source: 'auto' },
+        { id: 'e6', name: 'F', conc: 0.25,  source: 'auto' },
+        { id: 'e7', name: 'G', conc: 0.125, source: 'auto' },
+        { id: 'e8', name: 'H', conc: 0.025, source: 'auto' },
+        { id: 'e9', name: 'I', conc: 0,     source: 'none' }
+      ];
+
+      function isZh() { return currentLanguage === 'zh'; }
+      function gcd(a, b) {
+        a = Math.abs(Math.round(a)); b = Math.abs(Math.round(b));
+        while (b) { const t = b; b = a % b; a = t; }
+        return a || 1;
+      }
+      function toFrac(c, p) {
+        if (!(c > 0) || !(p > 0)) return { a: 0, b: 1 };
+        const r = c / p;
+        let bA = 1, bB = 1, bE = Infinity, x = r, p0 = 0, q0 = 1, p1 = 1, q1 = 0;
+        for (let i = 0; i < 15; i++) {
+          const k = Math.floor(x), p2 = k * p1 + p0, q2 = k * q1 + q0;
+          if (q2 > 1000) break;
+          const err = Math.abs(r - p2 / q2) / r;
+          if (err < bE) { bE = err; bA = p2; bB = q2; }
+          if (err < 1e-5) break;
+          const f = x - k;
+          if (f < 1e-12) break;
+          x = 1 / f; p0 = p1; q0 = q1; p1 = p2; q1 = q2;
+        }
+        if (bE < 1e-4 && bA > 0 && bB >= bA) return { a: bA, b: bB };
+        const n = Math.round(c * 1e6), d = Math.round(p * 1e6), g = gcd(n, d);
+        return { a: n / g, b: d / g };
+      }
+      function fmt(n, step) {
+        if (n === null || n === undefined || isNaN(n)) return '—';
+        if (step === 0) {
+          const dec = sdUnit === 'mL' ? 3 : 2;
+          const r = Number(n.toFixed(dec));
+          if (n > 0 && r === 0) return Number(n.toPrecision(3)).toString();
+          return r.toString();
+        }
+        return Number(n.toFixed(2)).toString();
+      }
+      function copyText(txt, okMsg, failMsg) {
+        function fallback() {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = txt;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.top = '-9999px';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            toast(ok ? okMsg : failMsg);
+          } catch (e) {
+            toast(failMsg);
+          }
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(() => toast(okMsg)).catch(fallback);
+        } else {
+          fallback();
+        }
+      }
+      function tubeName(i) { return i < 26 ? String.fromCharCode(65 + i) : 'V' + (i + 1); }
+      function toast(msg) {
+        const el = document.getElementById('sd-toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(sdToastTimer);
+        sdToastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+      }
+
+      function autoParent(v, nonZero, stockConc) {
+        const c = v.conc;
+        if (Math.abs(c - stockConc) < 1e-9) return 'stock';
+        const cands = [{ id: 'stock', conc: stockConc, st: true }];
+        for (const o of nonZero) if (o.id !== v.id && o.conc > c + 1e-9) cands.push({ id: o.id, conc: o.conc, st: false });
+        let best = 'stock', bestS = Infinity;
+        for (const cd of cands) {
+          const inv = cd.conc / c, { a, b } = toFrac(c, cd.conc);
+          let s = (b === 2 && a === 1) ? 0 : (b <= 5 ? b * 1.5 : (b <= 10 ? b * 3 : 60 + Math.min(b, 200)));
+          if (inv > 10) s += (inv - 10) * 5;
+          else if (inv > 5) s += (inv - 5) * 2;
+          if (cd.st && b <= 4) s -= 0.5;
+          s += Math.log2(inv) * 0.4;
+          if (s < bestS) { bestS = s; best = cd.id; }
+        }
+        return best;
+      }
+
+      function solve() {
+        const scRaw = document.getElementById('sd-stock-conc').value.trim();
+        const svRaw = document.getElementById('sd-stock-vol').value.trim();
+        const tvRaw = document.getElementById('sd-target-vol').value.trim();
+        const mtRaw = document.getElementById('sd-max-tube').value.trim();
+        const stockConc = parseFloat(scRaw);
+        const stockVol = parseFloat(svRaw);
+        const targetVol = parseFloat(tvRaw);
+        const maxTubeVol = mtRaw !== '' ? parseFloat(mtRaw) : 0;
+        const step = parseFloat(document.getElementById('sd-step').value);
+        const atLeast = document.getElementById('sd-atleast').checked;
+        const errors = [], warnings = [];
+
+        const nonZero = sdVials.filter(v => v.conc !== '' && v.conc > 0);
+        const zeros = sdVials.filter(v => v.conc === 0);
+
+        if (scRaw !== '' && !(stockConc > 0)) errors.push(isZh() ? 'Stock 濃度須大於 0' : 'Stock conc. must be > 0');
+        if (sdMode === 'stock' && svRaw !== '' && !(stockVol > 0)) errors.push(isZh() ? 'Stock 體積須大於 0' : 'Stock vol. must be > 0');
+        if (sdMode === 'target' && tvRaw !== '' && !(targetVol > 0)) errors.push(isZh() ? '目標體積須大於 0' : 'Target vol. must be > 0');
+        if (mtRaw !== '' && !(maxTubeVol > 0)) errors.push(isZh() ? '單管上限須大於 0' : 'Max tube vol. must be > 0');
+        if (sdConcMode === 'serial') {
+          const fRaw = document.getElementById('sd-ser-fold').value.trim();
+          const mRaw = document.getElementById('sd-ser-max').value.trim();
+          const cRaw = document.getElementById('sd-ser-cnt').value.trim();
+          if (fRaw !== '' && !(parseFloat(fRaw) > 1)) errors.push(isZh() ? '稀釋倍數須大於 1' : 'Fold must be > 1');
+          if (mRaw !== '' && !(parseFloat(mRaw) > 0)) errors.push(isZh() ? '最高濃度須大於 0' : 'Max conc. must be > 0');
+          if (cRaw !== '' && !(parseFloat(cRaw) >= 1)) errors.push(isZh() ? '稀釋管數須 ≥ 1' : 'Tube count must be ≥ 1');
+          else if (cRaw !== '' && parseFloat(cRaw) > 25) warnings.push(isZh() ? '稀釋管數上限為 25 管，已自動套用 25 管' : 'Max 25 tubes supported; capped at 25');
+        }
+        for (const v of sdVials) {
+          if (v.conc !== '' && v.conc < 0) {
+            errors.push(isZh() ? `${v.name} 管濃度不可小於 0` : `Tube ${v.name} conc. cannot be negative`);
+          }
+        }
+        if (stockConc > 0) {
+          for (const v of nonZero) {
+            if (v.conc > stockConc + 1e-9) {
+              errors.push(isZh() ? `${v.name} 管濃度 (${v.conc}) 不可高於 Stock (${stockConc})` : `Tube ${v.name} (${v.conc}) > Stock (${stockConc})`);
+            }
+          }
+        }
+        const ready = (stockConc > 0) && (sdMode === 'stock' ? stockVol > 0 : targetVol > 0) && nonZero.length > 0;
+        if (errors.length || !ready) return { errors, warnings, res: new Map(), summary: null };
+
+        const byId = new Map(sdVials.map(v => [v.id, v]));
+        const pMap = new Map(), cMap = new Map();
+        cMap.set('stock', []);
+        nonZero.forEach(v => cMap.set(v.id, []));
+
+        for (const v of nonZero) {
+          let pid = v.source;
+          if (!pid || pid === 'auto') pid = autoParent(v, nonZero, stockConc);
+          else if (pid !== 'stock') {
+            const pv = byId.get(pid);
+            if (!pv || !(pv.conc > v.conc + 1e-9)) {
+              v.source = 'auto';
+              pid = autoParent(v, nonZero, stockConc);
+            }
+          }
+          pMap.set(v.id, pid);
+          cMap.get(pid).push(v.id);
+        }
+
+        const asc = [...nonZero].sort((a, b) => a.conc - b.conc);
+        const sumR = nonZero.reduce((acc, v) => acc + v.conc / stockConc, 0);
+        const uTakeMap = new Map();
+        let maxUnitPrep = 1;
+        for (const v of asc) {
+          const pid = pMap.get(v.id);
+          const pC = pid === 'stock' ? stockConc : byId.get(pid).conc;
+          let uTaken = 0;
+          for (const cid of cMap.get(v.id)) uTaken += uTakeMap.get(cid) || 0;
+          const uPrep = 1 + uTaken;
+          if (uPrep > maxUnitPrep) maxUnitPrep = uPrep;
+          uTakeMap.set(v.id, uPrep * (v.conc / pC));
+        }
+        let vExact = sdMode === 'stock' ? (stockVol / sumR) : targetVol;
+        let cappedByTube = false;
+        if (sdMode === 'stock' && maxTubeVol > 0) {
+          const vByTube = maxTubeVol / maxUnitPrep;
+          if (vByTube < vExact - 1e-6) {
+            vExact = vByTube;
+            cappedByTube = true;
+          }
+        }
+
+        const fInfo = new Map();
+        for (const v of nonZero) {
+          const pid = pMap.get(v.id);
+          const pC = pid === 'stock' ? stockConc : byId.get(pid).conc;
+          const { a, b } = toFrac(v.conc, pC);
+          const ratio = v.conc / pC;
+          const unitP = step > 0 ? b * step : 0;
+          fInfo.set(v.id, { pid, pC, a, b, ratio, unitP, exact: step > 0 && unitP <= Math.max(vExact * 0.85, step * 6) });
+        }
+
+        function solveCont(vt) {
+          const res = new Map();
+          for (const v of asc) {
+            const inf = fInfo.get(v.id);
+            let taken = 0;
+            for (const cid of cMap.get(v.id)) taken += res.get(cid).vTake;
+            const vPrep = vt + taken, vTake = vPrep * inf.ratio, vDil = vPrep - vTake;
+            res.set(v.id, { vPrep, vTake, vDil, taken, vFinal: vt, pid: inf.pid });
+          }
+          let stockUsed = 0;
+          for (const cid of cMap.get('stock')) stockUsed += res.get(cid).vTake;
+          return { res, stockUsed };
+        }
+
+        let best = null;
+        if (step === 0) {
+          best = solveCont(vExact);
+        } else {
+          const ids = asc.map(v => v.id), idxOf = new Map(ids.map((id, i) => [id, i]));
+          function evalM(mArr) {
+            const vP = [], vT = [], vD = [], tk = new Array(ids.length).fill(0), vF = [];
+            let stUsed = 0;
+            for (let i = 0; i < ids.length; i++) {
+              const m = mArr[i]; if (m < 1) return null;
+              const inf = fInfo.get(ids[i]);
+              if (inf.exact) {
+                vT[i] = m * inf.a * step;
+                vD[i] = m * (inf.b - inf.a) * step;
+                vP[i] = vT[i] + vD[i];
+              } else {
+                vT[i] = m * step;
+                vD[i] = Math.max(0, Math.round((vT[i] * (1 - inf.ratio) / inf.ratio) / step) * step);
+                vP[i] = vT[i] + vD[i];
+              }
+              if (inf.pid === 'stock') stUsed += vT[i];
+              else tk[idxOf.get(inf.pid)] += vT[i];
+            }
+            let mn = Infinity, mx = -Infinity, mxD = 0, sq = 0;
+            for (let i = 0; i < ids.length; i++) {
+              vF[i] = vP[i] - tk[i];
+              if (vF[i] <= 1e-6) return null;
+              if (sdMode === 'stock' && maxTubeVol > 0 && vP[i] > maxTubeVol + 1e-6) return null;
+              if (sdMode === 'target' && atLeast && vF[i] < targetVol - 1e-6) return null;
+              if (vF[i] < mn) mn = vF[i];
+              if (vF[i] > mx) mx = vF[i];
+              const d = Math.abs(vF[i] - vExact);
+              if (d > mxD) mxD = d;
+              sq += d * d;
+            }
+            if (sdMode === 'stock' && stUsed > stockVol + 1e-6) return null;
+            const sp = mx - mn, rmsd = Math.sqrt(sq / ids.length);
+            const score = sdMode === 'stock'
+              ? mxD * 100 + sp * 25 + rmsd * 10 + (stockVol - stUsed) * 0.05
+              : mxD * 100 + sp * 20 + rmsd * 10 + stUsed * 0.01;
+            return { mArr: [...mArr], vP, vT, vD, tk, vF, stUsed, score };
+          }
+          function buildBU(vt, rm) {
+            const mArr = new Array(ids.length).fill(1), tk = new Array(ids.length).fill(0);
+            for (let i = 0; i < ids.length; i++) {
+              const inf = fInfo.get(ids[i]), needP = vt + tk[i];
+              let m, vTake;
+              if (inf.exact) {
+                const raw = needP / inf.unitP;
+                m = Math.max(1, rm === 'ceil' ? Math.ceil(raw - 1e-9) : (rm === 'floor' ? Math.floor(raw + 1e-9) : Math.round(raw)));
+                while (m * inf.unitP <= tk[i] + 1e-6) m++;
+                vTake = m * inf.a * step;
+              } else {
+                const raw = (needP * inf.ratio) / step;
+                m = Math.max(1, rm === 'ceil' ? Math.ceil(raw - 1e-9) : (rm === 'floor' ? Math.floor(raw + 1e-9) : Math.round(raw)));
+                vTake = m * step;
+              }
+              mArr[i] = m;
+              if (inf.pid !== 'stock') tk[idxOf.get(inf.pid)] += vTake;
+            }
+            return mArr;
+          }
+
+          let bestEv = null;
+          const cands = [];
+          if (sdMode === 'stock') {
+            for (let f = 0.5; f <= 1.08; f += 0.015) {
+              cands.push(buildBU(vExact * f, 'round'));
+              cands.push(buildBU(vExact * f, 'floor'));
+            }
+            cands.push(buildBU(step, 'floor'));
+          } else {
+            for (let f = 0.9; f <= 1.15; f += 0.02) cands.push(buildBU(targetVol * f, atLeast ? 'ceil' : 'round'));
+            cands.push(buildBU(targetVol, 'ceil'));
+          }
+          for (const mA of cands) {
+            const ev = evalM(mA);
+            if (ev && (!bestEv || ev.score < bestEv.score)) bestEv = ev;
+          }
+          if (bestEv) {
+            let imp = true, it = 0;
+            while (imp && it < 60) {
+              imp = false; it++;
+              const cm = bestEv.mArr;
+              for (let i = 0; i < ids.length; i++) {
+                for (const d of [-2, -1, 1, 2]) {
+                  const nm = [...cm]; nm[i] += d;
+                  const ev = evalM(nm);
+                  if (ev && ev.score < bestEv.score - 1e-9) { bestEv = ev; imp = true; }
+                }
+              }
+              if (imp) continue;
+              for (let i = 0; i < ids.length; i++) {
+                for (let j = i + 1; j < ids.length; j++) {
+                  for (const di of [-1, 1]) for (const dj of [-1, 1]) {
+                    const nm = [...cm]; nm[i] += di; nm[j] += dj;
+                    const ev = evalM(nm);
+                    if (ev && ev.score < bestEv.score - 1e-9) { bestEv = ev; imp = true; }
+                  }
+                }
+              }
+            }
+          }
+
+          if (!bestEv) {
+            warnings.push(isZh() ? '條件過緊，已改用理論精確解' : 'Tight constraint; using exact solution');
+            best = solveCont(vExact);
+          } else {
+            const res = new Map();
+            for (let i = 0; i < ids.length; i++) {
+              res.set(ids[i], {
+                vPrep: bestEv.vP[i], vTake: bestEv.vT[i], vDil: bestEv.vD[i],
+                taken: bestEv.tk[i], vFinal: bestEv.vF[i], pid: fInfo.get(ids[i]).pid
+              });
+            }
+            best = { res, stockUsed: bestEv.stUsed };
+          }
+        }
+
+        const finals = nonZero.map(v => best.res.get(v.id).vFinal);
+        const avg = finals.reduce((a, b) => a + b, 0) / finals.length;
+        let zVol;
+        if (sdMode === 'target' && atLeast) {
+          const zBase = Math.max(avg, targetVol);
+          zVol = step > 0 ? Math.max(step, Math.ceil((zBase - 1e-9) / step) * step) : zBase;
+        } else {
+          zVol = step > 0 ? Math.max(step, Math.round(avg / step) * step) : avg;
+        }
+        if (sdMode === 'stock' && maxTubeVol > 0 && zVol > maxTubeVol) {
+          zVol = step > 0 ? Math.max(step, Math.floor(maxTubeVol / step) * step) : maxTubeVol;
+        }
+        for (const zv of zeros) {
+          best.res.set(zv.id, { vPrep: zVol, vTake: 0, vDil: zVol, taken: 0, vFinal: zVol, pid: 'none' });
+        }
+
+        let totalDil = 0, maxPrep = 0, maxPrepName = '';
+        for (const v of sdVials) {
+          const r = best.res.get(v.id);
+          if (!r) continue;
+          totalDil += r.vDil;
+          if (r.vPrep > maxPrep) { maxPrep = r.vPrep; maxPrepName = v.name; }
+        }
+        const overLimit = maxTubeVol > 0 && maxPrep > maxTubeVol + 1e-6;
+        if (overLimit) {
+          warnings.push(isZh()
+            ? `警告：${maxPrepName} 管配製總體積 ${fmt(maxPrep, step)} ${sdUnit} 超過單管上限 ${maxTubeVol} ${sdUnit}，請調低目標體積或改用較大管子`
+            : `Warning: Tube ${maxPrepName} prepared vol. (${fmt(maxPrep, step)} ${sdUnit}) exceeds max tube limit (${maxTubeVol} ${sdUnit})`);
+        } else if (cappedByTube) {
+          warnings.push(isZh()
+            ? `已依單管上限 ${maxTubeVol} ${sdUnit} 自動縮減各管體積，避免爆管`
+            : `Scaled down to fit max tube limit (${maxTubeVol} ${sdUnit})`);
+        }
+        return {
+          errors, warnings, res: best.res,
+          summary: { stockUsed: best.stockUsed, totalDil, maxPrep, overLimit, minF: Math.min(...finals), maxF: Math.max(...finals) }
+        };
+      }
+
+      function buildSrcSelect(v, resolvedPid, byId) {
+        const autoLabel = resolvedPid === 'stock' ? 'Stock' : (byId.get(resolvedPid)?.name || '?');
+        let h = `<select class="sd-src-sel" onchange="sdUpdateVial('${v.id}','source',this.value)">`;
+        h += `<option value="auto" ${v.source === 'auto' ? 'selected' : ''}>${isZh() ? '自動' : 'Auto'} (${autoLabel})</option>`;
+        h += `<option value="stock" ${v.source === 'stock' ? 'selected' : ''}>Stock</option>`;
+        for (const o of sdVials) {
+          if (o.id !== v.id && o.conc !== '' && o.conc > v.conc + 1e-9) {
+            h += `<option value="${o.id}" ${v.source === o.id ? 'selected' : ''}>${o.name} (${o.conc})</option>`;
+          }
+        }
+        return h + '</select>';
+      }
+
+      function render() {
+        syncUnitLabels();
+
+        const tbody = document.getElementById('sd-tbody');
+        const isSer = sdConcMode === 'serial';
+        const thDel = document.getElementById('sd-th-del');
+        if (thDel) thDel.style.display = isSer ? 'none' : '';
+        const customActs = document.getElementById('sd-custom-actions');
+        if (customActs) customActs.style.display = isSer ? 'none' : '';
+
+        tbody.innerHTML = '';
+        if (!sdVials.length) {
+          const emptyMsg = isSer
+            ? (isZh() ? '請輸入上方 Stock 與倍數連續稀釋參數，或點「範例 (9管)」' : 'Enter Stock & serial fold parameters above, or click "Example (9)".')
+            : (isZh() ? '請輸入 Stock 參數並點「＋ 新增管」，或點「範例 (9管)」' : 'Enter Stock parameters and click "+ Add Tube", or click "Example (9)".');
+          tbody.innerHTML = `<tr><td colspan="${isSer ? 7 : 8}" class="sd-empty">${emptyMsg}</td></tr>`;
+          recalc();
+          return;
+        }
+
+        for (const v of sdVials) {
+          const tr = document.createElement('tr');
+          tr.dataset.id = v.id;
+          if (v.conc === 0) tr.className = 'sd-zero';
+          const concHtml = isSer
+            ? `<span>${v.conc}</span>`
+            : `<input class="sd-conc-in" type="number" value="${v.conc}" min="0" step="any" onchange="sdUpdateVial('${v.id}','conc',this.value===''?'':(parseFloat(this.value)||0))">`;
+          tr.innerHTML = `
+            <td class="sd-tube">${v.name}</td>
+            <td>${concHtml}</td>
+            <td class="sd-c-dil">—</td>
+            <td class="sd-c-take">—</td>
+            <td class="sd-c-prep">—</td>
+            <td class="sd-c-taken">—</td>
+            <td class="sd-c-final">—</td>
+            ${isSer ? '' : `<td><button class="sd-del-btn" onclick="sdRemoveVial('${v.id}')" title="Delete">✕</button></td>`}
+          `;
+          tbody.appendChild(tr);
+        }
+        recalc();
+      }
+
+      function recalc() {
+        const step = parseFloat(document.getElementById('sd-step').value);
+        const out = solve();
+        sdLastSolved = out;
+
+        const al = document.getElementById('sd-alert');
+        if (out.errors.length) { al.className = 'sd-alert danger show'; al.textContent = out.errors.join('；'); }
+        else if (out.warnings.length) { al.className = 'sd-alert warn show'; al.textContent = out.warnings.join('；'); }
+        else { al.className = 'sd-alert'; al.textContent = ''; }
+
+        const s = out.summary;
+        const prepBox = document.getElementById('sd-kpi-prep-box');
+        if (!s) {
+          document.getElementById('sd-kpi-stock').textContent = '—';
+          document.getElementById('sd-kpi-dil').textContent = '—';
+          document.getElementById('sd-kpi-prep').textContent = '—';
+          document.getElementById('sd-kpi-range').textContent = '—';
+          if (prepBox) prepBox.className = 'sd-kpi';
+          document.querySelectorAll('#sd-tbody tr[data-id]').forEach(tr => {
+            ['.sd-c-dil','.sd-c-take','.sd-c-prep','.sd-c-taken','.sd-c-final'].forEach(sel => tr.querySelector(sel).textContent = '—');
+          });
+          return;
+        }
+
+        document.getElementById('sd-kpi-stock').textContent = `${fmt(s.stockUsed, step)} ${sdUnit}`;
+        document.getElementById('sd-kpi-dil').textContent = `${fmt(s.totalDil, step)} ${sdUnit}`;
+        document.getElementById('sd-kpi-prep').textContent = `${fmt(s.maxPrep, step)} ${sdUnit}`;
+        if (prepBox) prepBox.className = 'sd-kpi' + (s.overLimit ? ' danger' : '');
+        const minS = fmt(s.minF, step), maxS = fmt(s.maxF, step);
+        document.getElementById('sd-kpi-range').textContent = minS === maxS
+          ? `${minS} ${sdUnit}`
+          : `${minS} ~ ${maxS} ${sdUnit}`;
+
+        const byId = new Map(sdVials.map(v => [v.id, v]));
+        const isSer = sdConcMode === 'serial';
+        document.querySelectorAll('#sd-tbody tr[data-id]').forEach(tr => {
+          const v = byId.get(tr.dataset.id), r = out.res.get(tr.dataset.id);
+          if (!v) return;
+          if (!r) {
+            ['.sd-c-dil','.sd-c-take','.sd-c-prep','.sd-c-taken','.sd-c-final'].forEach(sel => tr.querySelector(sel).textContent = '—');
+            return;
+          }
+          tr.querySelector('.sd-c-dil').textContent = fmt(r.vDil, step);
+          const takeEl = tr.querySelector('.sd-c-take');
+          if (r.vTake > 0) {
+            const srcName = r.pid === 'stock' ? 'Stock' : (byId.get(r.pid)?.name || '?');
+            const srcCtrl = isSer ? `<span class="sd-src-tag">← ${srcName}</span>` : buildSrcSelect(v, r.pid, byId);
+            takeEl.innerHTML = `<div class="sd-src-cell"><strong>${fmt(r.vTake, step)}</strong>${srcCtrl}</div>`;
+          } else {
+            takeEl.innerHTML = `<span style="color:#64748b">0</span>`;
+          }
+          tr.querySelector('.sd-c-prep').textContent = fmt(r.vPrep, step);
+          tr.querySelector('.sd-c-taken').textContent = r.taken > 0 ? `−${fmt(r.taken, step)}` : '0';
+          tr.querySelector('.sd-c-final').innerHTML = `<span class="sd-final">${fmt(r.vFinal, step)}</span>`;
+        });
+      }
+
+      window.sdSetUnit = function (u) {
+        if (u !== 'μL' && u !== 'mL') return;
+        sdUnit = u;
+        document.getElementById('sd-unit-ul').classList.toggle('active', u === 'μL');
+        document.getElementById('sd-unit-ml').classList.toggle('active', u === 'mL');
+        rebuildStepSelect(u === 'mL' ? '1' : '10');
+        syncUnitLabels();
+        recalc();
+      };
+
+      window.sdSetMode = function (m) {
+        sdMode = m;
+        document.getElementById('sd-mode-stock').classList.toggle('active', m === 'stock');
+        document.getElementById('sd-mode-target').classList.toggle('active', m === 'target');
+        document.getElementById('sd-stock-vol-wrap').style.display = m === 'stock' ? '' : 'none';
+        document.getElementById('sd-target-vol-wrap').style.display = m === 'target' ? '' : 'none';
+        document.getElementById('sd-atleast-wrap').style.display = m === 'target' ? '' : 'none';
+        recalc();
+      };
+
+      window.sdSetConcMode = function (cm) {
+        sdConcMode = cm;
+        document.getElementById('sd-conc-custom').classList.toggle('active', cm === 'custom');
+        document.getElementById('sd-conc-serial').classList.toggle('active', cm === 'serial');
+        document.getElementById('sd-serial-panel').style.display = cm === 'serial' ? '' : 'none';
+        if (cm === 'serial') {
+          sdVials = sdSerialVials;
+          window.sdApplySerial();
+        } else {
+          sdVials = sdCustomVials;
+          render();
+        }
+      };
+
+      window.sdOnParamChange = function () {
+        if (sdConcMode === 'serial') window.sdApplySerial();
+        else recalc();
+      };
+
+      window.sdApplySerial = function () {
+        const maxC = parseFloat(document.getElementById('sd-ser-max').value);
+        const fold = parseFloat(document.getElementById('sd-ser-fold').value);
+        const cnt = Math.min(25, Math.max(0, Math.floor(parseFloat(document.getElementById('sd-ser-cnt').value) || 0)));
+        const inc0 = document.getElementById('sd-ser-zero').checked;
+        const list = [];
+        if (maxC > 0 && fold > 1 && cnt > 0) {
+          let c = maxC;
+          for (let i = 0; i < cnt; i++) {
+            list.push({ id: 's_' + i, name: tubeName(i), conc: Number(c.toPrecision(7)), source: i === 0 ? 'stock' : 's_' + (i - 1) });
+            c /= fold;
+          }
+          if (inc0) list.push({ id: 's_z', name: tubeName(list.length), conc: 0, source: 'none' });
+        }
+        sdSerialVials = list;
+        if (sdConcMode === 'serial') {
+          sdVials = sdSerialVials;
+          render();
+        }
+      };
+
+      window.sdLoadExample = function () {
+        sdUnit = 'μL';
+        document.getElementById('sd-unit-ul').classList.add('active');
+        document.getElementById('sd-unit-ml').classList.remove('active');
+        rebuildStepSelect('10');
+        sdConcMode = 'custom';
+        document.getElementById('sd-conc-custom').classList.add('active');
+        document.getElementById('sd-conc-serial').classList.remove('active');
+        document.getElementById('sd-serial-panel').style.display = 'none';
+        document.getElementById('sd-stock-conc').value = 2;
+        document.getElementById('sd-stock-vol').value = 1000;
+        const tvEl = document.getElementById('sd-target-vol');
+        if (tvEl && !(parseFloat(tvEl.value) > 0)) tvEl.value = 300;
+        document.getElementById('sd-step').value = '10';
+        document.getElementById('sd-max-tube').value = 1500;
+        sdCustomVials = SD_EXAMPLE.map(v => ({ ...v }));
+        sdVials = sdCustomVials;
+        render();
+        toast(isZh() ? '已載入 9 管範例' : 'Loaded 9-tube example');
+      };
+
+      window.sdAddVial = function () {
+        const nz = sdCustomVials.filter(v => v.conc !== '' && v.conc > 0).map(v => v.conc);
+        const stC = parseFloat(document.getElementById('sd-stock-conc').value);
+        const nc = nz.length ? Number((Math.min(...nz) / 2).toPrecision(6)) : (stC > 0 ? stC : '');
+        const item = { id: 'c_' + Date.now() + '_' + Math.floor(Math.random() * 999), name: tubeName(sdCustomVials.length), conc: nc, source: 'auto' };
+        if (sdCustomVials.length && sdCustomVials[sdCustomVials.length - 1].conc === 0) sdCustomVials.splice(sdCustomVials.length - 1, 0, item);
+        else sdCustomVials.push(item);
+        sdCustomVials.forEach((v, i) => v.name = tubeName(i));
+        sdVials = sdCustomVials;
+        render();
+      };
+
+      window.sdRemoveVial = function (id) {
+        sdCustomVials = sdCustomVials.filter(v => v.id !== id);
+        sdCustomVials.forEach((v, i) => { v.name = tubeName(i); if (v.source === id) v.source = 'auto'; });
+        sdVials = sdCustomVials;
+        render();
+      };
+
+      window.sdClearVials = function () {
+        document.getElementById('sd-stock-conc').value = '';
+        document.getElementById('sd-max-tube').value = '';
+        if (sdMode === 'stock') document.getElementById('sd-stock-vol').value = '';
+        else document.getElementById('sd-target-vol').value = '';
+        if (sdConcMode === 'serial') {
+          sdSerialVials = [];
+          ['sd-ser-max', 'sd-ser-fold', 'sd-ser-cnt'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+          });
+          sdVials = sdSerialVials;
+        } else {
+          sdCustomVials = [];
+          sdVials = sdCustomVials;
+        }
+        render();
+        toast(isZh() ? '已清空' : 'Cleared');
+      };
+
+      window.sdUpdateVial = function (id, field, val) {
+        const v = sdVials.find(x => x.id === id);
+        if (!v) return;
+        v[field] = val;
+        if (field === 'conc') render();
+        else recalc();
+      };
+
+      function getExportRows() {
+        if (!sdLastSolved || !sdLastSolved.summary) return [];
+        const step = parseFloat(document.getElementById('sd-step').value);
+        const byId = new Map(sdVials.map(v => [v.id, v]));
+        const hdr = isZh()
+          ? ['#', '目標濃度', `稀釋液 (${sdUnit})`, `加入來源 (${sdUnit})`, `配製總量 (${sdUnit})`, `被取走 (${sdUnit})`, `最終體積 (${sdUnit})`]
+          : ['#', 'Target Conc.', `Diluent (${sdUnit})`, `Add Source (${sdUnit})`, `Prepared (${sdUnit})`, `Taken (${sdUnit})`, `Final Vol. (${sdUnit})`];
+        const rows = [hdr];
+        for (const v of sdVials) {
+          const r = sdLastSolved.res.get(v.id);
+          if (!r) continue;
+          const src = r.vTake > 0 ? `${fmt(r.vTake, step)} ← ${r.pid === 'stock' ? 'Stock' : (byId.get(r.pid)?.name || '')}` : '0';
+          rows.push([v.name, v.conc, fmt(r.vDil, step), src, fmt(r.vPrep, step), fmt(r.taken, step), fmt(r.vFinal, step)]);
+        }
+        return rows;
+      }
+
+      window.sdCopyTable = function () {
+        const rows = getExportRows();
+        if (!rows.length) { toast(isZh() ? '目前無資料可複製' : 'Nothing to copy'); return; }
+        copyText(rows.map(r => r.join('\t')).join('\n'), isZh() ? '已複製表格，可直接貼上 Excel' : 'Copied!', isZh() ? '複製失敗' : 'Copy failed');
+      };
+
+      window.sdExportCSV = function () {
+        const rows = getExportRows();
+        if (!rows.length) { toast(isZh() ? '目前無資料可匯出' : 'Nothing to export'); return; }
+        const csv = '\uFEFF' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'serial_dilution.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+
+      window.sdRecalc = recalc;
+      window.sdRefreshLang = render;
+
+      // Initial load: completely empty (default: serial fold mode)
+      sdCustomVials = [];
+      sdSerialVials = [];
+      sdVials = sdSerialVials;
+      render();
+    })();
+    </script>
+    <script>
+    /* ===== 分子量計算 (#mwcalc) ===== */
+    Object.assign(translations.zh, {
+      "tab-mwcalc": "分子量計算",
+      "mw-weight-lbl": "分子量 (g/mol)",
+      "mw-formula-lbl": "分子式",
+      "mw-tap-hint": "點選元素可 −1",
+      "mw-copy": "複製",
+      "mw-all-btn": "全部元素",
+      "mw-common-btn": "常用元素",
+      "mw-undo-btn": "⌫ 退格",
+      "mw-clear-btn": "清空",
+      "mw-search-ph": "搜尋元素符號、中文或英文..."
+    });
+    Object.assign(translations.en, {
+      "tab-mwcalc": "Molecular Weight",
+      "mw-weight-lbl": "Molecular Weight (g/mol)",
+      "mw-formula-lbl": "Molecular Formula",
+      "mw-tap-hint": "Click item to −1",
+      "mw-copy": "Copy",
+      "mw-all-btn": "All Elements",
+      "mw-common-btn": "Common",
+      "mw-undo-btn": "⌫ Undo",
+      "mw-clear-btn": "Clear",
+      "mw-search-ph": "Search symbol or element name..."
+    });
+
+    (function () {
+      const ELEMENTS = [
+        [1,'H',1.00794,'氫','Hydrogen'],[2,'He',4.002602,'氦','Helium'],[3,'Li',6.941,'鋰','Lithium'],[4,'Be',9.012182,'鈹','Beryllium'],
+        [5,'B',10.811,'硼','Boron'],[6,'C',12.0107,'碳','Carbon'],[7,'N',14.0067,'氮','Nitrogen'],[8,'O',15.9994,'氧','Oxygen'],
+        [9,'F',18.998403,'氟','Fluorine'],[10,'Ne',20.1797,'氖','Neon'],[11,'Na',22.989769,'鈉','Sodium'],[12,'Mg',24.3050,'鎂','Magnesium'],
+        [13,'Al',26.981539,'鋁','Aluminium'],[14,'Si',28.0855,'矽','Silicon'],[15,'P',30.973762,'磷','Phosphorus'],[16,'S',32.065,'硫','Sulfur'],
+        [17,'Cl',35.453,'氯','Chlorine'],[18,'Ar',39.948,'氬','Argon'],[19,'K',39.0983,'鉀','Potassium'],[20,'Ca',40.078,'鈣','Calcium'],
+        [21,'Sc',44.955912,'鈧','Scandium'],[22,'Ti',47.867,'鈦','Titanium'],[23,'V',50.9415,'釩','Vanadium'],[24,'Cr',51.9961,'鉻','Chromium'],
+        [25,'Mn',54.938045,'錳','Manganese'],[26,'Fe',55.845,'鐵','Iron'],[27,'Co',58.933195,'鈷','Cobalt'],[28,'Ni',58.6934,'鎳','Nickel'],
+        [29,'Cu',63.546,'銅','Copper'],[30,'Zn',65.38,'鋅','Zinc'],[31,'Ga',69.723,'鎵','Gallium'],[32,'Ge',72.64,'鍺','Germanium'],
+        [33,'As',74.9216,'砷','Arsenic'],[34,'Se',78.96,'硒','Selenium'],[35,'Br',79.904,'溴','Bromine'],[36,'Kr',83.798,'氪','Krypton'],
+        [37,'Rb',85.4678,'銣','Rubidium'],[38,'Sr',87.62,'鍶','Strontium'],[39,'Y',88.90585,'釔','Yttrium'],[40,'Zr',91.224,'鋯','Zirconium'],
+        [41,'Nb',92.90638,'鈮','Niobium'],[42,'Mo',95.96,'鉬','Molybdenum'],[43,'Tc',98,'鎝','Technetium'],[44,'Ru',101.07,'釕','Ruthenium'],
+        [45,'Rh',102.9055,'銠','Rhodium'],[46,'Pd',106.42,'鈀','Palladium'],[47,'Ag',107.8682,'銀','Silver'],[48,'Cd',112.411,'鎘','Cadmium'],
+        [49,'In',114.818,'銦','Indium'],[50,'Sn',118.71,'錫','Tin'],[51,'Sb',121.76,'銻','Antimony'],[52,'Te',127.6,'碲','Tellurium'],
+        [53,'I',126.90447,'碘','Iodine'],[54,'Xe',131.293,'氙','Xenon'],[55,'Cs',132.90545,'銫','Cesium'],[56,'Ba',137.327,'鋇','Barium'],
+        [57,'La',138.90547,'鑭','Lanthanum'],[58,'Ce',140.116,'鈰','Cerium'],[59,'Pr',140.90765,'鐠','Praseodymium'],[60,'Nd',144.242,'釹','Neodymium'],
+        [61,'Pm',145,'鉕','Promethium'],[62,'Sm',150.36,'釤','Samarium'],[63,'Eu',151.964,'銪','Europium'],[64,'Gd',157.25,'釓','Gadolinium'],
+        [65,'Tb',158.92535,'鋱','Terbium'],[66,'Dy',162.5,'鏑','Dysprosium'],[67,'Ho',164.93032,'鈥','Holmium'],[68,'Er',167.259,'鉺','Erbium'],
+        [69,'Tm',168.93421,'銩','Thulium'],[70,'Yb',173.054,'鐿','Ytterbium'],[71,'Lu',174.9668,'鎦','Lutetium'],[72,'Hf',178.49,'鉿','Hafnium'],
+        [73,'Ta',180.94788,'鉭','Tantalum'],[74,'W',183.84,'鎢','Tungsten'],[75,'Re',186.207,'錸','Rhenium'],[76,'Os',190.23,'鋨','Osmium'],
+        [77,'Ir',192.217,'銥','Iridium'],[78,'Pt',195.084,'鉑','Platinum'],[79,'Au',196.96657,'金','Gold'],[80,'Hg',200.59,'汞','Mercury'],
+        [81,'Tl',204.3833,'鉈','Thallium'],[82,'Pb',207.2,'鉛','Lead'],[83,'Bi',208.9804,'鉍','Bismuth'],[84,'Po',209,'釙','Polonium'],
+        [85,'At',210,'砈','Astatine'],[86,'Rn',222,'氡','Radon'],[87,'Fr',223,'鍅','Francium'],[88,'Ra',226,'鐳','Radium'],
+        [89,'Ac',227,'錒','Actinium'],[90,'Th',232.03806,'釷','Thorium'],[91,'Pa',231.03588,'鏷','Protactinium'],[92,'U',238.02891,'鈾','Uranium'],
+        [93,'Np',237,'錼','Neptunium'],[94,'Pu',244,'鈽','Plutonium'],[95,'Am',243,'鋂','Americium'],[96,'Cm',247,'鋦','Curium'],
+        [97,'Bk',247,'鉳','Berkelium'],[98,'Cf',251,'鉲','Californium'],[99,'Es',252,'鑀','Einsteinium'],[100,'Fm',257,'鐨','Fermium'],
+        [101,'Md',258,'鍆','Mendelevium'],[102,'No',259,'鍩','Nobelium'],[103,'Lr',262,'鐒','Lawrencium'],[104,'Rf',267,'鑪','Rutherfordium'],
+        [105,'Db',268,'𨧀','Dubnium'],[106,'Sg',271,'𨭎','Seaborgium'],[107,'Bh',272,'𨨏','Bohrium'],[108,'Hs',270,'𨭆','Hassium'],
+        [109,'Mt',276,'䥑','Meitnerium'],[110,'Ds',281,'鐽','Darmstadtium'],[111,'Rg',280,'錀','Roentgenium'],[112,'Cn',285,'鎶','Copernicium'],
+        [113,'Nh',284,'鉨','Nihonium'],[114,'Fl',289,'鈇','Flerovium'],[115,'Mc',288,'鏌','Moscovium'],[116,'Lv',293,'鉝','Livermorium'],
+        [117,'Ts',294,'鿬','Tennessine'],[118,'Og',294,'鿫','Oganesson']
+      ];
+
+      const EL_MAP = new Map();
+      ELEMENTS.forEach(e => EL_MAP.set(e[1], { num: e[0], sym: e[1], html: e[1], mw: e[2], zh: e[3], en: e[4], isGroup: false }));
+
+      const w = s => EL_MAP.get(s).mw;
+      const GROUPS = [
+        { sym: 'H2O',  html: 'H<sub>2</sub>O',  mw: 2*w('H')+w('O'),       zh: '水',      en: 'Water' },
+        { sym: 'CO3',  html: 'CO<sub>3</sub>',  mw: w('C')+3*w('O'),       zh: '碳酸根',  en: 'Carbonate' },
+        { sym: 'OH',   html: 'OH',              mw: w('O')+w('H'),         zh: '氫氧根',  en: 'Hydroxide' },
+        { sym: 'SO4',  html: 'SO<sub>4</sub>',  mw: w('S')+4*w('O'),       zh: '硫酸根',  en: 'Sulfate' },
+        { sym: 'SO3',  html: 'SO<sub>3</sub>',  mw: w('S')+3*w('O'),       zh: '亞硫酸根', en: 'Sulfite' },
+        { sym: 'NH4',  html: 'NH<sub>4</sub>',  mw: w('N')+4*w('H'),       zh: '銨根',    en: 'Ammonium' },
+        { sym: 'PO4',  html: 'PO<sub>4</sub>',  mw: w('P')+4*w('O'),       zh: '磷酸根',  en: 'Phosphate' },
+        { sym: 'HPO3', html: 'HPO<sub>3</sub>', mw: w('H')+w('P')+3*w('O'),zh: '亞磷酸氫', en: 'Phosphite' },
+        { sym: 'NO3',  html: 'NO<sub>3</sub>',  mw: w('N')+3*w('O'),       zh: '硝酸根',  en: 'Nitrate' }
+      ];
+      GROUPS.forEach(g => EL_MAP.set(g.sym, { num: 0, sym: g.sym, html: g.html, mw: g.mw, zh: g.zh, en: g.en, isGroup: true }));
+
+      const COMMON_KEYS = [
+        'H','C','N','O',
+        'F','Na','Mg','Al',
+        'P','S','Cl','K',
+        'Ca','Mn','Fe','Cu',
+        'Zn','Br','Ag','Cd',
+        'Cs','Ba','La','Gd',
+        'Au','Hg','Pb','H2O',
+        'CO3','OH','SO4','SO3',
+        'NH4','PO4','HPO3','NO3'
+      ];
+
+      let mwOrder = [];
+      let mwCounts = new Map();
+      let mwHistory = [];
+      let mwShowAll = false;
+      let mwToastTimer = null;
+
+      function isZh() { return currentLanguage === 'zh'; }
+
+      function toast(msg) {
+        const el = document.getElementById('mw-toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(mwToastTimer);
+        mwToastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+      }
+
+      function calcTotal() {
+        let sum = 0;
+        for (const sym of mwOrder) {
+          const cnt = mwCounts.get(sym) || 0;
+          const info = EL_MAP.get(sym);
+          if (info && cnt > 0) sum += info.mw * cnt;
+        }
+        return sum;
+      }
+
+      function formatMW(n) {
+        if (!n) return '0';
+        return parseFloat(n.toFixed(4)).toString();
+      }
+
+      function renderDisplay() {
+        document.getElementById('mw-val').textContent = formatMW(calcTotal());
+        const fEl = document.getElementById('mw-formula');
+        const hint = document.getElementById('mw-hint');
+        if (!mwOrder.length) {
+          fEl.innerHTML = '<span class="mw-formula-empty">—</span>';
+          if (hint) hint.style.display = 'none';
+          return;
+        }
+        if (hint) hint.style.display = '';
+        fEl.innerHTML = mwOrder.map(sym => {
+          const info = EL_MAP.get(sym);
+          const cnt = mwCounts.get(sym) || 0;
+          let inner = info.html;
+          if (cnt > 1) {
+            inner = info.isGroup ? `(${info.html})<sub>${cnt}</sub>` : `${info.html}<sub>${cnt}</sub>`;
+          }
+          return `<button type="button" class="mw-chip" onclick="mwDec('${sym}')">${inner}</button>`;
+        }).join('');
+      }
+
+      function renderGrid() {
+        const grid = document.getElementById('mw-grid');
+        if (!grid) return;
+        const toggleBtn = document.getElementById('mw-toggle-all');
+        if (toggleBtn) {
+          toggleBtn.textContent = translations[currentLanguage][mwShowAll ? 'mw-common-btn' : 'mw-all-btn'];
+          toggleBtn.classList.toggle('alt', mwShowAll);
+        }
+        const sw = document.getElementById('mw-search-wrap');
+        if (sw) sw.classList.toggle('show', mwShowAll);
+
+        let list;
+        if (mwShowAll) {
+          const q = (document.getElementById('mw-search')?.value || '').trim().toLowerCase();
+          list = ELEMENTS.map(e => EL_MAP.get(e[1])).filter(it => {
+            if (!q) return true;
+            return it.sym.toLowerCase().includes(q) || it.zh.includes(q) || it.en.toLowerCase().includes(q) || String(it.num) === q;
+          });
+        } else {
+          list = COMMON_KEYS.map(k => EL_MAP.get(k));
+        }
+
+        if (!list.length) {
+          grid.innerHTML = `<div class="mw-empty">${isZh() ? '查無符合元素' : 'No matching elements'}</div>`;
+          return;
+        }
+
+        grid.innerHTML = list.map(it => {
+          const cnt = mwCounts.get(it.sym) || 0;
+          const cls = 'mw-key' + (it.isGroup ? ' group' : '') + (cnt > 0 ? ' used' : '');
+          const numHtml = mwShowAll && it.num ? `<span class="mw-key-num">${it.num}</span>` : '';
+          const badgeHtml = cnt > 0 ? `<span class="mw-key-badge">×${cnt}</span>` : '';
+          const nm = isZh() ? it.zh : it.en;
+          return `<button type="button" class="${cls}" onclick="mwAdd('${it.sym}')">${numHtml}${badgeHtml}<span class="mw-key-sym">${it.html}</span><span class="mw-key-name">${nm}</span></button>`;
+        }).join('');
+      }
+
+      window.mwAdd = function (sym) {
+        if (!EL_MAP.has(sym)) return;
+        const prev = mwCounts.get(sym) || 0;
+        if (prev === 0) mwOrder.push(sym);
+        mwCounts.set(sym, prev + 1);
+        mwHistory.push(sym);
+        renderDisplay();
+        renderGrid();
+      };
+
+      window.mwDec = function (sym) {
+        const prev = mwCounts.get(sym) || 0;
+        if (prev <= 0) return;
+        if (prev === 1) {
+          mwCounts.delete(sym);
+          mwOrder = mwOrder.filter(s => s !== sym);
+        } else {
+          mwCounts.set(sym, prev - 1);
+        }
+        const idx = mwHistory.lastIndexOf(sym);
+        if (idx >= 0) mwHistory.splice(idx, 1);
+        renderDisplay();
+        renderGrid();
+      };
+
+      window.mwUndo = function () {
+        if (!mwHistory.length) return;
+        const sym = mwHistory.pop();
+        const prev = mwCounts.get(sym) || 0;
+        if (prev <= 1) {
+          mwCounts.delete(sym);
+          mwOrder = mwOrder.filter(s => s !== sym);
+        } else {
+          mwCounts.set(sym, prev - 1);
+        }
+        renderDisplay();
+        renderGrid();
+      };
+
+      window.mwClear = function () {
+        mwOrder = [];
+        mwCounts.clear();
+        mwHistory = [];
+        renderDisplay();
+        renderGrid();
+      };
+
+      window.mwToggleAll = function () {
+        mwShowAll = !mwShowAll;
+        const sEl = document.getElementById('mw-search');
+        if (sEl && !mwShowAll) sEl.value = '';
+        renderGrid();
+      };
+
+      window.mwCopy = function () {
+        const total = calcTotal();
+        if (!total) { toast(isZh() ? '尚未輸入元素' : 'No elements yet'); return; }
+        const txt = formatMW(total);
+        const okMsg = isZh() ? `已複製 ${txt}` : `Copied ${txt}`;
+        const failMsg = isZh() ? '複製失敗' : 'Copy failed';
+        function fallback() {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = txt;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.top = '-9999px';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            toast(ok ? okMsg : failMsg);
+          } catch (e) {
+            toast(failMsg);
+          }
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(() => toast(okMsg)).catch(fallback);
+        } else {
+          fallback();
+        }
+      };
+
+      window.mwRenderGrid = renderGrid;
+      window.mwRefreshLang = function () {
+        renderDisplay();
+        renderGrid();
+      };
+
+      renderDisplay();
+      renderGrid();
+    })();
+    </script>
+    <script>
+    /* ===== 離心力計算 (#centrifuge) ===== */
+    Object.assign(translations.zh, {
+      "tab-centrifuge": "離心力計算",
+      "cf-radius": "轉子半徑：",
+      "cf-rpm": "轉速 (RPM)：",
+      "cf-rcf": "相對離心力 (RCF)：",
+      "cf-clear": "清空",
+      "cf-note": "公式：RCF = 1.118 × 10⁻⁵ × r (cm) × RPM²<br>轉子半徑 r 為轉軸中心至離心管底部的距離。<br>填寫轉速或相對離心力其中一項，即會即時換算另一項。"
+    });
+    Object.assign(translations.en, {
+      "tab-centrifuge": "Centrifugal Force",
+      "cf-radius": "Rotor Radius:",
+      "cf-rpm": "Speed (RPM):",
+      "cf-rcf": "Relative Force (RCF):",
+      "cf-clear": "Clear",
+      "cf-note": "Formula: RCF = 1.118 × 10⁻⁵ × r (cm) × RPM²<br>Rotor radius r is the distance from the rotor axis to the bottom of the tube.<br>Enter either RPM or RCF to convert instantly."
+    });
+
+    (function () {
+      const K = 1.118e-5;
+      let cfLastEdited = null;
+
+      function isZh() { return currentLanguage === 'zh'; }
+
+      function fmt(val) {
+        if (!isFinite(val) || val < 0) return '';
+        return Math.round(val).toString();
+      }
+
+      function getRadiusCm() {
+        const raw = document.getElementById('cf-radius').value.trim();
+        if (raw === '') return { empty: true, rCm: NaN };
+        const v = parseFloat(raw);
+        const unit = document.getElementById('cf-radius-unit').value;
+        return { empty: false, rCm: unit === 'mm' ? v / 10 : v };
+      }
+
+      function setWarn(msg) {
+        const el = document.getElementById('cf-warn');
+        if (!el) return;
+        if (msg) {
+          el.textContent = msg;
+          el.classList.add('show');
+        } else {
+          el.textContent = '';
+          el.classList.remove('show');
+        }
+      }
+
+      function computeFromRpm() {
+        const rpmEl = document.getElementById('cf-rpm');
+        const rcfEl = document.getElementById('cf-rcf');
+        const rpmRaw = rpmEl.value.trim();
+        const { empty: rEmpty, rCm } = getRadiusCm();
+
+        rpmEl.classList.remove('cf-computed');
+        if (rpmRaw === '') {
+          rcfEl.value = '';
+          rcfEl.classList.remove('cf-computed');
+          setWarn(!rEmpty && !(rCm > 0) ? (isZh() ? '轉子半徑須大於 0' : 'Rotor radius must be > 0') : '');
+          return;
+        }
+        const rpm = parseFloat(rpmRaw);
+        if (isNaN(rpm) || rpm < 0) {
+          rcfEl.value = '';
+          rcfEl.classList.remove('cf-computed');
+          setWarn(isZh() ? '轉速不可小於 0' : 'RPM cannot be negative');
+          return;
+        }
+        if (rEmpty) {
+          rcfEl.value = '';
+          rcfEl.classList.remove('cf-computed');
+          setWarn('');
+          return;
+        }
+        if (!(rCm > 0)) {
+          rcfEl.value = '';
+          rcfEl.classList.remove('cf-computed');
+          setWarn(isZh() ? '轉子半徑須大於 0' : 'Rotor radius must be > 0');
+          return;
+        }
+        setWarn('');
+        rcfEl.value = fmt(K * rCm * rpm * rpm);
+        rcfEl.classList.add('cf-computed');
+      }
+
+      function computeFromRcf() {
+        const rpmEl = document.getElementById('cf-rpm');
+        const rcfEl = document.getElementById('cf-rcf');
+        const rcfRaw = rcfEl.value.trim();
+        const { empty: rEmpty, rCm } = getRadiusCm();
+
+        rcfEl.classList.remove('cf-computed');
+        if (rcfRaw === '') {
+          rpmEl.value = '';
+          rpmEl.classList.remove('cf-computed');
+          setWarn(!rEmpty && !(rCm > 0) ? (isZh() ? '轉子半徑須大於 0' : 'Rotor radius must be > 0') : '');
+          return;
+        }
+        const rcf = parseFloat(rcfRaw);
+        if (isNaN(rcf) || rcf < 0) {
+          rpmEl.value = '';
+          rpmEl.classList.remove('cf-computed');
+          setWarn(isZh() ? '相對離心力不可小於 0' : 'RCF cannot be negative');
+          return;
+        }
+        if (rEmpty) {
+          rpmEl.value = '';
+          rpmEl.classList.remove('cf-computed');
+          setWarn('');
+          return;
+        }
+        if (!(rCm > 0)) {
+          rpmEl.value = '';
+          rpmEl.classList.remove('cf-computed');
+          setWarn(isZh() ? '轉子半徑須大於 0' : 'Rotor radius must be > 0');
+          return;
+        }
+        setWarn('');
+        rpmEl.value = fmt(Math.sqrt(rcf / (K * rCm)));
+        rpmEl.classList.add('cf-computed');
+      }
+
+      window.cfOnRpm = function () {
+        cfLastEdited = 'rpm';
+        computeFromRpm();
+      };
+
+      window.cfOnRcf = function () {
+        cfLastEdited = 'rcf';
+        computeFromRcf();
+      };
+
+      window.cfOnRadius = function () {
+        const rpmRaw = document.getElementById('cf-rpm').value.trim();
+        const rcfRaw = document.getElementById('cf-rcf').value.trim();
+        if (cfLastEdited === 'rpm' || (cfLastEdited === null && rpmRaw !== '')) {
+          computeFromRpm();
+        } else if (cfLastEdited === 'rcf' || rcfRaw !== '') {
+          computeFromRcf();
+        } else {
+          const { empty, rCm } = getRadiusCm();
+          setWarn(!empty && !(rCm > 0) ? (isZh() ? '轉子半徑須大於 0' : 'Rotor radius must be > 0') : '');
+        }
+      };
+
+      window.cfClear = function () {
+        cfLastEdited = null;
+        document.getElementById('cf-radius').value = '';
+        document.getElementById('cf-rpm').value = '';
+        document.getElementById('cf-rcf').value = '';
+        document.getElementById('cf-rpm').classList.remove('cf-computed');
+        document.getElementById('cf-rcf').classList.remove('cf-computed');
+        setWarn('');
+      };
+
+      window.cfRefreshLang = function () {
+        const warnEl = document.getElementById('cf-warn');
+        if (warnEl && warnEl.classList.contains('show')) {
+          window.cfOnRadius();
+        }
+      };
+    })();
     </script>
 </body>
 </html>
