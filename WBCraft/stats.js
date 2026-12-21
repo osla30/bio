@@ -706,7 +706,113 @@
    * 核心統計匯總函數
    * records: Array<{ group, value, batchId? }>
    */
-  function summarizeGroups(records, controlGroupName, options = {}) {
+  /**
+   * 偽重複防護：依「樣本編號 (Sample ID)」把同一生物樣本的技術重複泳道合併成一筆（取均值），
+   * 使統計 n 等於獨立生物重複數。合併鍵 = 圖組 + 實驗分組 + 樣本編號。
+   * 未啟用樣本編號時不改動資料，僅在偵測到同圖組同分組有同名泳道時提示可能的技術重複。
+   */
+  function collapseTechnicalReplicates(records) {
+    const notes = [];
+    const enabled = records.some((r) => r && r.sampleEnabled);
+    if (!enabled) {
+      const dupSeen = new Map();
+      const dupNames = new Set();
+      for (const r of records) {
+        const nm = String(r.laneName || "").trim();
+        if (!nm) continue;
+        const k = `${r.batchId || "single"}\u0000${r.group}\u0000${nm}`;
+        if (dupSeen.has(k)) dupNames.add(`${r.group}/${nm}`);
+        dupSeen.set(k, true);
+      }
+      if (dupNames.size) {
+        notes.push(
+          `偵測到同一圖組、同一分組內有同名泳道（${[...dupNames].slice(0, 4).join("、")}${dupNames.size > 4 ? " 等" : ""}），可能是同一樣本的技術重複；目前每道泳道皆被視為獨立樣本（n 以泳道數計），恐造成偽重複使 p 值偏小。若為技術重複，請在「泳道設定」勾選「啟用樣本編號 (Sample ID)」並為同一樣本的泳道填入相同編號。`
+        );
+      }
+      return { records, notes, pairConflicts: [], mergedLanes: 0, mergedSamples: 0 };
+    }
+    const hasMultiBatch = new Set(records.map((r) => r.batchId || "single")).size > 1;
+    const out = [];
+    const buckets = new Map();
+    const missing = [];
+    for (const r of records) {
+      const sid = r.sampleEnabled ? String(r.sampleId || "").trim() : "";
+      if (!sid) {
+        if (r.sampleEnabled) missing.push(`${r.laneName || "泳道"}（${r.group}）`);
+        out.push({ ...r, techRepN: 1 });
+        continue;
+      }
+      const key = `${r.batchId || "single"}\u0000${r.group}\u0000${sid}`;
+      let b = buckets.get(key);
+      if (!b) {
+        b = { first: r, sid, items: [] };
+        buckets.set(key, b);
+        out.push(b);
+      }
+      b.items.push(r);
+    }
+    let mergedLanes = 0;
+    let mergedSamples = 0;
+    const pairConflicts = [];
+    const partialPairInherits = [];
+    const result = out.map((o) => {
+      if (!o.items) return o;
+      const vals = o.items.map((it) => it.value).filter((v) => Number.isFinite(v));
+      if (o.items.length > 1) {
+        mergedLanes += o.items.length;
+        mergedSamples += 1;
+      }
+      let resolvedPairId = o.first.pairId || "";
+      const hasPairEnabled = o.items.some((it) => Boolean(it.pairEnabled));
+      if (o.items.length > 1 && hasPairEnabled) {
+        const pairVals = o.items
+          .filter((it) => Boolean(it.pairEnabled))
+          .map((it) => String(it.pairId || "").trim());
+        const uniqueNonEmpty = [...new Set(pairVals.filter(Boolean))];
+        const hasEmpty = pairVals.some((v) => !v);
+        const batchPrefix = hasMultiBatch ? `${o.first.batchName || o.first.batchId || ""} ` : "";
+        const sampleTag = `${batchPrefix}${o.first.group}/${o.sid}`;
+        if (uniqueNonEmpty.length > 1) {
+          pairConflicts.push(`${sampleTag}（${uniqueNonEmpty.join(" vs ")}）`);
+          resolvedPairId = uniqueNonEmpty.join("/");
+        } else if (uniqueNonEmpty.length === 1) {
+          resolvedPairId = uniqueNonEmpty[0];
+          if (hasEmpty) {
+            partialPairInherits.push(`${sampleTag} → ${uniqueNonEmpty[0]}`);
+          }
+        } else {
+          resolvedPairId = "";
+        }
+      }
+      return {
+        ...o.first,
+        pairId: resolvedPairId,
+        value: vals.length ? meanOf(vals) : o.first.value,
+        techRepN: o.items.length,
+        laneName: o.items.map((it) => it.laneName).filter(Boolean).join("+") || o.first.laneName,
+      };
+    });
+    if (mergedSamples > 0) {
+      notes.push(
+        `已依樣本編號 (Sample ID) 將 ${mergedLanes} 道技術重複泳道合併為 ${mergedSamples} 個獨立樣本（取均值）；統計 n 以獨立生物樣本計，避免偽重複。`
+      );
+    }
+    if (partialPairInherits.length) {
+      notes.push(
+        `同一樣本編號 (Sample ID) 的技術重複泳道中，部分泳道漏填配對編號（Pair ID），已自動沿用同一樣本已填寫的編號（${partialPairInherits.slice(0, 4).join("、")}${partialPairInherits.length > 4 ? ` 等共 ${partialPairInherits.length} 組` : ""}）；建議補齊以利核對。`
+      );
+    }
+    if (missing.length) {
+      notes.push(
+        `已啟用樣本編號，但以下泳道未填編號，將視為獨立樣本：${missing.slice(0, 4).join("、")}${missing.length > 4 ? ` 等共 ${missing.length} 道` : ""}。`
+      );
+    }
+    return { records: result, notes, pairConflicts, mergedLanes, mergedSamples };
+  }
+
+  function summarizeGroups(rawRecords, controlGroupName, options = {}) {
+    const collapsedReps = collapseTechnicalReplicates(rawRecords);
+    const records = collapsedReps.records;
     const normalize = options.normalize !== false;
     const perBatchNorm = Boolean(options.perBatchNorm);
     const useLog2 = Boolean(options.useLog2);
@@ -751,7 +857,7 @@
     const pairBatchIdMap = new Map(); // pairKey -> bid
     const pairKeyList = [];
     const missingPairIdNotes = [];
-    const warnings = [];
+    const warnings = [...collapsedReps.notes];
     let hasNonPositiveForLog2 = false;
     const nonPositiveLog2Groups = new Set();
     let missingBatchCtrl = false;
@@ -783,13 +889,15 @@
       // Paired 模式（Paired t / RM-ANOVA）本身會扣除配對個體/批次效應，不可先除批次 Control 否則 Control 變異歸零；
       // Unpaired 多批次逐組校正則使用批次校正後的值以消除跨膜誤差。
       const baseStatVal = !isPaired && applyPerBatch ? linearVal : rec.value;
-      return { g, bid, batchName, laneName, protein, pairEnabled, rawPairId, rawVal: rec.value, linearVal, baseStatVal };
+      const sampleId = rec.sampleEnabled ? String(rec.sampleId || "").trim() : "";
+      const techRepN = rec.techRepN || 1;
+      return { g, bid, batchName, laneName, protein, pairEnabled, rawPairId, sampleId, techRepN, rawVal: rec.value, linearVal, baseStatVal };
     });
 
     const exportRecords = [];
 
     for (const pr of preparedRecs) {
-      const { g, bid, batchName, laneName, protein, pairEnabled, rawPairId, rawVal, linearVal, baseStatVal } = pr;
+      const { g, bid, batchName, laneName, protein, pairEnabled, rawPairId, sampleId, techRepN, rawVal, linearVal, baseStatVal } = pr;
       if (!groupLinearMap.has(g)) {
         groupLinearMap.set(g, []);
         groupStatMap.set(g, []);
@@ -814,6 +922,8 @@
         group: g,
         pairEnabled,
         pairId: rawPairId,
+        sampleId,
+        techRepN,
         rawValue: rawVal,
         linearValue: linearVal,
         statValue: statVal,
@@ -863,7 +973,10 @@
     // 配對模式嚴格依配對鍵（單膜 Pair ID、多膜 batchId 或圖組+Pair ID）配對，防止錯配與單配對內技術重複偽重複
     if (isPaired && useKeyedPairing && groupNames.length >= 2) {
       pairMode = hasExplicitPair ? (hasMultiBatch ? "batch_and_pair_id" : "pair_id") : "batch";
-      if (missingPairIdNotes.length) {
+      if (collapsedReps.pairConflicts.length) {
+        const list = collapsedReps.pairConflicts;
+        pairedError = `同一樣本編號 (Sample ID) 的技術重複泳道填寫了不一致的配對編號（Pair ID）：${list.slice(0, 4).join("、")}${list.length > 4 ? ` 等共 ${list.length} 組` : ""}，無法進行配對檢定；請至「條帶分析與定量 → 泳道設定」將同一生物樣本的配對編號修正為一致。`;
+      } else if (missingPairIdNotes.length) {
         pairedError = `已啟用泳道配對編號（Pair ID），但以下泳道尚未填寫配對編號（${missingPairIdNotes.slice(0, 4).join("、")}${missingPairIdNotes.length > 4 ? ` 等共 ${missingPairIdNotes.length} 道` : ""}），無法進行配對檢定；請至「條帶分析與定量 → 泳道設定」補填編號（如 P1、P2）或取消勾選配對編號。`;
       } else {
         const missingPairGroups = [];
@@ -977,7 +1090,13 @@
       if (pairedError) {
         warnings.push(pairedError);
       }
-    } else if (isPaired && !useKeyedPairing && groupNames.length >= 2) {
+    } else if (collapsedReps.pairConflicts.length) {
+      const list = collapsedReps.pairConflicts;
+      warnings.push(
+        `偵測到同一樣本編號 (Sample ID) 的技術重複泳道填寫了不一致的配對編號（Pair ID）：${list.slice(0, 4).join("、")}${list.length > 4 ? ` 等共 ${list.length} 組` : ""}；目前為獨立樣本模式不影響檢定，若後續切換至配對模式請先修正為一致。`
+      );
+    }
+    if (isPaired && !useKeyedPairing && groupNames.length >= 2) {
       pairMode = "lane_order";
       if (laneOrderIncomplete) {
         pairedError =
@@ -1629,6 +1748,8 @@
       pairedError,
       log2Blocked,
       exportRecords,
+      techRepMergedSamples: collapsedReps.mergedSamples,
+      techRepMergedLanes: collapsedReps.mergedLanes,
       statScaleMode,
       displayScaleDiffersFromStat,
     };

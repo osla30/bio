@@ -543,6 +543,7 @@
       boxLaneCounts: [6],
       lanes: createDefaultLanes(6),
       enablePairId: false,
+      enableSampleId: false,
       refBlotId: "",
       refManualNone: false,
       controlGroup: "Control",
@@ -2700,6 +2701,8 @@
 
     const pairToggleEl = document.getElementById("enablePairIdCheck");
     if (pairToggleEl) pairToggleEl.checked = Boolean(grp.enablePairId);
+    const sampleToggleEl = document.getElementById("enableSampleIdCheck");
+    if (sampleToggleEl) sampleToggleEl.checked = Boolean(grp.enableSampleId);
 
     while (grp.lanes.length < grp.laneCount) {
       // 新泳道繼承最後一道的分組，避免憑空產生「Group」假分組
@@ -2711,6 +2714,7 @@
     }
 
     const showPairInput = Boolean(grp.enablePairId);
+    const showSampleInput = Boolean(grp.enableSampleId);
     const activeBlot = getActiveBlot();
     grid.innerHTML = grp.lanes
       .map((lane, idx) => {
@@ -2727,6 +2731,9 @@
           <button type="button" class="pair-id-arrow" data-pair-dropdown-idx="${idx}" title="點選展開 P1–P15 配對編號選單" aria-label="展開泳道 ${idx + 1} 配對編號選單" aria-haspopup="listbox" aria-expanded="false">▾</button>
         </div>`
           : "";
+        const sampleInputHtml = showSampleInput
+          ? `<input type="text" value="${escapeHtml(lane.sampleId || "")}" data-lane-idx="${idx}" data-lane-field="sampleId" placeholder="樣本編號 (同一樣本填相同編號，如 M1)" title="同一生物樣本的技術重複泳道請填相同編號，統計時會合併為 1 個 n" autocomplete="off">`
+          : "";
         return `
       <div class="lane-meta-cell">
         <div class="lane-meta-head">
@@ -2736,6 +2743,7 @@
         <input type="text" value="${escapeHtml(lane.name)}" data-lane-idx="${idx}" data-lane-field="name" placeholder="樣本名稱">
         <input type="text" value="${escapeHtml(lane.group)}" data-lane-idx="${idx}" data-lane-field="group" placeholder="實驗分組">
         ${pairInputHtml}
+        ${sampleInputHtml}
       </div>`;
       })
       .join("");
@@ -2880,6 +2888,7 @@
           laneName: (grp.lanes[r.laneIdx]?.name || `L${r.laneIdx + 1}`).trim(),
           group: (grp.lanes[r.laneIdx]?.group || "未分組").trim() || "未分組",
           pairId: (grp.lanes[r.laneIdx]?.pairId || "").trim(),
+          sampleId: (grp.lanes[r.laneIdx]?.sampleId || "").trim(),
           area: r.area,
           roiW: r.roiW,
           rawIntDen: r.raw,
@@ -2891,7 +2900,8 @@
           outOfBoundsWarning: r.outOfBoundsWarning,
           isTotalOob: r.isTotalOob,
           zeroNetWarning: r.zeroNetWarning,
-          hasPeakWindow: Boolean(laneQuant?.hasPeakWindow),
+          rollingSlopeWarning: Boolean(laneQuant?.rollingSlopeWarning) && !laneQuant?.hasPeakWindow,
+          rollVsLinearPct: laneQuant?.rollVsLinearPct ?? null,          hasPeakWindow: Boolean(laneQuant?.hasPeakWindow),
           hasCustomBaseline: Boolean(laneQuant?.hasCustomBaseline),
           peakBaselineMode: laneQuant?.peakBaselineMode || null,
           isTpnRef,
@@ -2917,6 +2927,7 @@
     }
 
     const showPairCol = Boolean(grp.enablePairId);
+    const showSampleCol = Boolean(grp.enableSampleId);
     const refBlotObj = grp.refBlotId ? grp.blots.find((b) => b.id === grp.refBlotId) || null : null;
     const isTpnRef = Boolean(refBlotObj && refBlotObj.role === "total_protein");
     head.innerHTML = `
@@ -2926,6 +2937,7 @@
         <th>泳道</th>
         <th>實驗分組</th>
         ${showPairCol ? "<th>配對編號</th>" : ""}
+        ${showSampleCol ? "<th title=\"同一編號的技術重複泳道統計時合併為 1 個 n\">樣本編號</th>" : ""}
         <th class="num-cell" title="實際積分有效像素面積（泳道寬度 × 有效積分高度）">面積 (px)</th>
         <th class="num-cell">原始積分 (Raw Vol.)</th>
         <th class="num-cell">扣除背景體積 (Adj. Vol.)</th>
@@ -3040,6 +3052,10 @@
           if (isZeroNet) {
             badges.push(`<span class="tag-pill tag-sat" title="扣除背景後淨值為 0（基線高於或等於 ROI 平均訊號），請檢查 ROI 上下緣是否切到條帶或確認條帶極性">⚠️ 無淨訊號</span>`);
           }
+          if (r.rollingSlopeWarning) {
+            const pctTxt = r.rollVsLinearPct != null ? `${r.rollVsLinearPct > 0 ? "+" : ""}${r.rollVsLinearPct.toFixed(0)}%` : "";
+            badges.push(`<span class="tag-pill tag-sat" title="滾球背景扣除結果與 ROI 上下緣線性基線相差 ${pctTxt}。背景有斜坡或不均勻時，滾球（尤其大半徑）會低估背景而高估淨訊號；建議改用「ROI 上下緣線性基線」或縮小滾球半徑後對照">⚠️ 滾球斜坡 ${pctTxt}</span>`);
+          }
           if (isOob) {
             badges.push(`<span class="tag-pill tag-sat" title="此泳道旋轉測量框有 ${r.clippedPct.toFixed(1)}% 區域超出圖片邊界（系統已自動排除越界像素，建議微調框框位置）">⚠️ 超出邊界 ${r.clippedPct.toFixed(0)}%</span>`);
           }
@@ -3086,6 +3102,7 @@
         <td>${escapeHtml(r.laneName)}</td>
         <td>${escapeHtml(r.group)}</td>
         ${showPairCol ? `<td>${r.pairId ? escapeHtml(r.pairId) : `<span style="color:#94a3b8;">—</span>`}</td>` : ""}
+        ${showSampleCol ? `<td>${r.sampleId ? escapeHtml(r.sampleId) : `<span style="color:#94a3b8;">—</span>`}</td>` : ""}
         <td class="num-cell">${r.area != null ? r.area.toLocaleString() : "—"}</td>
         <td class="num-cell">${r.rawIntDen != null ? r.rawIntDen.toLocaleString() : "—"}</td>
         <td class="num-cell">${r.netIntDen != null ? r.netIntDen.toLocaleString() : "—"}</td>
@@ -3375,6 +3392,7 @@
       } else {
         if (isSat) statusParts.push(`⚠️ 過曝 ${q.saturatedPct.toFixed(1)}% (${q.saturatedPixels}px)`);
         if (isZeroNet) statusParts.push("⚠️ 扣除背景後淨值為 0（請檢查波峰起終點或局部基線高度）");
+        if (q.rollingSlopeWarning && !q.hasPeakWindow) statusParts.push(`⚠️ 滾球背景與線性基線相差 ${(q.rollVsLinearPct || 0).toFixed(0)}%（背景有斜坡，建議改用 ROI 上下緣線性基線）`);
         if (isOob) statusParts.push(`⚠️ 測量框超出圖片邊界 ${(q.clippedPct || 0).toFixed(1)}%（已排除越界像素）`);
       }
       const statusText = statusParts.length ? statusParts.join("；") : "正常";
@@ -5177,6 +5195,8 @@
             laneName: m.laneName,
             pairId: g.enablePairId ? m.pairId : "",
             pairEnabled: Boolean(g.enablePairId),
+            sampleId: g.enableSampleId ? m.sampleId : "",
+            sampleEnabled: Boolean(g.enableSampleId),
           });
         } else if (m.netIntDen == null || !Number.isFinite(m.netIntDen)) {
           missingRoiLanes += 1;
@@ -5955,6 +5975,7 @@
         pairedCollapsedTechReps: proteinEntries.some((pe) => pe.statsResult.pairedCollapsedTechReps),
         pairMode: proteinEntries.map((pe) => pe.statsResult.pairMode).find(Boolean) || null,
         hasAnyPairId: allExportRecords.some((r) => Boolean(r.pairEnabled)),
+        hasAnySampleId: allExportRecords.some((r) => Boolean(r.sampleId) || Boolean(r.sampleEnabled)),
         statScaleMode: primaryResult.useLog2
           ? "log2"
           : !primaryResult.isPaired && anyApplyPerBatch
@@ -6199,8 +6220,9 @@
       }
       grp.layout = clampLayoutConfig(mergedLayout);
       grp.enablePairId = Boolean(g?.enablePairId);
+      grp.enableSampleId = Boolean(g?.enableSampleId);
       grp.lanes = Array.isArray(g?.lanes)
-        ? g.lanes.map((l) => ({ name: l?.name ?? "", group: l?.group ?? "", pairId: l?.pairId ?? "" }))
+        ? g.lanes.map((l) => ({ name: l?.name ?? "", group: l?.group ?? "", pairId: l?.pairId ?? "", sampleId: l?.sampleId ?? "" }))
         : def.lanes;
       while (grp.lanes.length < grp.laneCount) {
         const lastG = grp.lanes.length ? grp.lanes[grp.lanes.length - 1].group : "Control";
@@ -8873,6 +8895,15 @@
       scheduleSave();
     });
 
+    document.getElementById("enableSampleIdCheck")?.addEventListener("change", (e) => {
+      const grp = getActiveGroup();
+      if (!grp) return;
+      grp.enableSampleId = Boolean(e.target.checked);
+      renderLaneMetaEditor();
+      renderQuantTable();
+      scheduleSave();
+    });
+
     document.getElementById("laneMetaGrid").addEventListener("input", (e) => {
       const input = e.target.closest("[data-lane-idx]");
       const grp = getActiveGroup();
@@ -8880,7 +8911,7 @@
       const idx = Number(input.dataset.laneIdx);
       const field = input.dataset.laneField;
       if (grp.lanes[idx]) grp.lanes[idx][field] = input.value;
-      if (field === "pairId") {
+      if (field === "pairId" || field === "sampleId") {
         if (laneMetaRafId) cancelAnimationFrame(laneMetaRafId);
         laneMetaRafId = requestAnimationFrame(() => {
           laneMetaRafId = 0;
@@ -8948,6 +8979,7 @@
 
     function buildQuantExportPayload(grp, asNumeric) {
       const includePairCol = Boolean(grp.enablePairId);
+      const includeSampleCol = Boolean(grp.enableSampleId);
       const refBlotObj = grp.refBlotId ? grp.blots.find((b) => b.id === grp.refBlotId) || null : null;
       const isTpnRef = Boolean(refBlotObj && refBlotObj.role === "total_protein");
       const metricsRows = computeGroupMetrics(grp);
@@ -8959,6 +8991,7 @@
         "泳道",
         "實驗分組",
         ...(includePairCol ? ["配對編號"] : []),
+        ...(includeSampleCol ? ["樣本編號"] : []),
         "採樣面積(px)",
         "原始積分(Raw Vol.)",
         "扣除背景體積(Adj. Vol.)",
@@ -8979,6 +9012,7 @@
         r.laneName,
         r.group,
         ...(includePairCol ? [r.pairId || ""] : []),
+        ...(includeSampleCol ? [r.sampleId || ""] : []),
         r.area ?? "",
         r.rawIntDen ?? "",
         r.netIntDen ?? "",
@@ -8989,6 +9023,7 @@
           const flags = [];
           if (r.satPixels >= 3 && r.satPct >= 0.5) flags.push(`過曝 (${r.satPct.toFixed(1)}%)`);
           if (r.zeroNetWarning) flags.push("無淨訊號（請檢查 ROI 與基線）");
+          if (r.rollingSlopeWarning) flags.push(`滾球斜坡 (${(r.rollVsLinearPct || 0).toFixed(0)}%)`);
           if (r.outOfBoundsWarning) flags.push(`超出邊界 (${r.clippedPct.toFixed(1)}%)`);
           if (r.hasPeakWindow) flags.push(r.hasCustomBaseline ? "波峰分割（手動局部基線）" : "波峰分割（Valley-to-Valley）");
           return flags.length ? flags.join("；") : "正常";
@@ -9891,6 +9926,7 @@
       );
       if (allExportRecs.length) {
         const includePairCol = Boolean(meta?.hasAnyPairId);
+        const includeSampleCol = Boolean(meta?.hasAnySampleId);
         const includeLinearCol = Boolean(meta?.normalize);
         const includeLog2Col = Boolean(meta?.useLog2);
         const linearColLabel = meta?.applyPerBatch
@@ -9908,6 +9944,7 @@
           "泳道",
           "實驗分組",
           ...(includePairCol ? ["配對編號"] : []),
+          ...(includeSampleCol ? ["樣本編號", "合併技術重複泳道數"] : []),
           "原始統計指標值",
           ...(includeLinearCol ? [linearColLabel] : []),
           ...(includeLog2Col ? [log2ColLabel] : []),
@@ -9919,6 +9956,7 @@
             rec.laneName || "",
             rec.group,
             ...(includePairCol ? [rec.pairId || ""] : []),
+            ...(includeSampleCol ? [rec.sampleId || "", rec.techRepN || 1] : []),
             fmtNum(rec.rawValue),
             ...(includeLinearCol ? [fmtNum(rec.linearValue)] : []),
             ...(includeLog2Col ? [fmtNum(rec.statValue)] : []),

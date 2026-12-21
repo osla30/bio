@@ -1468,6 +1468,35 @@
    * @param {number} radius - 滾球半徑（像素）
    * @param {number} intensityScale - 灰階量程縮放倍率（8-bit=1, 16-bit=65535/255），確保跨位元深度背景形狀一致
    */
+  /**
+   * 滾球斜坡檢查：以 ROI 上下緣（外側）背景中位數建立線性基線，與滾球淨積分比較。
+   * 滾球對斜坡／不均勻背景（尤其大半徑）會低估背景而高估淨訊號；兩法差異 > 5% 時提示。
+   */
+  function rollingSlopeCheck(ext, start, len, roiW, rollNet) {
+    if (!ext || len < 2) return null;
+    const band = clamp(Math.round(len * 0.05), 2, 5);
+    const top = [];
+    const bot = [];
+    for (let i = 1; i <= band; i++) {
+      if (start - i >= 0) top.push(ext[start - i]);
+      if (start + len - 1 + i < ext.length) bot.push(ext[start + len - 1 + i]);
+    }
+    if (!top.length || !bot.length) return null;
+    const topBg = median(top);
+    const botBg = median(bot);
+    const topC = start - (top.length + 1) / 2;
+    const botC = start + len - 1 + (bot.length + 1) / 2;
+    let linNet = 0;
+    for (let v = 0; v < len; v++) {
+      const base = topBg + ((botBg - topBg) * (start + v - topC)) / (botC - topC);
+      linNet += (ext[start + v] - base) * roiW;
+    }
+    linNet = Math.max(0, linNet);
+    if (!(linNet > 0)) return null;
+    const pct = ((rollNet - linNet) / linNet) * 100;
+    return { pct, drift: Math.abs(botBg - topBg), warn: Math.abs(pct) > 5 };
+  }
+
   function rollingBall1D(profile, radius, intensityScale = 1) {
     const n = profile.length;
     if (!n) return new Float64Array(0);
@@ -2153,6 +2182,7 @@
         let netSum = rawSum;
         let bgMean = 0;
 
+        let rollSlope = null;
         if (bgMode === "rolling_ball") {
           // extProfile 已涵蓋 max(rollingRadius, ctxPad)，故 bgCurve 全程皆為連續滾球包絡線
           const bgCurve = rollingBall1D(extProfile, rollingRadius, rollingScale);
@@ -2193,6 +2223,7 @@
           }
           bgMean = area > 0 ? bgAcc / area : 0;
           netSum = netAcc;
+          rollSlope = rollingSlopeCheck(extProfile, -extMinRel, roiH, roiW, netAcc);
         } else {
           const topCtx = [];
           const topValid = [];
@@ -2382,6 +2413,8 @@
           saturatedPixels: seg.saturatedPixels,
           saturatedPct: finalSatPct,
           zeroNetWarning,
+          rollingSlopeWarning: Boolean(rollSlope && rollSlope.warn),
+          rollVsLinearPct: rollSlope ? rollSlope.pct : null,
           hasPeakWindow: seg.hasPeakWindow,
           hasCustomBaseline: Boolean(seg.hasPeakWindow && !seg.useBlotBg && (seg.hasCustomBaseStart || seg.hasCustomBaseEnd)),
           peakBaselineMode: !seg.hasPeakWindow ? null : seg.useBlotBg ? "blot_bg" : "local_linear",
@@ -2448,6 +2481,7 @@
       const roiBaseline = new Array(roiH);
       let viewBaseline = null;
 
+      let rollSlope = null;
       if (bgMode === "rolling_ball") {
         const bgCurve = rollingBall1D(extProfile, rollingRadius, rollingScale);
         let bgAcc = 0;
@@ -2484,6 +2518,7 @@
         }
         bgMean = bgAcc / roiH;
         netSum = netAcc;
+        rollSlope = rollingSlopeCheck(extProfile, y0 - extTop, roiH, roiW, netAcc);
       } else {
         // 非滾球模式：填入外緣上下文剖面與每列過曝計數
         for (let y = viewTop; y < viewBot; y++) {
@@ -2624,8 +2659,9 @@
         netIntDen: roundedNet,
         meanSignal: seg.area ? seg.netSum / seg.area : 0,
         saturatedPixels: seg.saturatedPixels,
-        saturatedPct: finalSatPct,
-        zeroNetWarning,
+        saturatedPct: finalSatPct,        zeroNetWarning,
+        rollingSlopeWarning: Boolean(rollSlope && rollSlope.warn),
+        rollVsLinearPct: rollSlope ? rollSlope.pct : null,
         hasPeakWindow: seg.hasPeakWindow,
         hasCustomBaseline: Boolean(seg.hasPeakWindow && !seg.useBlotBg && (seg.hasCustomBaseStart || seg.hasCustomBaseEnd)),
         peakBaselineMode: !seg.hasPeakWindow ? null : seg.useBlotBg ? "blot_bg" : "local_linear",

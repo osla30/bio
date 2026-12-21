@@ -296,6 +296,10 @@
                   <input type="checkbox" id="enablePairIdCheck">
                   <span>啟用泳道配對編號（Pair ID）</span>
                 </label>
+                <label class="ctrl-check lane-pair-toggle" title="勾選後可為各泳道填入「樣本編號 (Sample ID)」：同一生物樣本的技術重複泳道（如同一裂解液跑兩道）會在統計前合併為 1 個 n，避免偽重複">
+                  <input type="checkbox" id="enableSampleIdCheck">
+                  <span>啟用樣本編號（技術重複合併）</span>
+                </label>
               </div>
               <div class="lane-pair-hint">
                 💡 若同一張膜上的樣本有<strong>處理前／處理後、同隻動物或同批次配對關係</strong>且有配對統計需求，請勾選此項以展開「配對編號」欄位，並為互為一對的泳道填入相同編號（可自行輸入或點右側小箭頭從 <code>P1–P15</code> 快選）；一般獨立樣本無須勾選，欄位預設隱藏。
