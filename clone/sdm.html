@@ -1,0 +1,3577 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>定點突變引子設計工具 | SDM Primer Designer</title>
+<style>
+:root {
+  --bg: #f4f7fb;
+  --surface: #ffffff;
+  --surface-alt: #f8fafc;
+  --border: #dde4ee;
+  --border-strong: #c5d1e0;
+  --text: #0f172a;
+  --text-muted: #475569;
+  --text-subtle: #64748b;
+  --primary: #143d66;
+  --primary-hover: #0e2e4f;
+  --primary-soft: #e8f1fb;
+  --accent: #df571d;
+  --accent-hover: #c44813;
+  --accent-soft: #fff2eb;
+  --fwd: #c81e1e;
+  --fwd-bg: #fee2e2;
+  --rev: #0284c7;
+  --rev-bg: #e0f2fe;
+  --flap: #7c3aed;
+  --flap-bg: #ede9fe;
+  --mut: #b91c1c;
+  --mut-bg: #fecaca;
+  --sel-bg: #fde68a;
+  --sel-border: #d97706;
+  --search-bg: #ddd6fe;
+  --ok: #15803d;
+  --ok-bg: #dcfce7;
+  --warn: #b45309;
+  --warn-bg: #fef3c7;
+  --err: #b91c1c;
+  --err-bg: #fee2e2;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --shadow: 0 1px 3px rgba(15,23,42,0.06), 0 1px 2px rgba(15,23,42,0.04);
+  --shadow-lg: 0 12px 32px rgba(15,23,42,0.16);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", Consolas, "Courier New", monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 13px; line-height: 1.4; }
+button, input, select, textarea { font-family: inherit; font-size: inherit; }
+
+/* Header (Compact single-line) */
+.app-header {
+  background: linear-gradient(135deg, #0f2c4c 0%, #17416b 65%, #1d4e7f 100%);
+  color: #fff;
+  padding: 7px 16px;
+  border-bottom: 2px solid var(--accent);
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  box-shadow: 0 2px 6px rgba(15,23,42,0.12);
+}
+.header-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brand-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: rgba(255,255,255,0.12);
+  border: 1px solid rgba(255,255,255,0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.brand-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.brand-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(223, 87, 29, 0.92);
+  color: #fff;
+}
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.lang-toggle {
+  display: inline-flex;
+  background: rgba(255,255,255,0.14);
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 999px;
+  padding: 2px;
+}
+.lang-toggle button {
+  border: none;
+  background: transparent;
+  color: rgba(255,255,255,0.85);
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: all 0.15s ease;
+}
+.lang-toggle button.active {
+  background: #ffffff;
+  color: var(--primary);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { background: var(--surface-alt); border-color: #94a3b8; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-navy { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn-navy:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+.btn-header {
+  background: rgba(255,255,255,0.12);
+  border: 1px solid rgba(255,255,255,0.25);
+  color: #fff;
+}
+.btn-header:hover:not(:disabled) { background: rgba(255,255,255,0.22); border-color: rgba(255,255,255,0.45); }
+.btn-sm { padding: 2px 7px; font-size: 11.5px; }
+.btn-ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
+.btn-ghost:hover:not(:disabled) { background: var(--surface-alt); color: var(--text); }
+
+/* Container (Screenshot-friendly compact density) */
+.container {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 8px 16px 14px;
+}
+
+/* Unified Input Grid */
+.input-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.input-left { min-width: 0; }
+.input-right {
+  min-width: 0;
+  border-left: 1px solid var(--border);
+  padding-left: 14px;
+}
+
+/* Cards (Compact NEB-style section bars) */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  box-shadow: var(--shadow);
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+.card-header {
+  padding: 5px 12px;
+  background: #edf2f7;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.card-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.card-body { padding: 8px 12px; }
+
+/* Meta pills */
+.meta-pills { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #e2e8f0;
+  color: #334155;
+}
+.pill-primary { background: var(--primary-soft); color: var(--primary); }
+.pill-fwd { background: var(--fwd-bg); color: #991b1b; }
+.pill-rev { background: var(--rev-bg); color: #0369a1; }
+.pill-flap { background: var(--flap-bg); color: #6d28d9; }
+.pill-accent { background: var(--accent-soft); color: var(--accent); }
+.pill-ok { background: var(--ok-bg); color: var(--ok); }
+.pill-warn { background: var(--warn-bg); color: var(--warn); }
+.pill-err { background: var(--err-bg); color: var(--err); }
+
+/* Search toolbar (inline compact) */
+.seq-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.search-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.input-text, .input-num, .select-box, .textarea-box {
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  padding: 4px 8px;
+  background: #fff;
+  color: var(--text);
+  font-size: 12.5px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.input-text:focus, .input-num:focus, .select-box:focus, .textarea-box:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(20, 61, 102, 0.12);
+}
+.input-mono { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.4px; }
+
+/* Sequence Viewer */
+.seq-empty {
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--text-muted);
+}
+.seq-empty h3 { margin: 0 0 5px; color: var(--primary); font-size: 14.5px; }
+.seq-empty p { margin: 0 auto 12px; max-width: 520px; font-size: 12.5px; }
+.seq-empty-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+
+.seq-viewer-wrap {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.seq-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 8px;
+  background: #f8fafc;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-wrap: wrap;
+}
+.legend-items { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.legend-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  vertical-align: -1px;
+  margin-right: 3px;
+}
+.seq-canvas {
+  height: 222px;
+  overflow-y: auto;
+  overflow-x: auto;
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  background: #ffffff;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: text;
+}
+.seq-row {
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+.seq-coord {
+  width: 42px;
+  flex-shrink: 0;
+  color: #94a3b8;
+  font-size: 11px;
+  text-align: right;
+  padding-right: 8px;
+  user-select: none;
+}
+.seq-bases {
+  letter-spacing: 0.3px;
+}
+.nt {
+  display: inline-block;
+  padding: 0 0.4px;
+  border-radius: 2px;
+  position: relative;
+}
+.nt.grp-end { margin-right: 5px; }
+.nt.is-fwd { box-shadow: inset 0 -2px 0 var(--fwd); background: rgba(200,30,30,0.07); }
+.nt.is-rev { box-shadow: inset 0 -2px 0 var(--rev); background: rgba(2,132,199,0.08); }
+.nt.is-search { background: var(--search-bg); color: #4c1d95; font-weight: 700; }
+.nt.is-search-active { background: #7c3aed; color: #ffffff; font-weight: 700; outline: 1px solid #4c1d95; }
+.nt.is-sel { background: var(--sel-bg) !important; color: #78350f !important; font-weight: 700; outline: 1px solid rgba(217,119,6,0.35); }
+.nt:hover { background: #e2e8f0; }
+.nt.is-search-active:hover { background: #6d28d9; color: #ffffff; }
+
+.hover-status {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--primary);
+  font-weight: 600;
+}
+.nt-tooltip {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  background: rgba(15, 23, 42, 0.92);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.28);
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+  display: none;
+}
+.nt-tooltip::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  border: 4px solid transparent;
+  border-top-color: rgba(15, 23, 42, 0.92);
+}
+
+/* Controls Panel (Tight & Screenshot-friendly) */
+.op-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-bottom: 5px;
+}
+.op-tab {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-alt);
+  border-radius: 5px;
+  padding: 5px 4px;
+  text-align: center;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--text-muted);
+  transition: all 0.15s ease;
+}
+.op-tab:hover { border-color: var(--primary); color: var(--primary); }
+.op-tab.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.op-hint {
+  font-size: 11.5px;
+  color: var(--primary);
+  margin-bottom: 7px;
+  line-height: 1.35;
+}
+.form-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+.field-group { margin-bottom: 7px; }
+.field-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+.field-group input, .field-group select, .field-group textarea { width: 100%; }
+
+.wt-preview-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  margin-bottom: 7px;
+}
+.wt-seq-chip {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--primary);
+  word-break: break-all;
+  font-size: 11.5px;
+}
+.mut-diff-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+}
+
+.strategy-box {
+  background: #f8fafc;
+  border-left: 3px solid var(--primary);
+  border-radius: 3px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+.strategy-box strong { color: var(--primary); }
+
+/* Primer Table */
+.table-wrap { overflow-x: auto; }
+.primer-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.primer-table th {
+  text-align: left;
+  padding: 5px 9px;
+  background: #334155;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.primer-table td {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.primer-table tbody tr:nth-child(even) td:not(.ta-cell) {
+  background: #fafbfd;
+}
+.primer-name {
+  font-weight: 700;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.primer-dir-badge {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  margin-right: 4px;
+}
+.dir-f { background: var(--fwd-bg); color: #991b1b; }
+.dir-r { background: var(--rev-bg); color: #0369a1; }
+.oligo-seq {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.35px;
+  word-break: break-all;
+  line-height: 1.35;
+}
+.oligo-flap-f { color: #dc2626; font-weight: 500; background: #fff1f2; padding: 0 2px; border-radius: 2px; }
+.oligo-flap-r { color: #0284c7; font-weight: 500; background: #f0f9ff; padding: 0 2px; border-radius: 2px; }
+.oligo-mut { color: #991b1b; font-weight: 700; background: #fee2e2; padding: 0 2px; border-radius: 2px; text-decoration: underline; }
+.oligo-anneal-f { color: #b91c1c; font-weight: 700; }
+.oligo-anneal-r { color: #0369a1; font-weight: 700; }
+.num-cell { font-family: var(--font-mono); font-weight: 600; white-space: nowrap; }
+.tm-cell { font-family: var(--font-mono); font-weight: 700; color: var(--primary); white-space: nowrap; }
+.ta-cell {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 800;
+  color: #9a3412;
+  background: #fef08a;
+  text-align: center;
+  border-left: 1px solid var(--border);
+  white-space: nowrap;
+}
+.exact-sub { display: inline; font-size: 10.5px; font-weight: 500; color: var(--text-subtle); margin-left: 3px; }
+.ta-cell .exact-sub { display: block; margin-left: 0; }
+
+/* Notes & Alerts (Compact inline flex chips) */
+.notes-list { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 5px; }
+.note-item {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.note-info { background: var(--primary-soft); color: var(--primary); border-left: 2.5px solid var(--primary); }
+.note-warn { background: var(--warn-bg); color: #92400e; border-left: 2.5px solid #d97706; }
+.note-err { background: var(--err-bg); color: var(--err); border-left: 2.5px solid var(--err); }
+.note-ok { background: var(--ok-bg); color: var(--ok); border-left: 2.5px solid #16a34a; }
+
+/* Junction & Translation Viewer (Compact strand-specific coloring) */
+.junction-box {
+  overflow-x: auto;
+  background: #fafbfd;
+  color: #1e293b;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.38;
+}
+.j-line { white-space: pre; }
+.j-frame { color: #475569; }
+.j-frame-label { color: #94a3b8; display: inline-block; width: 40px; user-select: none; font-size: 11px; }
+.j-template { color: #334155; font-weight: 400; }
+.j-template-low { color: #64748b; font-weight: 400; }
+.j-fwd-anneal { color: #c81e1e; font-weight: 700; }
+.j-fwd-flap { color: #dc2626; font-weight: 500; background: #fff1f2; border-radius: 2px; }
+.j-mut-base { color: #991b1b; background: #fee2e2; font-weight: 700; text-decoration: underline; border-radius: 2px; }
+.j-rev-anneal { color: #0284c7; font-weight: 700; }
+.j-rev-flap { color: #0284c7; font-weight: 500; background: #f0f9ff; border-radius: 2px; }
+.j-arrow-f { color: #c81e1e; font-weight: 700; }
+.j-arrow-r { color: #0284c7; font-weight: 700; }
+
+/* Modals */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(2px);
+  z-index: 100;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.modal-backdrop.open { display: flex; }
+.modal {
+  background: var(--surface);
+  border-radius: 12px;
+  width: 100%;
+  max-width: 780px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.modal-lg { max-width: 960px; }
+.modal-header {
+  padding: 14px 20px;
+  background: var(--primary);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.modal-header h3 { margin: 0; font-size: 16px; }
+.modal-close {
+  background: rgba(255,255,255,0.15);
+  border: none;
+  color: #fff;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+}
+.modal-close:hover { background: rgba(255,255,255,0.28); }
+.modal-body {
+  padding: 20px;
+  overflow-y: auto;
+  flex: 1;
+}
+.modal-footer {
+  padding: 12px 20px;
+  background: var(--surface-alt);
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Protocol & Help tables */
+.proto-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 16px;
+  font-size: 13px;
+}
+.proto-table th, .proto-table td {
+  border: 1px solid var(--border);
+  padding: 7px 10px;
+  text-align: left;
+}
+.proto-table th { background: var(--surface-alt); color: var(--primary); font-weight: 700; }
+.proto-highlight { background: var(--accent-soft); font-weight: 700; color: var(--accent); }
+
+.result-seq-display {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  word-break: break-all;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.res-rev { background: var(--rev-bg); color: #0369a1; font-weight: 700; }
+.res-fwd { background: var(--fwd-bg); color: #991b1b; font-weight: 700; }
+.res-both { background: var(--flap-bg); color: #6d28d9; font-weight: 700; }
+.res-flank { color: var(--text-muted); }
+
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: 22px;
+  right: 22px;
+  background: #0f172a;
+  color: #fff;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 8px 20px rgba(0,0,0,0.22);
+  opacity: 0;
+  transform: translateY(10px);
+  transition: all 0.2s ease;
+  pointer-events: none;
+  z-index: 200;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+
+/* File drop zone */
+.dropzone {
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  text-align: center;
+  background: var(--surface-alt);
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.dropzone:hover, .dropzone.dragover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Footer */
+.app-footer {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 2px 16px 12px;
+  text-align: center;
+  color: var(--text-subtle);
+  font-size: 11px;
+}
+
+/* Responsive */
+@media (max-width: 960px) {
+  .input-split { grid-template-columns: 1fr; }
+  .input-right { border-left: none; padding-left: 0; border-top: 1px solid var(--border); padding-top: 10px; }
+}
+@media (max-width: 600px) {
+  .container { padding: 8px; }
+}
+
+/* Print Styles */
+@media print {
+  .app-header, .no-print, .modal-backdrop:not(.print-active) { display: none !important; }
+  body.printing-modal > *:not(.print-active) { display: none !important; }
+  body { background: #fff; }
+  .modal-backdrop.print-active {
+    position: static;
+    display: block !important;
+    background: none;
+    padding: 0;
+  }
+  .modal-backdrop.print-active .modal {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    box-shadow: none;
+    max-width: 100%;
+    max-height: none;
+    border: none;
+  }
+  .modal-backdrop.print-active .modal-body { overflow: visible; padding: 0; }
+  .modal-backdrop.print-active .result-seq-display { max-height: none; overflow: visible; }
+  .modal-backdrop.print-active .modal-header,
+  .modal-backdrop.print-active .modal-footer { display: none !important; }
+}
+</style>
+</head>
+<body>
+
+<header class="app-header">
+  <div class="header-inner">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 6c4 0 4 12 8 12s4-12 8-12"/>
+          <path d="M4 18c4 0 4-12 8-12s4 12 8 12" stroke="#f59e0b"/>
+        </svg>
+      </div>
+      <h1 class="brand-title">
+        <span data-i18n="appTitle">SDM Primer Designer</span>
+        <span class="brand-badge" data-i18n="engineBadge">Q5 SDM Engine</span>
+      </h1>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btnNewSeqTop" data-i18n="btnNewSeq">＋ 新序列</button>
+      <button class="btn btn-header" id="btnProtocolTop" data-i18n="btnProtocol">Q5 流程</button>
+      <button class="btn btn-header" id="btnSettingsTop" data-i18n="btnSettings">參數設定</button>
+      <button class="btn btn-header" id="btnHelpTop" data-i18n="btnHelp">說明</button>
+      <div class="lang-toggle" role="group" aria-label="Language switcher">
+        <button id="langZh" class="active" type="button">繁體中文</button>
+        <button id="langEn" type="button">English</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <!-- Section 1: Unified Compact Input (Sequence Viewer + Mutagenesis Controls) -->
+  <section class="card" id="inputCard">
+    <div class="card-header">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <h2 class="card-title" data-i18n="secInputSeq">輸入 (Input)</h2>
+        <div class="meta-pills" id="seqMetaPills">
+          <span class="pill" id="pillSeqName" data-i18n="noSeqLoaded">尚未載入序列</span>
+        </div>
+        <span class="pill pill-primary" id="activeEnzymePill">Q5 · 500 nM</span>
+      </div>
+      <div class="seq-toolbar" id="seqToolbar" style="display:none;">
+        <div class="search-group">
+          <label for="findInput" style="font-size:11.5px;font-weight:600;color:var(--text-muted);" data-i18n="findLabel">搜尋：</label>
+          <input type="text" id="findInput" class="input-text input-mono" style="width:130px;padding:2px 6px;font-size:11.5px;" placeholder="ATG..." />
+          <label style="font-size:11px;color:var(--text-muted);display:inline-flex;align-items:center;gap:3px;cursor:pointer;">
+            <input type="checkbox" id="findRevComp" />
+            <span data-i18n="searchBothStrands">互補股</span>
+          </label>
+          <button class="btn btn-sm" id="btnFindPrev" type="button" title="Previous">◀</button>
+          <button class="btn btn-sm" id="btnFindNext" type="button" title="Next">▶</button>
+          <span id="findCount" style="font-size:11px;color:var(--text-subtle);"></span>
+        </div>
+        <button class="btn btn-sm" id="btnClearAll" type="button" data-i18n="btnClear">清除</button>
+      </div>
+    </div>
+
+    <div class="card-body">
+      <div class="input-split">
+        <!-- Left: Sequence Viewer -->
+        <div class="input-left">
+          <div id="seqEmptyState" class="seq-empty">
+            <h3 data-i18n="welcomeTitle">開始設計您的定點突變 (SDM) 引子</h3>
+            <p data-i18n="welcomeDesc">貼上野生型質體序列（支援 Raw / FASTA / GenBank），或載入內建範例質體，拖曳選取突變區間即可即時設計引子。</p>
+            <div class="seq-empty-actions">
+              <button class="btn btn-primary" id="btnEmptyNewSeq" type="button" data-i18n="btnPasteSeq">貼上或上傳序列</button>
+              <button class="btn" id="btnLoadDemo1" type="button" data-i18n="btnDemo1">範例：Demo_pLacZ (600 bp)</button>
+              <button class="btn" id="btnLoadDemo2" type="button" data-i18n="btnDemo2">範例：Demo_pGFP (900 bp)</button>
+            </div>
+          </div>
+
+          <div id="seqViewerWrap" class="seq-viewer-wrap" style="display:none;">
+            <div class="seq-legend">
+              <div class="legend-items">
+                <span data-i18n="dragHint">滑鼠拖曳選取</span>
+                <span><span class="legend-swatch" style="background:var(--sel-bg);border:1px solid var(--sel-border);"></span><span data-i18n="legendTarget">選取區</span></span>
+                <span><span class="legend-swatch" style="background:var(--rev);"></span><span data-i18n="legendRev">Rev</span></span>
+                <span><span class="legend-swatch" style="background:var(--fwd);"></span><span data-i18n="legendFwd">Fwd</span></span>
+              </div>
+              <div class="hover-status" id="hoverCoord">Pos: —</div>
+            </div>
+            <div id="seqCanvas" class="seq-canvas" tabindex="0"></div>
+          </div>
+        </div>
+
+        <!-- Right: Compact Mutagenesis Controls -->
+        <div class="input-right">
+          <div class="op-tabs" role="radiogroup">
+            <button type="button" class="op-tab active" data-op="replace" id="tabReplace" data-i18n="opReplace">置換 Substitution</button>
+            <button type="button" class="op-tab" data-op="insert" id="tabInsert" data-i18n="opInsert">插入 Insertion</button>
+            <button type="button" class="op-tab" data-op="delete" id="tabDelete" data-i18n="opDelete">缺失 Deletion</button>
+          </div>
+          <div class="op-hint" id="opHint"></div>
+
+          <div class="form-row-2">
+            <div class="field-group" style="margin-bottom:0;">
+              <label class="field-label" for="selStart"><span data-i18n="startPosLabel">起始 Start (5')</span></label>
+              <input type="number" id="selStart" class="input-num" min="1" placeholder="e.g. 384" />
+            </div>
+            <div class="field-group" style="margin-bottom:0;">
+              <label class="field-label" for="selEnd">
+                <span data-i18n="endPosLabel">結束 End (3')</span>
+                <button type="button" class="btn-ghost btn-sm" id="btnAdjPair" style="display:none;padding:0 3px;font-size:10.5px;color:var(--accent);" data-i18n="btnAdjPair">+1 相鄰</button>
+              </label>
+              <input type="number" id="selEnd" class="input-num" min="1" placeholder="e.g. 385" />
+            </div>
+          </div>
+
+          <div id="desiredSeqWrap" style="margin-top:6px;">
+            <div class="field-group">
+              <label class="field-label" for="repSeq">
+                <span data-i18n="desiredSeqLabel">目標序列 (Desired Sequence, 5'→3')</span>
+                <span id="repSeqCounter" style="font-family:var(--font-mono);font-size:11px;color:var(--text-subtle);">0 / 100 nt</span>
+              </label>
+              <input type="text" id="repSeq" class="input-text input-mono" placeholder="e.g. GCC" autocomplete="off" spellcheck="false" />
+            </div>
+
+            <div class="field-group">
+              <select id="pepTagSelect" class="select-box" aria-label="Common Peptide Tags">
+                <option value="" data-i18n="pepTagNone">-- 常用胜肽標籤快選 (Common Peptide Tags) --</option>
+                <option value="CATCATCATCACCACCAC">6x His — HHHHHH (18 nt)</option>
+                <option value="GAACAGAAACTGATTAGCGAAGAAGATCTG">MYC — EQKLISEEDL (30 nt)</option>
+                <option value="GATTATAAAGATGATGATGATAAA">FLAG — DYKDDDDK (24 nt)</option>
+                <option value="TATCCGTATGATGTGCCGGATTATGCG">HA — YPYDVPDYA (27 nt)</option>
+                <option value="TGGAGCCATCCGCAGTTTGAAAAA">Strep-tag II — WSHPQFEK (24 nt)</option>
+                <option value="GATCTGTATGATGATGATGATAAA">Xpress — DLYDDDDK (24 nt)</option>
+                <option value="GGCCTGAACGATATTTTTGAAGCGCAGAAAATTGAATGGCATGAA">AviTag — GLNDIFEAQKIEWHE (45 nt)</option>
+                <option value="GGCAAACCGATTCCGAACCCGCTGCTGGGCCTGGATAGCACC">V5 — GKPIPNPLLGLDST (42 nt)</option>
+                <option value="CCGAAAAAAAAACGCAAAGTG">NLS — PKKKRKV (21 nt)</option>
+                <option value="CCGGACCGTGTCCGTGCAGTCTCTCACTGGTCCTCG">SPOT — PDRVRAVSHWSS (36 nt)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Compact WT / Reading-Frame Preview -->
+          <div class="wt-preview-box" id="wtPreviewBox" style="display:none;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap;">
+              <span><span style="color:var(--text-muted);font-weight:600;" id="wtPreviewLabel"></span> <span class="wt-seq-chip" id="wtSeqText"></span></span>
+              <span class="pill" id="wtLenBadge"></span>
+            </div>
+            <div class="mut-diff-row" id="mutDiffRow"></div>
+          </div>
+
+          <div class="strategy-box" id="strategyBox">
+            <strong data-i18n="strategyTitle">策略：</strong>
+            <span id="strategyText" data-i18n="strategyIdle">載入序列並選取區間後自動設計引子。</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 2: Result (Mutated Junction & Translation) -->
+  <section class="card" id="junctionCard">
+    <div class="card-header">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <h2 class="card-title" data-i18n="secJunction">突變結果與轉譯 (Result)</h2>
+        <span class="pill pill-fwd" data-i18n="jLegFwd">上股紅 = Forward (5'→3')</span>
+        <span class="pill pill-rev" data-i18n="jLegRev">下股藍 = Reverse (3'←5')</span>
+        <span class="pill" data-i18n="jLegCase">大寫=結合 / 小寫=突變或延伸</span>
+      </div>
+      <label style="font-size:11.5px;color:var(--text-muted);display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+        <input type="checkbox" id="chkSixFrame" />
+        <span data-i18n="showSixFrame">6 閱讀框</span>
+      </label>
+    </div>
+    <div class="card-body" style="padding:6px 12px;">
+      <div id="junctionEmpty" style="color:var(--text-subtle);font-size:12px;text-align:center;padding:6px 0;" data-i18n="noJunctionYet">
+        產生引子後，此處顯示突變接合雙股序列與三/六閱讀框胺基酸轉譯。
+      </div>
+      <div id="junctionContent" style="display:none;">
+        <div class="junction-box" id="junctionView"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 3: Required Primers -->
+  <section class="card" id="primersCard">
+    <div class="card-header">
+      <h2 class="card-title" data-i18n="secPrimers">所需引子 (Required Primers)</h2>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;">
+        <button class="btn btn-sm" id="btnCopyAllTsv" disabled data-i18n="btnCopyTsv">複製 TSV</button>
+        <button class="btn btn-sm" id="btnDownloadOligos" disabled data-i18n="btnDownloadOligos">下載 .tsv</button>
+        <button class="btn btn-sm" id="btnViewResultSeq" disabled data-i18n="btnResultSeq">突變全序列 (FASTA)</button>
+        <button class="btn btn-sm btn-navy" id="btnViewSummary" disabled data-i18n="btnSummary">完整報告 / 列印</button>
+      </div>
+    </div>
+    <div class="card-body" style="padding:6px 12px 8px;">
+      <div id="primersEmpty" style="color:var(--text-subtle);font-size:12px;text-align:center;padding:8px 0;" data-i18n="noPrimersYet">
+        尚未產生引子。請完成上方序列載入與突變區間設定。
+      </div>
+      <div id="primersContent" style="display:none;">
+        <div class="table-wrap">
+          <table class="primer-table">
+            <thead>
+              <tr>
+                <th data-i18n="thName">引子名稱 (F/R)</th>
+                <th data-i18n="thSeq">引子序列 (5'→3')</th>
+                <th data-i18n="thLen">總長</th>
+                <th data-i18n="thAnneal">結合</th>
+                <th data-i18n="thGc">% GC</th>
+                <th data-i18n="thTm">Tm</th>
+                <th style="text-align:center;" data-i18n="thTa">Ta *</th>
+                <th data-i18n="thAction">操作</th>
+              </tr>
+            </thead>
+            <tbody id="primerTableBody"></tbody>
+          </table>
+        </div>
+        <div style="margin-top:5px;font-size:11px;color:var(--text-subtle);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+          <span id="taFootnote"></span>
+          <span id="tmFormulaNote"></span>
+        </div>
+        <ul class="notes-list" id="notesList"></ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="app-footer">
+  <span data-i18n="footerText">SDM Primer Designer · SantaLucia (1998) / Owczarzy (2004) · Q5 SDM 背對背引子引擎 · 純本機離線運作</span>
+</footer>
+
+<!-- Modal 1: New Sequence -->
+<div class="modal-backdrop" id="modalNewSeq">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 data-i18n="modalNewSeqTitle">載入模板質體序列 (Enter Plasmid Sequence)</h3>
+      <button class="modal-close" data-close="modalNewSeq">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="dropzone" id="fileDropzone">
+        <input type="file" id="seqFileInput" accept=".fasta,.fa,.fna,.seq,.txt,.gb,.gbk" style="display:none;" />
+        <span data-i18n="dropzoneHint">點擊選擇或拖放檔案至此（支援 FASTA / Raw Text / GenBank .gb .gbk）</span>
+      </div>
+
+      <div class="form-row-2">
+        <div class="field-group" style="margin-bottom:0;">
+          <label class="field-label" for="demoSelect" data-i18n="demoPresetLabel">或選擇內建範例模板</label>
+          <select id="demoSelect" class="select-box">
+            <option value="" data-i18n="demoPresetNone">-- 選擇範例序列 --</option>
+            <option value="lacz">Demo_pLacZ_Vector (600 bp, lacZα ORF)</option>
+            <option value="gfp">Demo_pGFP_Expression (900 bp, T7-GFP ORF)</option>
+          </select>
+        </div>
+        <div class="field-group" style="margin-bottom:0;">
+          <label class="field-label" for="inputSeqName" data-i18n="seqNameLabel">序列名稱 (選填)</label>
+          <input type="text" id="inputSeqName" class="input-text" placeholder="e.g. pET28a-Target" />
+        </div>
+      </div>
+
+      <div class="field-group" style="margin-top:12px;">
+        <label class="field-label" for="inputSeqField">
+          <span data-i18n="seqPasteLabel">DNA 序列（支援純鹼基 Raw、FASTA 或 GenBank 格式，至少 150 bp）</span>
+          <span id="inputRawCount" style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-subtle);">0 bp</span>
+        </label>
+        <textarea id="inputSeqField" class="textarea-box input-mono" rows="8" placeholder=">MyPlasmid&#10;ATGGCTAGC..." spellcheck="false"></textarea>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;">
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;">
+          <input type="checkbox" id="chkRevComp" />
+          <span data-i18n="useRevCompLabel">使用反向互補序列 (Reverse Complement)</span>
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;">
+          <span data-i18n="topologyLabel">拓撲型態：</span>
+          <select id="selTopology" class="select-box" style="width:auto;padding:4px 8px;">
+            <option value="circular" data-i18n="topoCircular">環狀質體 (Circular)</option>
+            <option value="linear" data-i18n="topoLinear">線性雙股 (Linear)</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" id="btnClearSeqModal" type="button" data-i18n="btnClear">清除</button>
+      <button class="btn" data-close="modalNewSeq" type="button" data-i18n="btnCancel">取消</button>
+      <button class="btn btn-primary" id="btnConfirmSeq" type="button" data-i18n="btnContinue">載入序列</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal 2: Result Sequence (FASTA) -->
+<div class="modal-backdrop" id="modalResultSeq">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3 data-i18n="modalResultSeqTitle">突變後完整質體序列 (Mutated Sequence)</h3>
+      <button class="modal-close" data-close="modalResultSeq">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+        <div class="meta-pills" id="resultSeqMeta"></div>
+        <div style="font-size:12px;color:var(--text-muted);">
+          <span class="res-rev" style="padding:1px 6px;border-radius:3px;" data-i18n="resLegRev">Reverse 引子區</span>
+          <span class="res-fwd" style="padding:1px 6px;border-radius:3px;margin-left:6px;" data-i18n="resLegFwd">Forward 引子區</span>
+        </div>
+      </div>
+      <div id="resultSeqBox" class="result-seq-display"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" id="btnCopyFasta" type="button" data-i18n="btnCopyFasta">複製 FASTA</button>
+      <button class="btn btn-primary" id="btnDownloadFasta" type="button" data-i18n="btnDownloadFasta">下載 .fasta 檔案</button>
+      <button class="btn" data-close="modalResultSeq" type="button" data-i18n="btnDone">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal 3: Q5 SDM Protocol -->
+<div class="modal-backdrop" id="modalProtocol">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3 data-i18n="modalProtoTitle">Q5 定點突變實驗流程 (Q5 Site-Directed Mutagenesis Protocol · E0554)</h3>
+      <button class="modal-close" data-close="modalProtocol">&times;</button>
+    </div>
+    <div class="modal-body" id="protocolBody"></div>
+    <div class="modal-footer">
+      <button class="btn btn-navy" id="btnPrintProto" type="button" data-i18n="btnPrint">列印流程</button>
+      <button class="btn" data-close="modalProtocol" type="button" data-i18n="btnDone">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal 4: Advanced Settings -->
+<div class="modal-backdrop" id="modalSettings">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 data-i18n="modalSettingsTitle">進階熱力學與引子設計參數</h3>
+      <button class="modal-close" data-close="modalSettings">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="field-group">
+        <label class="field-label" for="setPolymerase" data-i18n="setPolyLabel">聚合酶與緩衝液預設 (Polymerase & Buffer)</label>
+        <select id="setPolymerase" class="select-box"></select>
+      </div>
+      <div class="form-row-2">
+        <div class="field-group">
+          <label class="field-label" for="setConc" data-i18n="setConcLabel">引子濃度 (Primer Conc., nM)</label>
+          <input type="number" id="setConc" class="input-num" min="50" max="2000" step="50" />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="setMinLen" data-i18n="setMinLenLabel">最短結合區長度 (Min Annealing, nt)</label>
+          <input type="number" id="setMinLen" class="input-num" min="12" max="30" step="1" />
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="field-group">
+          <label class="field-label" for="setMinTm" data-i18n="setMinTmLabel">目標最低 Tm (°C)</label>
+          <input type="number" id="setMinTm" class="input-num" min="45" max="68" step="0.5" />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="setMaxTm" data-i18n="setMaxTmLabel">GC Clamp 延伸上限 Tm (°C)</label>
+          <input type="number" id="setMaxTm" class="input-num" min="55" max="74" step="0.5" />
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="field-group">
+          <label class="field-label" for="setPad" data-i18n="setPadLabel">短置換 5' 錨定長度 (≤6 nt Sub Pad, nt)</label>
+          <input type="number" id="setPad" class="input-num" min="6" max="15" step="1" />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="setTmDisplay" data-i18n="setRoundingLabel">Tm / Ta 數值顯示格式</label>
+          <select id="setTmDisplay" class="select-box">
+            <option value="neb" data-i18n="roundNeb">標準整數取整 + 精確值副標</option>
+            <option value="exact" data-i18n="roundExact">小數第一位精確顯示 (0.1°C)</option>
+          </select>
+        </div>
+      </div>
+      <div class="note-item note-info" style="margin-top:8px;" data-i18n="settingsNote">
+        預設參數採用 Q5 High-Fidelity 標準設定：Na+ 等效 150 mM、引子 500 nM、最短 18 nt、目標 Tm 55–63°C、Ta = min(Tm) + 1°C（上限 72°C）。
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" id="btnResetSettings" type="button" data-i18n="btnResetDefaults">恢復 Q5 預設值</button>
+      <button class="btn" data-close="modalSettings" type="button" data-i18n="btnCancel">取消</button>
+      <button class="btn btn-primary" id="btnSaveSettings" type="button" data-i18n="btnApply">套用設定</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal 5: Full Printable Summary -->
+<div class="modal-backdrop" id="modalSummary">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3 data-i18n="modalSummaryTitle">定點突變設計完整報告 (SDM Design Summary)</h3>
+      <button class="modal-close" data-close="modalSummary">&times;</button>
+    </div>
+    <div class="modal-body" id="summaryBody"></div>
+    <div class="modal-footer">
+      <button class="btn btn-navy" id="btnPrintSummary" type="button" data-i18n="btnPrint">列印 / 存成 PDF</button>
+      <button class="btn" data-close="modalSummary" type="button" data-i18n="btnDone">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal 6: Help -->
+<div class="modal-backdrop" id="modalHelp">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3 data-i18n="modalHelpTitle">使用說明與演算法原理解析</h3>
+      <button class="modal-close" data-close="modalHelp">&times;</button>
+    </div>
+    <div class="modal-body" id="helpBody"></div>
+    <div class="modal-footer">
+      <button class="btn btn-primary" data-close="modalHelp" type="button" data-i18n="btnDone">了解</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="nt-tooltip" id="ntTooltip"></div>
+
+<script>
+(function() {
+  "use strict";
+
+  /* =========================================================================
+   * 1. I18N DICTIONARY (Traditional Chinese & English)
+   * ========================================================================= */
+  const I18N = {
+    zh: {
+      appTitle: "SDM Primer Designer",
+      engineBadge: "Q5 SDM Engine",
+      btnNewSeq: "＋ 新序列",
+      btnProtocol: "Q5 流程",
+      btnSettings: "參數設定",
+      btnHelp: "說明",
+      secInputSeq: "輸入 (Input)",
+      noSeqLoaded: "尚未載入序列",
+      findLabel: "搜尋：",
+      searchBothStrands: "互補股",
+      btnClear: "清除",
+      welcomeTitle: "開始設計定點突變 (SDM) 引子",
+      welcomeDesc: "貼上野生型質體序列（支援 Raw / FASTA / GenBank）或載入範例質體，滑鼠拖曳選取突變區間即可即時設計引子。",
+      btnPasteSeq: "貼上或上傳序列",
+      btnDemo1: "範例：Demo_pLacZ (600 bp)",
+      btnDemo2: "範例：Demo_pGFP (900 bp)",
+      dragHint: "拖曳選取區間",
+      legendTarget: "選取區",
+      legendRev: "Rev",
+      legendFwd: "Fwd",
+      opReplace: "置換 Substitution",
+      opInsert: "插入 Insertion",
+      opDelete: "缺失 Deletion",
+      hintReplace: "Start–End（含端點）將置換為目標序列。",
+      hintInsert: "Start 與 End 為夾住插入點的相鄰 2 鹼基（例：384, 385）。",
+      hintDelete: "Start–End（含端點）將被刪除。",
+      startPosLabel: "起始 Start (5')",
+      endPosLabel: "結束 End (3')",
+      btnAdjPair: "+1 相鄰",
+      desiredSeqLabel: "目標序列 (Desired Sequence, 5'→3')",
+      pepTagNone: "-- 常用胜肽標籤快選 (Common Peptide Tags) --",
+      strategyTitle: "策略：",
+      strategyIdle: "載入序列並選取突變區間即可自動設計背對背引子。",
+      strategySubInternal: "內部錯配 Forward（≤6 nt）：5' 保留 {pad} nt 錨定區，錯配熱力學計算 Tm。",
+      strategySubFlap: "雙側 5' 尾置換（>6 nt）：目標序列平分於 Rev（前半反向互補）與 Fwd（後半）5' 端。",
+      strategyInsFwd: "Forward 5' 尾插入（≤6 nt）：完整插入序列置於 Forward 引子 5' 端。",
+      strategyInsSplit: "雙側 5' 尾平分插入（>6 nt）：平分於 Rev（前半反向互補）與 Fwd（後半）5' 端。",
+      strategyDel: "背對背缺失：引子退火於刪除區間外側，PCR 直接跳過該片段。",
+      secPrimers: "所需引子 (Required Primers)",
+      btnCopyTsv: "複製 TSV",
+      btnDownloadOligos: "下載 .tsv",
+      btnResultSeq: "突變全序列 (FASTA)",
+      btnSummary: "完整報告 / 列印",
+      noPrimersYet: "尚未產生引子。請先載入序列並設定突變區間。",
+      thName: "引子名稱 (F/R)",
+      thSeq: "引子序列 (5'→3')",
+      seqCaseHint: "大寫=模板結合區；小寫=突變 / 5' 延伸尾",
+      thLen: "總長",
+      thAnneal: "結合",
+      thGc: "% GC",
+      thTm: "Tm",
+      thTa: "Ta *",
+      thAction: "操作",
+      btnCopy: "複製",
+      taFootnote: "* Ta 建議退火溫度（依結合區計算）",
+      tmFormulaNote: "SantaLucia (1998) + Owczarzy (2004)",
+      tmFormulaPhusion: "Breslauer (1986) + Schildkraut (Phusion)",
+      secJunction: "突變結果與轉譯 (Result)",
+      showSixFrame: "6 閱讀框",
+      noJunctionYet: "產生引子後顯示突變接合雙股序列與 3/6 閱讀框轉譯。",
+      jLegRev: "下股藍 = Reverse (3'←5')",
+      jLegFwd: "上股紅 = Forward (5'→3')",
+      jLegCase: "大寫=結合 / 小寫=突變或延伸（灰黑=對股）",
+      footerText: "SDM Primer Designer · SantaLucia (1998) / Owczarzy (2004) · Q5 SDM 背對背引子引擎 · 純本機離線運作",
+      modalNewSeqTitle: "載入模板質體序列 (Enter Plasmid Sequence)",
+      dropzoneHint: "點擊選擇或拖放檔案至此（支援 FASTA / Raw Text / GenBank .gb .gbk）",
+      demoPresetLabel: "或選擇內建範例模板",
+      demoPresetNone: "-- 選擇範例序列 --",
+      seqNameLabel: "序列名稱 (選填)",
+      seqPasteLabel: "DNA 序列（支援純鹼基 Raw、FASTA 或 GenBank 格式，至少 150 bp）",
+      useRevCompLabel: "使用反向互補序列 (Reverse Complement)",
+      topologyLabel: "拓撲型態：",
+      topoCircular: "環狀質體 (Circular)",
+      topoLinear: "線性雙股 (Linear)",
+      btnCancel: "取消",
+      btnContinue: "載入序列",
+      btnDone: "完成",
+      modalResultSeqTitle: "突變後完整質體序列 (Mutated Sequence)",
+      resLegRev: "Reverse 引子區",
+      resLegFwd: "Forward 引子區",
+      btnCopyFasta: "複製 FASTA",
+      btnDownloadFasta: "下載 .fasta 檔案",
+      modalProtoTitle: "Q5 定點突變實驗流程 (Q5 Site-Directed Mutagenesis Protocol · E0554)",
+      btnPrint: "列印 / 存成 PDF",
+      modalSettingsTitle: "進階熱力學與引子設計參數",
+      setPolyLabel: "聚合酶與緩衝液預設 (Polymerase & Buffer)",
+      setConcLabel: "引子濃度 (Primer Conc., nM)",
+      setMinLenLabel: "最短結合區長度 (Min Annealing, nt)",
+      setMinTmLabel: "目標最低 Tm (°C)",
+      setMaxTmLabel: "GC Clamp 延伸上限 Tm (°C)",
+      setPadLabel: "短置換 5' 錨定長度 (≤6 nt Sub Pad, nt)",
+      setRoundingLabel: "Tm / Ta 數值顯示格式",
+      roundNeb: "標準四捨五入整數 + 精確值副標",
+      roundExact: "小數第一位精確顯示 (0.1°C)",
+      settingsNote: "預設參數採用 Q5 High-Fidelity 標準設定：Na+ 等效 150 mM、引子 500 nM、最短 18 nt、目標 Tm 55–63°C、Ta = min(Tm) + 1°C（上限 72°C）。",
+      btnResetDefaults: "恢復 Q5 預設值",
+      btnApply: "套用設定",
+      modalSummaryTitle: "定點突變設計完整報告 (SDM Design Summary)",
+      modalHelpTitle: "使用說明與演算法原理解析",
+      // Dynamic strings
+      noMatches: "無符合結果",
+      wtSelectedLabel: "已選取野生型序列：",
+      wtFlankLabel: "插入點兩側相鄰鹼基：",
+      inFrame: "維持閱讀框 (Δ = {d} bp, 3n)",
+      frameShift: "注意：會造成移碼突變 (Δ = {d} bp)",
+      sameSeqWarn: "目標序列與原野生型序列完全相同，未產生突變。",
+      errSeqShort: "序列長度至少需要 150 bp（目前為 {n} bp）。",
+      errSeqInvalid: "序列包含無效字元（僅允許 A, C, G, T）。",
+      errMultiFasta: "偵測到多序列 FASTA（共 {n} 條序列），每次僅支援載入單一模板序列。",
+      errPosInvalid: "起始或結束座標無效或超出序列範圍。",
+      errLinearOrder: "線性序列模式下，起始位置 (Start) 不可大於結束位置 (End)。",
+      errInsertSamePos: "插入模式必須選取夾住插入點的 2 個相鄰鹼基（例如 Start=100, End=101）。",
+      warnInsertGap: "提示：插入模式下 Start ({s}) 與 End ({e}) 中間尚有 {g} 個鹼基，這些中間鹼基將會被移除！若要純插入請點「+1 相鄰」。",
+      errDesiredInvalid: "目標序列包含非 A/C/G/T 字元，請移除非法鹼基。",
+      errDesiredLong: "單次置換或插入最大長度為 100 nt（目前 {n} nt）。",
+      errFlankShort: "突變區間兩側保留序列不足（線性/環狀兩側至少各需 50 bp 供引子設計）。",
+      errPrimerOver100: "此突變設計出的引子超過 100 nt（Fwd: {f} nt, Rev: {r} nt），超出一般標準寡核苷酸精準合成上限，建議改採分步突變或片段組裝。",
+      notePagePurify: "建議純化方式：有引子總長超過 60 nt（Fwd: {f} nt, Rev: {r} nt），強烈建議訂購 PAGE 純化引子以提高突變成功率。",
+      noteTmDiff: "兩條引子 Tm 差距為 {d}°C（大於建議值 5°C），可考慮微調退火溫度或於設定中調整 Tm 區間。",
+      noteLowTa: "計算之建議退火溫度 Ta ({ta}°C) 低於建議下限（50°C），請留意非特異性擴增風險。",
+      noteMaxTa: "退火溫度已達此聚合酶上限（{ta}°C）；當 Ta 達 72°C 時可考慮採用兩步驟 PCR（退火與延伸合併於 72°C）。",
+      noteGcClampOk: "3' 端穩定度良好：Forward 與 Reverse 引子 3' 端皆具 G/C clamp，有助於高保真聚合酶起始延伸。",
+      noteGcClampWarn: "3' 端提醒：{which} 引子 3' 端為 A/T 結尾（於 Tm 上限內未遇 G/C），一般仍可正常擴增，但建議留意退火特異性。",
+      noteSelfDimer: "二級結構提醒：{which} 引子 3' 端偵測到潛在自我互補（≥6 bp 連續配對），請留意引子二聚體。",
+      notePhusionSub: "Phusion 錯配提醒：Breslauer (1986) 公式原無錯配參數，此處已套用 SantaLucia (1998) 錯配懲罰差值估算 Tm；定點突變實驗仍建議優先使用 Q5。",
+      toastCopied: "已複製到剪貼簿！",
+      toastSeqLoaded: "已成功載入序列：{name} ({len} bp)",
+      toastCleared: "已清除目前序列與設計結果。",
+      toastSettingsSaved: "已套用新參數並重新計算引子。",
+      toastFileError: "無法解析檔案內容，請確認為有效 DNA 序列。",
+      confirmClear: "確定要清除目前的序列與引子設計結果嗎？",
+      topoBadgeCircular: "環狀質體",
+      topoBadgeLinear: "線性序列",
+      gcBadge: "GC {gc}%"
+    },
+    en: {
+      appTitle: "SDM Primer Designer",
+      engineBadge: "Q5 SDM Engine",
+      btnNewSeq: "+ New Seq",
+      btnProtocol: "Protocol",
+      btnSettings: "Settings",
+      btnHelp: "Help",
+      secInputSeq: "Input",
+      noSeqLoaded: "No sequence loaded",
+      findLabel: "Find:",
+      searchBothStrands: "RevComp",
+      btnClear: "Clear",
+      welcomeTitle: "Design Site-Directed Mutagenesis (SDM) Primers",
+      welcomeDesc: "Paste a wild-type plasmid (Raw / FASTA / GenBank) or load a demo template, then drag to select the mutagenesis site.",
+      btnPasteSeq: "Paste / Upload Sequence",
+      btnDemo1: "Demo: Demo_pLacZ (600 bp)",
+      btnDemo2: "Demo: Demo_pGFP (900 bp)",
+      dragHint: "Click & drag to select",
+      legendTarget: "Target",
+      legendRev: "Rev",
+      legendFwd: "Fwd",
+      opReplace: "Substitution",
+      opInsert: "Insertion",
+      opDelete: "Deletion",
+      hintReplace: "Start–End (inclusive) will be replaced by desired sequence.",
+      hintInsert: "Start & End flank the insertion site (e.g., 384 and 385).",
+      hintDelete: "Start–End (inclusive) will be deleted.",
+      startPosLabel: "Start (5')",
+      endPosLabel: "End (3')",
+      btnAdjPair: "+1 Adj",
+      desiredSeqLabel: "Desired Sequence (5'→3')",
+      pepTagNone: "-- Common Peptide Tags --",
+      strategyTitle: "Strategy:",
+      strategyIdle: "Load a sequence and select a region to design back-to-back primers.",
+      strategySubInternal: "Internal-mismatch Fwd (≤6 nt): {pad} nt 5' anchor + mismatch-aware Tm.",
+      strategySubFlap: "Split 5'-tail Sub (>6 nt): split across Rev (1st half RC) & Fwd (2nd half).",
+      strategyInsFwd: "Fwd 5'-tail Insert (≤6 nt): full insert on Forward 5' tail.",
+      strategyInsSplit: "Split 5'-tail Insert (>6 nt): split across Rev (1st half RC) & Fwd (2nd half).",
+      strategyDel: "Back-to-back Deletion: primers anneal immediately outside deleted region.",
+      secPrimers: "Required Primers",
+      btnCopyTsv: "Copy TSV",
+      btnDownloadOligos: "Download .tsv",
+      btnResultSeq: "Result Seq (FASTA)",
+      btnSummary: "Summary / Print",
+      noPrimersYet: "No primers yet. Load a sequence and define your mutation above.",
+      thName: "Name (F/R)",
+      thSeq: "Oligo (5'→3')",
+      seqCaseHint: "UPPER=annealing; lower=mutation / 5' tail",
+      thLen: "Len",
+      thAnneal: "Anneal",
+      thGc: "% GC",
+      thTm: "Tm",
+      thTa: "Ta *",
+      thAction: "Action",
+      btnCopy: "Copy",
+      taFootnote: "* Ta = recommended annealing temp (annealing region)",
+      tmFormulaNote: "SantaLucia (1998) + Owczarzy (2004)",
+      tmFormulaPhusion: "Breslauer (1986) + Schildkraut (Phusion)",
+      secJunction: "Result",
+      showSixFrame: "6-Frame",
+      noJunctionYet: "Mutated dsDNA junction and 3/6-frame translation will appear here.",
+      jLegRev: "Bottom Blue = Reverse (3'←5')",
+      jLegFwd: "Top Red = Forward (5'→3')",
+      jLegCase: "UPPER=anneal / lower=tail or mut (Gray=opposite)",
+      footerText: "SDM Primer Designer · SantaLucia (1998) / Owczarzy (2004) · Q5 SDM Back-to-Back Engine · 100% Offline",
+      modalNewSeqTitle: "Enter Wild-Type Plasmid Sequence",
+      dropzoneHint: "Click to choose or drag & drop a sequence file (FASTA / Raw Text / GenBank .gb .gbk)",
+      demoPresetLabel: "Or load a built-in demo template",
+      demoPresetNone: "-- Select a demo sequence --",
+      seqNameLabel: "Sequence Name (optional)",
+      seqPasteLabel: "DNA Sequence (Raw, FASTA, or GenBank; minimum 150 bp)",
+      useRevCompLabel: "Use reverse complement",
+      topologyLabel: "Topology:",
+      topoCircular: "Circular plasmid",
+      topoLinear: "Linear dsDNA",
+      btnCancel: "Cancel",
+      btnContinue: "Load Sequence",
+      btnDone: "Done",
+      modalResultSeqTitle: "Sequence After Site-Directed Mutagenesis",
+      resLegRev: "Reverse primer region",
+      resLegFwd: "Forward primer region",
+      btnCopyFasta: "Copy FASTA",
+      btnDownloadFasta: "Download .fasta",
+      modalProtoTitle: "Q5 Site-Directed Mutagenesis Protocol (NEB #E0554)",
+      btnPrint: "Print / Save PDF",
+      modalSettingsTitle: "Advanced Thermodynamics & Primer Settings",
+      setPolyLabel: "Polymerase & Buffer Preset",
+      setConcLabel: "Primer Concentration (nM)",
+      setMinLenLabel: "Min Annealing Length (nt)",
+      setMinTmLabel: "Target Min Tm (°C)",
+      setMaxTmLabel: "GC-Clamp Max Tm (°C)",
+      setPadLabel: "5' Anchor Pad for ≤6 nt Sub (nt)",
+      setRoundingLabel: "Tm / Ta Display Format",
+      roundNeb: "Rounded integer + exact subtitle",
+      roundExact: "Exact 0.1°C decimal",
+      settingsNote: "Default parameters use standard Q5 High-Fidelity settings: 150 mM salt eq., 500 nM primers, min 18 nt, Tm 55–63°C, Ta = min(Tm) + 1°C (capped at 72°C).",
+      btnResetDefaults: "Reset Q5 Defaults",
+      btnApply: "Apply Settings",
+      modalSummaryTitle: "SDM Design Summary Report",
+      modalHelpTitle: "User Guide & Algorithm Reference",
+      // Dynamic
+      noMatches: "No matches",
+      wtSelectedLabel: "Selected wild-type bases:",
+      wtFlankLabel: "Flanking bases around insertion:",
+      inFrame: "In-frame (Δ = {d} bp, 3n)",
+      frameShift: "Warning: Frameshift (Δ = {d} bp)",
+      sameSeqWarn: "Desired sequence is identical to the selected wild-type sequence (no mutation).",
+      errSeqShort: "Sequence must be at least 150 bp long (currently {n} bp).",
+      errSeqInvalid: "Sequence contains invalid characters (only A, C, G, T allowed).",
+      errMultiFasta: "Multi-FASTA detected ({n} sequences). Please load one template sequence at a time.",
+      errPosInvalid: "Missing or out-of-range Start/End coordinates.",
+      errLinearOrder: "In Linear mode, Start position cannot exceed End position.",
+      errInsertSamePos: "Insertion requires selecting the 2 bases flanking the insertion site (e.g., Start=100, End=101).",
+      warnInsertGap: "Note: There are {g} base(s) strictly between Start ({s}) and End ({e}) which will be removed! Click '+1 Adj' for a pure insertion.",
+      errDesiredInvalid: "Desired sequence contains non-A/C/G/T characters.",
+      errDesiredLong: "Maximum substitution/insertion length is 100 nt (currently {n} nt).",
+      errFlankShort: "Insufficient flanking sequence. At least 50 bp is required on both sides of the mutagenesis site.",
+      errPrimerOver100: "This mutagenesis requires primers longer than 100 nt (Fwd: {f} nt, Rev: {r} nt), exceeding standard oligo synthesis limits. Consider step-wise mutagenesis or fragment assembly.",
+      notePagePurify: "Purification recommendation: Primers exceeding 60 nt (Fwd: {f} nt, Rev: {r} nt) should be PAGE-purified for best mutagenesis efficiency.",
+      noteTmDiff: "Tm difference between primers is {d}°C (exceeds recommended 5°C). Consider optimizing annealing temperature.",
+      noteLowTa: "Calculated annealing temperature Ta ({ta}°C) is below the recommended minimum (50°C); watch for non-specific binding.",
+      noteMaxTa: "Annealing temperature reached the enzyme maximum ({ta}°C). At 72°C, a 2-step PCR protocol (combining annealing and extension at 72°C) can be used.",
+      noteGcClampOk: "3' stability check passed: Both Forward and Reverse primers end with a 3' G/C clamp.",
+      noteGcClampWarn: "3' end note: {which} primer ends with A/T (no G/C found before max Tm ceiling). Usually still works well with Q5.",
+      noteSelfDimer: "Secondary structure note: Potential 3' self-complementarity (≥6 bp) detected in {which} primer.",
+      notePhusionSub: "Phusion mismatch note: Breslauer (1986) lacks native mismatch parameters; mismatch ΔTm is estimated via SantaLucia (1998). Q5 is recommended for SDM.",
+      toastCopied: "Copied to clipboard!",
+      toastSeqLoaded: "Loaded sequence: {name} ({len} bp)",
+      toastCleared: "Cleared sequence and results.",
+      toastSettingsSaved: "Settings applied and primers recalculated.",
+      toastFileError: "Could not parse sequence file. Please check format.",
+      confirmClear: "Are you sure you want to clear the current sequence and primer results?",
+      topoBadgeCircular: "Circular",
+      topoBadgeLinear: "Linear",
+      gcBadge: "GC {gc}%"
+    }
+  };
+
+  /* =========================================================================
+   * 2. THERMODYNAMICS & Q5 SDM CORE ENGINE (SantaLucia 1998 + Owczarzy 2004)
+   * ========================================================================= */
+  const NNDHDS = {'-a/at':{'dh':-0.7,'ds':-0.8},'-a/ct':{'dh':4.4,'ds':14.9},'-a/gt':{'dh':-1.6,'ds':-3.6},'-a/tt':{'dh':2.9,'ds':10.4},'-c/ag':{'dh':-2.1,'ds':-3.9},'-c/cg':{'dh':-0.2,'ds':-0.1},'-c/gg':{'dh':-3.9,'ds':-11.2},'-c/tg':{'dh':-4.4,'ds':-13.1},'-g/ac':{'dh':-5.9,'ds':-16.5},'-g/cc':{'dh':-2.6,'ds':-7.4},'-g/gc':{'dh':-3.2,'ds':-10.4},'-g/tc':{'dh':-5.2,'ds':-15.0},'-t/aa':{'dh':-0.5,'ds':-1.1},'-t/ca':{'dh':4.7,'ds':7.7},'-t/ga':{'dh':-4.1,'ds':-13.1},'-t/ta':{'dh':-3.8,'ds':-12.6},'a-/ta':{'dh':-2.9,'ds':-7.6},'a-/tc':{'dh':-4.1,'ds':-13.0},'a-/tg':{'dh':-4.2,'ds':-15.0},'a-/tt':{'dh':-0.2,'ds':-0.5},'aa/-t':{'dh':0.2,'ds':2.3},'aa/at':{'dh':4.7,'ds':12.9},'aa/ct':{'dh':7.6,'ds':20.2},'aa/gt':{'dh':3.0,'ds':7.4},'aa/t-':{'dh':-0.5,'ds':-1.1},'aa/ta':{'dh':1.2,'ds':1.7},'aa/tc':{'dh':-9.1,'ds':-24.0},'aa/tg':{'dh':-0.6,'ds':-2.3},'aa/tt':{'dh':-7.6,'ds':-21.3},'ac/-g':{'dh':-6.3,'ds':-17.1},'ac/ag':{'dh':-2.9,'ds':-9.8},'ac/cg':{'dh':-0.7,'ds':-3.8},'ac/gg':{'dh':0.5,'ds':3.2},'ac/t-':{'dh':4.7,'ds':7.7},'ac/ta':{'dh':5.3,'ds':14.6},'ac/tc':{'dh':0.0,'ds':-4.4},'ac/tg':{'dh':-8.4,'ds':-22.4},'ac/tt':{'dh':0.7,'ds':0.2},'ag/-c':{'dh':-3.7,'ds':-10.0},'ag/ac':{'dh':-0.9,'ds':-4.2},'ag/cc':{'dh':0.6,'ds':-0.6},'ag/gc':{'dh':-4.0,'ds':-13.2},'ag/t-':{'dh':-4.1,'ds':-13.1},'ag/ta':{'dh':-0.7,'ds':-2.3},'ag/tc':{'dh':-7.8,'ds':-21.0},'ag/tg':{'dh':-3.1,'ds':-9.5},'ag/tt':{'dh':1.0,'ds':0.9},'at/-a':{'dh':-2.9,'ds':-7.6},'at/aa':{'dh':1.2,'ds':1.7},'at/ca':{'dh':5.3,'ds':14.6},'at/ga':{'dh':-0.7,'ds':-2.3},'at/t-':{'dh':-3.8,'ds':-12.6},'at/ta':{'dh':-7.2,'ds':-20.4},'at/tc':{'dh':-1.2,'ds':-6.2},'at/tg':{'dh':-2.5,'ds':-8.3},'at/tt':{'dh':-2.7,'ds':-10.8},'c-/ga':{'dh':-3.7,'ds':-10.0},'c-/gc':{'dh':-4.0,'ds':-11.9},'c-/gg':{'dh':-3.9,'ds':-10.9},'c-/gt':{'dh':-4.9,'ds':-13.8},'ca/-t':{'dh':0.6,'ds':3.3},'ca/at':{'dh':3.4,'ds':8.0},'ca/ct':{'dh':6.1,'ds':16.4},'ca/g-':{'dh':-5.9,'ds':-16.5},'ca/ga':{'dh':-0.9,'ds':-4.2},'ca/gc':{'dh':1.9,'ds':3.7},'ca/gg':{'dh':-0.7,'ds':-2.3},'ca/gt':{'dh':-8.5,'ds':-22.7},'ca/tt':{'dh':1.0,'ds':0.7},'cc/-g':{'dh':-4.4,'ds':-12.6},'cc/ag':{'dh':5.2,'ds':14.2},'cc/cg':{'dh':3.6,'ds':8.9},'cc/g-':{'dh':-2.6,'ds':-7.4},'cc/ga':{'dh':0.6,'ds':-0.6},'cc/gc':{'dh':-1.5,'ds':-7.2},'cc/gg':{'dh':-8.0,'ds':-19.9},'cc/gt':{'dh':-0.8,'ds':-4.5},'cc/tg':{'dh':5.2,'ds':13.5},'cg/-c':{'dh':-4.0,'ds':-11.9},'cg/ac':{'dh':1.9,'ds':3.7},'cg/cc':{'dh':-1.5,'ds':-7.2},'cg/g-':{'dh':-3.2,'ds':-10.4},'cg/ga':{'dh':-4.0,'ds':-13.2},'cg/gc':{'dh':-10.6,'ds':-27.2},'cg/gg':{'dh':-4.9,'ds':-15.3},'cg/gt':{'dh':-4.1,'ds':-11.7},'cg/tc':{'dh':-1.5,'ds':-6.1},'ct/-a':{'dh':-4.1,'ds':-13.0},'ct/aa':{'dh':-9.1,'ds':-24.0},'ct/ca':{'dh':0.0,'ds':-4.4},'ct/g-':{'dh':-5.2,'ds':-15.0},'ct/ga':{'dh':-7.8,'ds':-21.0},'ct/gc':{'dh':-1.5,'ds':-6.1},'ct/gg':{'dh':-2.8,'ds':-8.0},'ct/gt':{'dh':-5.0,'ds':-15.8},'ct/ta':{'dh':-1.2,'ds':-6.2},'g-/ca':{'dh':-6.3,'ds':-17.1},'g-/cc':{'dh':-4.4,'ds':-12.6},'g-/cg':{'dh':-5.1,'ds':-14.0},'g-/ct':{'dh':-4.0,'ds':-10.9},'ga/-t':{'dh':-1.1,'ds':-1.6},'ga/at':{'dh':0.7,'ds':0.7},'ga/c-':{'dh':-2.1,'ds':-3.9},'ga/ca':{'dh':-2.9,'ds':-9.8},'ga/cc':{'dh':5.2,'ds':14.2},'ga/cg':{'dh':-0.6,'ds':-1.0},'ga/ct':{'dh':-8.2,'ds':-22.2},'ga/gt':{'dh':1.6,'ds':3.6},'ga/tt':{'dh':-1.3,'ds':-5.3},'gc/-g':{'dh':-5.1,'ds':-14.0},'gc/ag':{'dh':-0.6,'ds':-1.0},'gc/c-':{'dh':-0.2,'ds':-0.1},'gc/ca':{'dh':-0.7,'ds':-3.8},'gc/cc':{'dh':3.6,'ds':8.9},'gc/cg':{'dh':-9.8,'ds':-24.4},'gc/ct':{'dh':2.3,'ds':5.4},'gc/gg':{'dh':-6.0,'ds':-15.8},'gc/tg':{'dh':-4.4,'ds':-12.3},'gg/-c':{'dh':-3.9,'ds':-10.9},'gg/ac':{'dh':-0.7,'ds':-2.3},'gg/c-':{'dh':-3.9,'ds':-11.2},'gg/ca':{'dh':0.5,'ds':3.2},'gg/cc':{'dh':-8.0,'ds':-19.9},'gg/cg':{'dh':-6.0,'ds':-15.8},'gg/ct':{'dh':3.3,'ds':10.4},'gg/gc':{'dh':-4.9,'ds':-15.3},'gg/tc':{'dh':-2.8,'ds':-8.0},'gt/-a':{'dh':-4.2,'ds':-15.0},'gt/aa':{'dh':-0.6,'ds':-2.3},'gt/c-':{'dh':-4.4,'ds':-13.1},'gt/ca':{'dh':-8.4,'ds':-22.4},'gt/cc':{'dh':5.2,'ds':13.5},'gt/cg':{'dh':-4.4,'ds':-12.3},'gt/ct':{'dh':-2.2,'ds':-8.4},'gt/ga':{'dh':-3.1,'ds':-9.5},'gt/ta':{'dh':-2.5,'ds':-8.3},'t-/aa':{'dh':0.2,'ds':2.3},'t-/ac':{'dh':0.6,'ds':3.3},'t-/ag':{'dh':-1.1,'ds':-1.6},'t-/at':{'dh':-6.9,'ds':-20.0},'ta/-t':{'dh':-6.9,'ds':-20.0},'ta/a-':{'dh':-0.7,'ds':-0.8},'ta/aa':{'dh':4.7,'ds':12.9},'ta/ac':{'dh':3.4,'ds':8.0},'ta/ag':{'dh':0.7,'ds':0.7},'ta/at':{'dh':-7.2,'ds':-20.4},'ta/ct':{'dh':1.2,'ds':0.7},'ta/gt':{'dh':-0.1,'ds':-1.7},'ta/tt':{'dh':0.2,'ds':-1.5},'tc/-g':{'dh':-4.0,'ds':-10.9},'tc/a-':{'dh':4.4,'ds':14.9},'tc/aa':{'dh':7.6,'ds':20.2},'tc/ac':{'dh':6.1,'ds':16.4},'tc/ag':{'dh':-8.2,'ds':-22.2},'tc/at':{'dh':1.2,'ds':0.7},'tc/cg':{'dh':2.3,'ds':5.4},'tc/gg':{'dh':3.3,'ds':10.4},'tc/tg':{'dh':-2.2,'ds':-8.4},'tg/-c':{'dh':-4.9,'ds':-13.8},'tg/a-':{'dh':-1.6,'ds':-3.6},'tg/aa':{'dh':3.0,'ds':7.4},'tg/ac':{'dh':-8.5,'ds':-22.7},'tg/ag':{'dh':1.6,'ds':3.6},'tg/at':{'dh':-0.1,'ds':-1.7},'tg/cc':{'dh':-0.8,'ds':-4.5},'tg/gc':{'dh':-4.1,'ds':-11.7},'tg/tc':{'dh':-5.0,'ds':-15.8},'tt/-a':{'dh':-0.2,'ds':-0.5},'tt/a-':{'dh':2.9,'ds':10.4},'tt/aa':{'dh':-7.6,'ds':-21.3},'tt/ac':{'dh':1.0,'ds':0.7},'tt/ag':{'dh':-1.3,'ds':-5.3},'tt/at':{'dh':0.2,'ds':-1.5},'tt/ca':{'dh':0.7,'ds':0.2},'tt/ga':{'dh':1.0,'ds':0.9},'tt/ta':{'dh':-2.7,'ds':-10.8}};
+  const DS_BR = {'aa':-24.0,'tt':-24.0,'at':-23.9,'ta':-16.9,'ca':-12.9,'tg':-12.9,'gt':-17.3,'ac':-17.3,'ct':-20.8,'ag':-20.8,'ga':-13.5,'tc':-13.5,'cg':-27.8,'gc':-26.7,'gg':-26.6,'cc':-26.6};
+  const DH_BR = {'aa':-9.1,'tt':-9.1,'at':-8.6,'ta':-6.0,'ca':-5.8,'tg':-5.8,'gt':-6.5,'ac':-6.5,'ct':-7.8,'ag':-7.8,'ga':-5.6,'tc':-5.6,'cg':-11.9,'gc':-11.1,'gg':-11.0,'cc':-11.0};
+  const LOOP_DS = {3:-10.3,4:-11.6,5:-12.9,6:-14.2,7:-14.8,8:-15.5,9:-15.8,10:-15.8,12:-16.8,14:-17.4,16:-18.1,18:-18.7,20:-19.0,25:-20.3,30:-21.3};
+  const BULGE_DS = {1:-12.9,2:-9.4,3:-10.0,4:-10.3,5:-10.6,6:-11.3,7:-11.9,8:-12.6,9:-13.2,10:-13.9,12:-14.5,14:-15.5,16:-16.1,18:-16.8,20:-17.1,25:-18.1,30:-19.0};
+
+  const POLYMERASES = {
+    "q5-0": { name: "Q5 High-Fidelity DNA Polymerase (M0491/M0492)", short: "Q5", group: "Q5", salt: 150, defaultCt: 500, method: 4, dmso: 0, maxTa: 72 },
+    "q5hs-0": { name: "Q5 Hot Start High-Fidelity DNA Polymerase (M0493/M0494)", short: "Q5 Hot Start", group: "Q5 Hot Start", salt: 150, defaultCt: 500, method: 4, dmso: 0, maxTa: 72 },
+    "phusion-hf": { name: "Phusion High-Fidelity (HF Buffer)", short: "Phusion HF", group: "Phusion", salt: 50, defaultCt: 500, method: 1, dmso: 0, maxTa: 72 },
+    "phusion-gc": { name: "Phusion High-Fidelity (GC Buffer)", short: "Phusion GC", group: "Phusion", salt: 50, defaultCt: 500, method: 1, dmso: 0, maxTa: 72 },
+    "onetaq-std": { name: "OneTaq DNA Polymerase (Standard Buffer)", short: "OneTaq Std", group: "OneTaq", salt: 64, defaultCt: 200, method: 4, dmso: 0, maxTa: 68 },
+    "onetaq-gc": { name: "OneTaq DNA Polymerase (GC Buffer, 5% DMSO)", short: "OneTaq GC", group: "OneTaq", salt: 120, defaultCt: 200, method: 4, dmso: 5, maxTa: 68 },
+    "taq-std": { name: "Taq DNA Polymerase (Standard Taq Buffer)", short: "Taq", group: "Taq DNA Polymerase", salt: 60, defaultCt: 200, method: 4, dmso: 0, maxTa: 68 },
+    "vent": { name: "Vent / Deep Vent DNA Polymerase (ThermoPol)", short: "Vent", group: "Vent", salt: 50, defaultCt: 200, method: 4, dmso: 0, maxTa: 72 },
+    "longamp": { name: "LongAmp Taq DNA Polymerase", short: "LongAmp", group: "LongAmp Taq", salt: 100, defaultCt: 200, method: 4, dmso: 0, maxTa: 65 },
+    "generic": { name: "Generic (50 mM Monovalent Salt)", short: "Generic", group: "generic", salt: 50, defaultCt: 200, method: 4, dmso: 0, maxTa: 72 }
+  };
+
+  const CODON_TABLE = (function() {
+    const bases = ["T","C","A","G"];
+    const aa = "FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
+    const map = {};
+    let idx = 0;
+    for (const b1 of bases) for (const b2 of bases) for (const b3 of bases) {
+      map[b1 + b2 + b3] = aa[idx++];
+    }
+    return map;
+  })();
+
+  function compBase(b) {
+    const map = { a:'t', t:'a', c:'g', g:'c', A:'T', T:'A', C:'G', G:'C', '-':'-', n:'n', N:'N' };
+    return map[b] || b;
+  }
+  function comp(seq) {
+    let out = "";
+    for (let i = 0; i < seq.length; i++) out += compBase(seq[i]);
+    return out;
+  }
+  function rev(seq) { return seq.split("").reverse().join(""); }
+  function revcomp(seq) { return rev(comp(seq)); }
+
+  function gcPercent(seq) {
+    const clean = seq.replace(/[^acgtACGT]/g, "");
+    if (!clean.length) return 0;
+    let gc = 0;
+    for (let i = 0; i < clean.length; i++) {
+      const c = clean[i].toLowerCase();
+      if (c === 'g' || c === 'c') gc++;
+    }
+    return (gc / clean.length) * 100;
+  }
+
+  function translateSeq(seq, frame = 0) {
+    const s = seq.toUpperCase().slice(frame);
+    let out = "";
+    for (let i = 0; i + 2 < s.length; i += 3) {
+      const codon = s.slice(i, i + 3);
+      out += CODON_TABLE[codon] || "X";
+    }
+    return out;
+  }
+
+  function lookupTableDs(tbl, n) {
+    if (tbl[n] !== undefined) return tbl[n];
+    const keys = Object.keys(tbl).map(Number).sort((a,b) => a - b);
+    if (n <= keys[0]) return tbl[keys[0]];
+    if (n >= keys[keys.length - 1]) return tbl[keys[keys.length - 1]] - 1.75 * 1.987 * Math.log(n / keys[keys.length - 1]);
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (n > keys[i] && n < keys[i + 1]) {
+        const t = (n - keys[i]) / (keys[i + 1] - keys[i]);
+        return tbl[keys[i]] + t * (tbl[keys[i + 1]] - tbl[keys[i]]);
+      }
+    }
+    return -15.0;
+  }
+
+  function buildPairMap(wseq, cseq) {
+    const s1 = wseq.split("");
+    const s2 = cseq.split("").reverse();
+    let pairmap = "";
+    for (let i = 0; i < s1.length; i++) {
+      if (s1[i] === compBase(s2[i]) && s1[i] !== '-') pairmap += "|";
+      else if (s1[i] === '-' || s2[i] === '-') pairmap += "^";
+      else pairmap += "x";
+    }
+    const pm = pairmap.split("");
+    for (let i = 1; i < pm.length; i++) {
+      if (pm[i] === 'x' && (pm[i - 1] === 'x' || pm[i - 1] === '_')) {
+        pm[i] = '_';
+        pm[i - 1] = '_';
+      }
+    }
+    let str = pm.join("");
+    const toUnder = m => "_".repeat(m.length);
+    while (/\^+_+|_+\^+/.test(str)) str = str.replace(/\^+_+|_+\^+/, toUnder);
+    while (/\^+x|x\^+/.test(str)) str = str.replace(/\^+x|x\^+/, toUnder);
+    while (/_+[x^]|[x^]_+/.test(str)) str = str.replace(/_+[x^]|[x^]_+/, toUnder);
+    return str;
+  }
+
+  function calcSantaLuciaTm(wseq, cseq, primerc, saltc) {
+    const R = 1.987;
+    let gcCnt = 0, baseCnt = 0;
+    for (let i = 0; i < wseq.length; i++) {
+      const ch = wseq[i];
+      if (ch === '-') continue;
+      baseCnt++;
+      if (ch === 'g' || ch === 'c') gcCnt++;
+    }
+    const fgc = baseCnt > 0 ? (gcCnt / baseCnt) : 0;
+    const sym = (wseq === cseq);
+    const scOw = (((4.29 * fgc) - 3.95) * 1e-5 * Math.log(saltc)) + (9.4e-6 * Math.log(saltc) * Math.log(saltc));
+
+    const pairmap = buildPairMap(wseq, cseq);
+    const s1 = wseq.split("");
+    const s2 = cseq.split("").reverse();
+    const pm = pairmap.split("");
+    let ds = 0, dh = 0;
+    const dssym = sym ? -1.4 : 0;
+    let dsinit = -5.7, dhinit = 200;
+    if (s1[0] === 'a' || s1[0] === 't') { dsinit += 6.9; dhinit += 2200; }
+    if (s1[s1.length - 1] === 'a' || s1[s1.length - 1] === 't') { dsinit += 6.9; dhinit += 2200; }
+
+    for (let i = 0; i < wseq.length - 1; i++) {
+      if ((pm[i] === '|' || pm[i] === 'x') && (pm[i + 1] === '|' || pm[i + 1] === 'x')) {
+        const nn = s1[i] + s1[i + 1] + "/" + s2[i] + s2[i + 1];
+        if (NNDHDS[nn]) {
+          ds += NNDHDS[nn].ds;
+          dh += NNDHDS[nn].dh;
+        }
+      }
+    }
+
+    // Internal loops (also flush if alignment ends with a loop)
+    let inloop = false, looplen1 = 0, looplen2 = 0;
+    for (let i = 0; i < pm.length; i++) {
+      if (pm[i] === '_') {
+        if (s1[i] !== '-') looplen1++;
+        if (s2[i] !== '-') looplen2++;
+        if (!inloop) {
+          inloop = true;
+          if (i > 0) {
+            let ti = i; while (ti < s1.length && s1[ti] === '-') ti++;
+            let tj = i; while (tj < s2.length && s2[tj] === '-') tj++;
+            const k1 = s1[i - 1] + '-/' + s2[i - 1] + (s2[tj] || '-');
+            const k2 = s1[i - 1] + (s1[ti] || '-') + '/' + s2[i - 1] + '-';
+            if (NNDHDS[k1]) { ds += NNDHDS[k1].ds; dh += NNDHDS[k1].dh; }
+            if (NNDHDS[k2]) { ds += NNDHDS[k2].ds; dh += NNDHDS[k2].dh; }
+          }
+        }
+      } else {
+        if (looplen1 + looplen2 > 0) {
+          ds += lookupTableDs(LOOP_DS, looplen1 + looplen2);
+          ds -= Math.abs(looplen1 - looplen2) * 0.97;
+          let ti = i - 1; while (ti >= 0 && s1[ti] === '-') ti--;
+          let tj = i - 1; while (tj >= 0 && s2[tj] === '-') tj--;
+          const k1 = '-' + s1[i] + '/' + (s2[tj] || '-') + s2[i];
+          const k2 = (s1[ti] || '-') + s1[i] + '/-' + s2[i];
+          if (NNDHDS[k1]) { ds += NNDHDS[k1].ds; dh += NNDHDS[k1].dh; }
+          if (NNDHDS[k2]) { ds += NNDHDS[k2].ds; dh += NNDHDS[k2].dh; }
+        }
+        looplen1 = 0; looplen2 = 0; inloop = false;
+      }
+    }
+    if (looplen1 + looplen2 > 0) {
+      ds += lookupTableDs(LOOP_DS, looplen1 + looplen2);
+      ds -= Math.abs(looplen1 - looplen2) * 0.97;
+    }
+
+    // Bulges (also flush if alignment ends with a bulge)
+    let bulgelen = 0;
+    for (let i = 0; i < pm.length; i++) {
+      if (pm[i] === '^') {
+        bulgelen++;
+      } else {
+        if (bulgelen === 1 && i >= 2) {
+          ds += lookupTableDs(BULGE_DS, 1);
+          const k = s1[i - 2] + s1[i] + '/' + s2[i - 2] + s2[i];
+          if (NNDHDS[k]) { ds += NNDHDS[k].ds; dh += NNDHDS[k].dh; }
+        } else if (bulgelen > 1) {
+          ds += lookupTableDs(BULGE_DS, bulgelen);
+        }
+        bulgelen = 0;
+      }
+    }
+    if (bulgelen > 0) {
+      ds += lookupTableDs(BULGE_DS, bulgelen);
+    }
+
+    dh *= 1000;
+    let tm = (dh + dhinit) / (dsinit + dssym + ds + R * Math.log(primerc));
+    return 1.0 / ((1.0 / tm) + scOw) - 273.15;
+  }
+
+  function calcTm(seq, compseq, opts) {
+    const wseq = seq.trim().toLowerCase().replace(/\s+/g, "");
+    const cseq = compseq ? compseq.trim().toLowerCase().replace(/\s+/g, "") : revcomp(wseq);
+    const poly = POLYMERASES[opts.polyId] || POLYMERASES["q5-0"];
+    const ct = (opts.ct || poly.defaultCt) / 1000.0; // uM
+    const primerc = ct * 1e-6; // M
+    const saltc = poly.salt * 1e-3; // M
+    const method = poly.method;
+    const dmso = poly.dmso || 0;
+    const R = 1.987;
+
+    let tm = 0;
+    if (method === 1) {
+      // Breslauer (1986) + Schildkraut (Phusion) with official NEB/Thermo Cp/4 for non-self-complementary oligos
+      const clean = wseq.replace(/-/g, "");
+      const sym = (clean === revcomp(clean));
+      const scSch = 16.6 * Math.log(saltc) / Math.LN10;
+      let ds = 0, dh = 0;
+      const dsinit = !sym ? -10.8 : -12.4;
+      for (let i = 0; i < clean.length - 1; i++) {
+        const nn = clean.slice(i, i + 2);
+        if (DS_BR[nn] !== undefined) { ds += DS_BR[nn]; dh += DH_BR[nn]; }
+      }
+      dh *= 1000;
+      const pc = sym ? primerc : primerc / 4.0;
+      tm = dh / (dsinit + ds + R * Math.log(pc)) - 273.15 + scSch;
+      // If internal mismatches/gaps are present against compseq, apply SantaLucia mismatch ΔTm penalty
+      if (compseq && wseq !== revcomp(cseq)) {
+        const tmSlMm = calcSantaLuciaTm(wseq, cseq, primerc, saltc);
+        const tmSlPerf = calcSantaLuciaTm(clean, revcomp(clean), primerc, saltc);
+        tm += Math.min(0, tmSlMm - tmSlPerf);
+      }
+    } else {
+      // Method 4: SantaLucia 1998 + mismatch/loop/bulge + Owczarzy 2004
+      tm = calcSantaLuciaTm(wseq, cseq, primerc, saltc);
+    }
+    return tm - (dmso * 0.6);
+  }
+
+  function calcAnnealTemp(p1, t1, p2, t2, opts) {
+    const poly = POLYMERASES[opts.polyId] || POLYMERASES["q5-0"];
+    const p1len = p1.replace(/\s/g, "").length;
+    const p2len = p2.replace(/\s/g, "").length;
+    const mintm = Math.min(t1, t2);
+    const minlen = Math.min(p1len, p2len);
+    let at = mintm;
+    switch (poly.group) {
+      case "Taq DNA Polymerase":
+      case "OneTaq":
+        if (minlen > 7) at = mintm - 5;
+        if (at > 68) at = 68;
+        break;
+      case "LongAmp Taq":
+        if (minlen > 7) at = mintm - 5;
+        if (at > 65) at = 65;
+        break;
+      case "Vent":
+        if (minlen > 20) at = mintm - 2;
+        if (at > 72) at = 72;
+        break;
+      case "Phusion":
+        if (minlen > 20) at = mintm + 3;
+        if (at > 72) at = 72;
+        break;
+      case "Q5":
+      case "Q5 Hot Start":
+        if (minlen > 7) at = mintm + 1;
+        if (at > 72) at = 72;
+        break;
+      default:
+        // NEB Tm API custom monovalent salt rule: lower Tm - 5°C (capped at maxTa)
+        if (minlen > 7) at = mintm - 5;
+        if (at > (poly.maxTa || 72)) at = (poly.maxTa || 72);
+    }
+    return Math.round(at * 10.0) / 10.0;
+  }
+
+  function alignNeedlemanWunsch(seq1, seq2) {
+    const mat = {
+      a: { a: 2, c: -1, g: 1, t: -1 },
+      c: { a: -1, c: 2, g: -1, t: 1 },
+      g: { a: 1, c: -1, g: 2, t: -1 },
+      t: { a: -1, c: 1, g: -1, t: 2 }
+    };
+    const s = ("-" + seq1.toLowerCase()).split("");
+    const t = ("-" + seq2.toLowerCase()).split("");
+    const m = s.length, n = t.length;
+    const gap = -2.5;
+    const score = Array.from({ length: m }, () => new Array(n).fill(-1));
+    const trace = Array.from({ length: m }, () => new Array(n).fill(-1));
+    score[0][0] = 0;
+    for (let i = 1; i < m; i++) { score[i][0] = i * gap; trace[i][0] = 1; }
+    for (let j = 1; j < n; j++) { score[0][j] = j * gap; trace[0][j] = 2; }
+    for (let i = 1; i < m; i++) {
+      for (let j = 1; j < n; j++) {
+        const d = score[i - 1][j - 1] + mat[s[i]][t[j]];
+        const u = score[i - 1][j] + gap;
+        const l = score[i][j - 1] + gap;
+        const mx = Math.max(d, u, l);
+        score[i][j] = mx;
+        trace[i][j] = (mx === d) ? 0 : (mx === u ? 1 : 2);
+      }
+    }
+    let i = m - 1, j = n - 1, sAln = "", tAln = "";
+    while (trace[i][j] !== -1) {
+      if (trace[i][j] === 0) { sAln = s[i] + sAln; tAln = t[j] + tAln; i--; j--; }
+      else if (trace[i][j] === 1) { sAln = s[i] + sAln; tAln = "-" + tAln; i--; }
+      else { tAln = t[j] + tAln; sAln = "-" + sAln; j--; }
+    }
+    return { seq1: sAln, seq2: tAln };
+  }
+
+  function buildFlankingSeqs(wseq, leftpos, rightpos, topology) {
+    const l = wseq.length;
+    if (topology === "circular") {
+      const lp = ((leftpos % l) + l) % l;
+      const rp = ((rightpos % l) + l) % l;
+      let lf, rf;
+      if (lp <= rp) {
+        const retained = l - rp + lp + 1;
+        const m = (rp + Math.floor(retained / 2)) % l;
+        if (m > rp) {
+          lf = wseq.slice(m) + wseq.slice(0, lp + 1);
+          rf = wseq.slice(rp, m);
+        } else {
+          lf = wseq.slice(m, lp + 1);
+          rf = wseq.slice(rp) + wseq.slice(0, m);
+        }
+      } else {
+        const retained = lp - rp + 1;
+        const m = rp + Math.floor(retained / 2);
+        lf = wseq.slice(m, lp + 1);
+        rf = wseq.slice(rp, m);
+      }
+      return { leftflank: lf, rightflank: rf };
+    } else {
+      if (leftpos < 0 || rightpos >= l || leftpos >= rightpos) {
+        return { leftflank: null, rightflank: null };
+      }
+      return {
+        leftflank: wseq.slice(0, leftpos + 1),
+        rightflank: wseq.slice(rightpos)
+      };
+    }
+  }
+
+  function calcPrimersPerfect(seq, opts, maxLimFOverride = null, maxLimROverride = null) {
+    const comp = revcomp(seq);
+    const maxLimF = Math.min(seq.length, maxLimFOverride !== null ? maxLimFOverride : 65);
+    const maxLimR = Math.min(comp.length, maxLimROverride !== null ? maxLimROverride : 65);
+    let minf = Math.min(opts.minLen, maxLimF), minr = Math.min(opts.minLen, maxLimR);
+    let minf1 = minf, minr1 = minr;
+    const mintm = opts.minTm, maxtm = opts.maxTm;
+
+    let pfwd = seq.slice(0, minf);
+    let prev = comp.slice(0, minr);
+    let tmf = calcTm(pfwd, null, opts);
+
+    while (tmf < mintm && minf < maxLimF) {
+      pfwd = seq.slice(0, ++minf);
+      tmf = calcTm(pfwd, null, opts);
+      minf1 = minf;
+    }
+    while (tmf < maxtm && !/[gc]$/i.test(pfwd) && minf < maxLimF) {
+      pfwd = seq.slice(0, ++minf);
+      tmf = calcTm(pfwd, null, opts);
+    }
+    if (!/[gc]$/i.test(pfwd)) {
+      pfwd = seq.slice(0, minf1);
+      tmf = calcTm(pfwd, null, opts);
+      minf = minf1;
+    }
+
+    let tmr = calcTm(prev, null, opts);
+    while (tmr < mintm && minr < maxLimR) {
+      prev = comp.slice(0, ++minr);
+      tmr = calcTm(prev, null, opts);
+      minr1 = minr;
+    }
+    while (tmr < maxtm && !/[gc]$/i.test(prev) && minr < maxLimR) {
+      prev = comp.slice(0, ++minr);
+      tmr = calcTm(prev, null, opts);
+    }
+    if (!/[gc]$/i.test(prev)) {
+      prev = comp.slice(0, minr1);
+      tmr = calcTm(prev, null, opts);
+      minr = minr1;
+    }
+
+    if (tmf > tmr) {
+      while (tmf - tmr > 5.0 && minr < maxLimR) {
+        prev = comp.slice(0, ++minr);
+        tmr = calcTm(prev, null, opts);
+      }
+      const baseMinR = minr;
+      while (tmr < tmf && !/[gc]$/i.test(prev) && minr < maxLimR) {
+        prev = comp.slice(0, ++minr);
+        tmr = calcTm(prev, null, opts);
+      }
+      if (minr > baseMinR && (!/[gc]$/i.test(prev) || tmr >= tmf)) {
+        minr = baseMinR;
+        prev = comp.slice(0, minr);
+        tmr = calcTm(prev, null, opts);
+      }
+    } else if (tmr > tmf) {
+      while (tmr - tmf > 5.0 && minf < maxLimF) {
+        pfwd = seq.slice(0, ++minf);
+        tmf = calcTm(pfwd, null, opts);
+      }
+      const baseMinF = minf;
+      while (tmf < tmr && !/[gc]$/i.test(pfwd) && minf < maxLimF) {
+        pfwd = seq.slice(0, ++minf);
+        tmf = calcTm(pfwd, null, opts);
+      }
+      if (minf > baseMinF && (!/[gc]$/i.test(pfwd) || tmf >= tmr)) {
+        minf = baseMinF;
+        pfwd = seq.slice(0, minf);
+        tmf = calcTm(pfwd, null, opts);
+      }
+    }
+    return { pfwd, prev, tmf, tmr };
+  }
+
+  function calcSDMPrimersMismatch(seq, pad, repseqtpl, repseq, opts, maxLimFOverride = null, maxLimROverride = null) {
+    const comp = revcomp(seq);
+    const aln = alignNeedlemanWunsch(repseq, repseqtpl);
+    const offset = pad + repseq.length;
+    const maxLimF = Math.max(0, Math.min(seq.length - offset, maxLimFOverride !== null ? maxLimFOverride : 55));
+    const maxLimR = Math.min(comp.length, maxLimROverride !== null ? maxLimROverride : 65);
+    // Ensure initial Forward primer length meets opts.minLen even when user lowers pad (e.g. pad=6)
+    let minf = Math.min(maxLimF, Math.max(pad, (opts.minLen || 18) - pad - repseq.length));
+    let minr = Math.min(opts.minLen, maxLimR);
+    let minf1 = minf, minr1 = minr;
+    const mintm = opts.minTm, maxtm = opts.maxTm;
+
+    const makeF = (len) => seq.slice(0, pad) + aln.seq1 + seq.slice(offset, offset + len);
+    const makeFTpl = (len) => revcomp(seq.slice(0, pad) + aln.seq2 + seq.slice(offset, offset + len));
+
+    let pfwd = makeF(minf);
+    let prev = comp.slice(0, minr);
+    let tmf = calcTm(pfwd, makeFTpl(minf), opts);
+
+    while (tmf < mintm && minf < maxLimF) {
+      ++minf;
+      pfwd = makeF(minf);
+      tmf = calcTm(pfwd, makeFTpl(minf), opts);
+      minf1 = minf;
+    }
+    while (tmf < maxtm && !/[gc]$/i.test(pfwd) && minf < maxLimF) {
+      ++minf;
+      pfwd = makeF(minf);
+      tmf = calcTm(pfwd, makeFTpl(minf), opts);
+    }
+    if (!/[gc]$/i.test(pfwd)) {
+      minf = minf1;
+      pfwd = makeF(minf);
+      tmf = calcTm(pfwd, makeFTpl(minf), opts);
+    }
+
+    let tmr = calcTm(prev, null, opts);
+    while (tmr < mintm && minr < maxLimR) {
+      prev = comp.slice(0, ++minr);
+      tmr = calcTm(prev, null, opts);
+      minr1 = minr;
+    }
+    while (tmr < maxtm && !/[gc]$/i.test(prev) && minr < maxLimR) {
+      prev = comp.slice(0, ++minr);
+      tmr = calcTm(prev, null, opts);
+    }
+    if (!/[gc]$/i.test(prev)) {
+      minr = minr1;
+      prev = comp.slice(0, minr);
+      tmr = calcTm(prev, null, opts);
+    }
+
+    if (tmf > tmr) {
+      while (tmf - tmr > 5.0 && minr < maxLimR) {
+        prev = comp.slice(0, ++minr);
+        tmr = calcTm(prev, null, opts);
+      }
+      const baseMinR = minr;
+      while (tmr < tmf && !/[gc]$/i.test(prev) && minr < maxLimR) {
+        prev = comp.slice(0, ++minr);
+        tmr = calcTm(prev, null, opts);
+      }
+      if (minr > baseMinR && (!/[gc]$/i.test(prev) || tmr >= tmf)) {
+        minr = baseMinR;
+        prev = comp.slice(0, minr);
+        tmr = calcTm(prev, null, opts);
+      }
+    } else if (tmr > tmf) {
+      while (tmr - tmf > 5.0 && minf < maxLimF) {
+        ++minf;
+        pfwd = makeF(minf);
+        tmf = calcTm(pfwd, makeFTpl(minf), opts);
+      }
+      const baseMinF = minf;
+      while (tmf < tmr && !/[gc]$/i.test(pfwd) && minf < maxLimF) {
+        ++minf;
+        pfwd = makeF(minf);
+        tmf = calcTm(pfwd, makeFTpl(minf), opts);
+      }
+      if (minf > baseMinF && (!/[gc]$/i.test(pfwd) || tmf >= tmr)) {
+        minf = baseMinF;
+        pfwd = makeF(minf);
+        tmf = calcTm(pfwd, makeFTpl(minf), opts);
+      }
+    }
+
+    return {
+      pfwd: pfwd.replace(/-/g, ""),
+      prev: prev.replace(/-/g, ""),
+      tmf,
+      tmr
+    };
+  }
+
+  function has3PrimeSelfDimer(oligo, minMatch = 6) {
+    const s = oligo.toUpperCase();
+    if (s.length < minMatch) return false;
+    const tail = s.slice(-minMatch);
+    const rcTail = revcomp(tail);
+    return s.indexOf(rcTail) !== -1;
+  }
+
+  function designSDM({ wseq, sname, topology, op, start1, end1, desiredRaw, opts }) {
+    const l = wseq.length;
+    const leftIdxOrig = start1 - 1;
+    const rightIdxOrig = end1 - 1;
+    if (isNaN(leftIdxOrig) || isNaN(rightIdxOrig) || leftIdxOrig < 0 || rightIdxOrig < 0 || leftIdxOrig >= l || rightIdxOrig >= l) {
+      return { errorKey: "errPosInvalid" };
+    }
+    if (topology === "linear" && leftIdxOrig > rightIdxOrig) {
+      return { errorKey: "errLinearOrder" };
+    }
+
+    const repseq = (desiredRaw || "").replace(/\s+/g, "").toLowerCase();
+    if (op !== "delete") {
+      if (!repseq.length) return { incomplete: true };
+      if (/[^acgt]/i.test(repseq)) return { errorKey: "errDesiredInvalid" };
+      if (repseq.length > 100) return { errorKey: "errDesiredLong", params: { n: repseq.length } };
+    }
+
+    let leftpos = leftIdxOrig;
+    let rightpos = rightIdxOrig;
+    let wtSelected = "";
+    let strategyKey = "";
+    let isInternalSub = false;
+    let insertGap = 0;
+    const pad = opts.pad || 10;
+
+    if (op === "insert") {
+      if (rightpos === leftpos) return { errorKey: "errInsertSamePos" };
+      insertGap = (rightIdxOrig > leftIdxOrig)
+        ? (rightIdxOrig - leftIdxOrig - 1)
+        : (l - leftIdxOrig + rightIdxOrig - 1);
+      if (l - insertGap < 100) return { errorKey: "errFlankShort" };
+      wtSelected = wseq[leftpos] + " | " + wseq[rightpos];
+    } else if (op === "delete") {
+      wtSelected = (leftpos <= rightpos)
+        ? wseq.slice(leftpos, rightpos + 1)
+        : wseq.slice(leftpos) + wseq.slice(0, rightpos + 1);
+      if (l - wtSelected.length < 100) return { errorKey: "errFlankShort" };
+      leftpos -= 1;
+      rightpos += 1;
+      strategyKey = "strategyDel";
+    } else if (op === "replace") {
+      wtSelected = (leftpos <= rightpos)
+        ? wseq.slice(leftpos, rightpos + 1)
+        : wseq.slice(leftpos) + wseq.slice(0, rightpos + 1);
+      if (l - wtSelected.length < 100) return { errorKey: "errFlankShort" };
+      if (wtSelected.length <= 6 && repseq.length <= 6) {
+        isInternalSub = true;
+        rightpos = leftpos - pad;
+        leftpos = rightpos - 1;
+        strategyKey = "strategySubInternal";
+      } else {
+        leftpos -= 1;
+        rightpos += 1;
+        strategyKey = "strategySubFlap";
+      }
+    }
+
+    if (topology === "circular") {
+      leftpos = ((leftpos % l) + l) % l;
+      rightpos = ((rightpos % l) + l) % l;
+    }
+
+    const flanks = buildFlankingSeqs(wseq, leftpos, rightpos, topology);
+    if (!flanks.leftflank || !flanks.rightflank || flanks.leftflank.length < 50 || flanks.rightflank.length < 50) {
+      return { errorKey: "errFlankShort" };
+    }
+
+    let vectorSeq = flanks.rightflank + flanks.leftflank;
+    let primers;
+    let pfwdflap = "", prevflap = "";
+
+    if (isInternalSub) {
+      const repLenOrig = wtSelected.length;
+      vectorSeq = vectorSeq.slice(0, pad) + repseq + vectorSeq.slice(pad + repLenOrig);
+      const limF = (topology === "linear") ? Math.min(flanks.rightflank.length - pad - repLenOrig, 55) : 55;
+      const limR = (topology === "linear") ? Math.min(flanks.leftflank.length, 65) : 65;
+      primers = calcSDMPrimersMismatch(vectorSeq, pad, wtSelected, repseq, opts, limF, limR);
+    } else {
+      const limF = (topology === "linear") ? Math.min(flanks.rightflank.length, 65) : 65;
+      const limR = (topology === "linear") ? Math.min(flanks.leftflank.length, 65) : 65;
+      primers = calcPrimersPerfect(vectorSeq, opts, limF, limR);
+    }
+
+    if (op === "insert") {
+      if (repseq.length > 6) {
+        const half = Math.round(repseq.length / 2);
+        prevflap = revcomp(repseq.slice(0, half));
+        pfwdflap = repseq.slice(half);
+        strategyKey = "strategyInsSplit";
+      } else {
+        prevflap = "";
+        pfwdflap = repseq;
+        strategyKey = "strategyInsFwd";
+      }
+    } else if (op === "replace" && !isInternalSub) {
+      const half = Math.round(repseq.length / 2);
+      prevflap = revcomp(repseq.slice(0, half));
+      pfwdflap = repseq.slice(half);
+    }
+
+    const fwdFull = pfwdflap + primers.pfwd;
+    const revFull = prevflap + primers.prev;
+    const ta = calcAnnealTemp(primers.pfwd, primers.tmf, primers.prev, primers.tmr, opts);
+
+    // Exact coordinate-based assembly of final mutated sequence + primer highlight mask (no anchor5 guessing, no k1>k2 duplication)
+    let finalSeq = "";
+    let finalMask;
+    const revRegionLen = primers.prev.length + prevflap.length;
+    const fwdRegionLen = pfwdflap.length + primers.pfwd.length;
+
+    if (topology === "linear") {
+      const leftPart = (flanks.leftflank + revcomp(prevflap)).toLowerCase();
+      const rightCore = isInternalSub
+        ? (flanks.rightflank.slice(0, pad) + repseq + flanks.rightflank.slice(pad + wtSelected.length)).toLowerCase()
+        : flanks.rightflank.toLowerCase();
+      const rightPart = (pfwdflap + rightCore).toLowerCase();
+      const rawSeq = leftPart + rightPart;
+      const M = rawSeq.length;
+      finalMask = new Uint8Array(M);
+      const rStart = Math.max(0, leftPart.length - revRegionLen);
+      const jMid = leftPart.length;
+      const fEnd = Math.min(M, jMid + fwdRegionLen);
+      for (let i = rStart; i < jMid; i++) finalMask[i] |= 1;
+      for (let i = jMid; i < fEnd; i++) finalMask[i] |= 2;
+      const chars = new Array(M);
+      for (let i = 0; i < M; i++) chars[i] = finalMask[i] ? rawSeq[i].toUpperCase() : rawSeq[i];
+      finalSeq = chars.join("");
+    } else {
+      const mutFromFwd = (pfwdflap + vectorSeq + revcomp(prevflap)).toLowerCase();
+      const M = mutFromFwd.length;
+      const rawMask = new Uint8Array(M);
+      const effFwd = Math.min(M, fwdRegionLen);
+      const effRev = Math.min(M, revRegionLen);
+      for (let i = 0; i < effFwd; i++) rawMask[i] |= 2;
+      for (let i = M - effRev; i < M; i++) rawMask[i] |= 1;
+
+      let offset = 0;
+      if (op === "delete") {
+        const originSurvived = (leftIdxOrig > 0 && leftIdxOrig <= rightIdxOrig);
+        offset = originSurvived ? (rightpos === 0 ? 0 : (l - rightpos)) : 0;
+      } else if (op === "insert") {
+        const originRemoved = (leftIdxOrig > rightIdxOrig && rightIdxOrig > 0);
+        if (originRemoved) {
+          offset = (M - prevflap.length) % M;
+        } else {
+          offset = pfwdflap.length + (rightpos === 0 ? 0 : (l - rightpos));
+        }
+      } else if (!isInternalSub) {
+        const originSurvived = (leftIdxOrig > 0 && leftIdxOrig <= rightIdxOrig);
+        if (originSurvived) {
+          offset = pfwdflap.length + (rightpos === 0 ? 0 : (l - rightpos));
+        } else {
+          offset = (M - prevflap.length) % M;
+        }
+      } else {
+        // Circular internal substitution (pfwdflap === "", prevflap === "")
+        const originSurvived = (leftIdxOrig > 0 && leftIdxOrig <= rightIdxOrig);
+        if (originSurvived) {
+          if (leftIdxOrig < pad) {
+            offset = (l - rightpos) % l;
+          } else if (rightpos === 0) {
+            offset = 0;
+          } else {
+            offset = (l - rightpos) + (repseq.length - wtSelected.length);
+          }
+        } else {
+          offset = pad;
+        }
+      }
+      offset = ((offset % M) + M) % M;
+
+      finalMask = new Uint8Array(M);
+      const chars = new Array(M);
+      for (let i = 0; i < M; i++) {
+        const src = (i + offset) % M;
+        const mk = rawMask[src];
+        finalMask[i] = mk;
+        chars[i] = mk ? mutFromFwd[src].toUpperCase() : mutFromFwd[src];
+      }
+      finalSeq = chars.join("");
+    }
+
+    // Map primer binding coordinates back onto WT sequence (0-indexed sets)
+    const fwdBindIndices = new Set();
+    const revBindIndices = new Set();
+    const fwdBindStart = ((rightpos % l) + l) % l;
+    const fwdBindLen = isInternalSub ? (pad + wtSelected.length + (primers.pfwd.length - pad - repseq.length)) : primers.pfwd.length;
+    for (let i = 0; i < fwdBindLen; i++) {
+      const idx = (fwdBindStart + i) % l;
+      if (topology === "circular" || fwdBindStart + i < l) fwdBindIndices.add(idx);
+    }
+    const revBindEnd = ((leftpos % l) + l) % l;
+    for (let i = 0; i < primers.prev.length; i++) {
+      const rawIdx = revBindEnd - i;
+      if (topology === "circular") revBindIndices.add(((rawIdx % l) + l) % l);
+      else if (rawIdx >= 0) revBindIndices.add(rawIdx);
+    }
+
+    // Primer names (ordering-system-safe YYYYMMDD date without slashes)
+    const now = new Date();
+    const pad2 = (n) => String(n).padStart(2, "0");
+    const tagDate = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`;
+    const safePrefix = (sname || "Q5SDM").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 14) || "Q5SDM";
+    const fwdName = `${safePrefix}_${tagDate}_F`;
+    const revName = `${safePrefix}_${tagDate}_R`;
+
+    return {
+      ok: true,
+      op,
+      isInternalSub,
+      pad,
+      repseq,
+      wtSelected,
+      strategyKey,
+      fwd: {
+        name: fwdName,
+        flap: pfwdflap,
+        anneal: primers.pfwd,
+        full: fwdFull,
+        len: fwdFull.length,
+        annealLen: primers.pfwd.length,
+        gc: gcPercent(fwdFull),
+        tm: primers.tmf,
+        hasGcClamp: /[gc]$/i.test(primers.pfwd),
+        selfDimer: has3PrimeSelfDimer(fwdFull)
+      },
+      rev: {
+        name: revName,
+        flap: prevflap,
+        anneal: primers.prev,
+        full: revFull,
+        len: revFull.length,
+        annealLen: primers.prev.length,
+        gc: gcPercent(revFull),
+        tm: primers.tmr,
+        hasGcClamp: /[gc]$/i.test(primers.prev),
+        selfDimer: has3PrimeSelfDimer(revFull)
+      },
+      ta,
+      finalSeq,
+      finalMask,
+      fwdBindIndices,
+      revBindIndices,
+      insertGap
+    };
+  }
+
+  /* =========================================================================
+   * 3. BUILT-IN DEMO SEQUENCES (Clean synthetic demo templates, 600 bp & 900 bp)
+   * ========================================================================= */
+  const DEMO_SEQS = {
+    lacz: {
+      name: "Demo_pLacZ_Vector",
+      seq: (
+        "GCGCCCAATACGCAAACCGCCTCTCCCCGCGCGTTGGCCGATTCATTAATGCAGCTGGCACGACAGGTTTCCCGACTGGAAAGCGGGCAGTGAGCGCAACGCAATTAATGTGAGTTAGCTCACTCATTAGGCACCCCAGGCTTTACACTTTATGCTTCCGGCTCGTATGTTGTGTGGAATTGTGAGCGGATAACAATTTCACACAGGAAACAGCT" +
+        "ATGACCATGATTACGCCAAGCTTGCATGCCTGCAGGTCGACTCTAGAGGATCCCCGGGTACCGAGCTCGAATTCACTGGCCGTCGTTTTACAACGTCGTGACTGGGAAAACCCTGGCGTTACCCAACTTAATCGCCTTGCAGCACATCCCCCTTTCGCCAGCTGGCGTAATAGCGAAGAGGCCCGCACCGATCGCCCTTCCCAACAGTTGCGCAGCCTGAATGGCGAATGGCGCCTGATGCGGTATTTTCTCCTTACGCATCTGTGCGGTATTTCACACCGCATATGGTGCACTCTCAGTACAATCTGCTCTGATGCCGCATAGTTAAGCCAGCCCCGACACCCGCCAACACCCGCTGACGCGCCCTGACGGGCTTGTCTGCTCCCGGCATCCGCTTACAGACAAGCTGTGACCGTCTCCGGGAGCTGCATGTGTCAGAGGTTTTCACCGTCATCACCGAAACGCGCGAG"
+      ).slice(0, 600)
+    },
+    gfp: {
+      name: "Demo_pGFP_Expression",
+      seq: (
+        "TAATACGACTCACTATAGGGGAATTGTGAGCGGATAACAATTCCCCTCTAGAAATAATTTTGTTTAACTTTAAGAAGGAGATATACC" +
+        "ATGGGCAGCAGCCATCATCATCATCATCACAGCAGCGGCCTGGTGCCGCGCGGCAGCCATATGGTGAGCAAGGGCGAGGAGCTGTTCACCGGGGTGGTGCCCATCCTGGTCGAGCTGGACGGCGACGTAAACGGCCACAAGTTCAGCGTGTCCGGCGAGGGCGAGGGCGATGCCACCTACGGCAAGCTGACCCTGAAGTTCATCTGCACCACCGGCAAGCTGCCCGTGCCCTGGCCCACCCTCGTGACCACCCTGACCTACGGCGTGCAGTGCTTCAGCCGCTACCCCGACCACATGAAGCAGCACGACTTCTTCAKS"
+          .replace("KS", "CG") +
+        "TCCGCCATGCCCGAAGGCTACGTCCAGGAGCGCACCATCTTCTTCAAGGACGACGGCAACTACAAGACCCGCGCCGAGGTGAAGTTCGAGGGCGACACCCTGGTGAACCGCATCGAGCTGAAGGGCATCGACTTCAAGGAGGACGGCAACATCCTGGGGCACAAGCTGGAGTACAACTACAACAGCCACAACGTCTATATCATGGCCGACAAGCAGAAGAACGGCATCAAGGTGAACTTCAAGATCCGCCACAACATCGAGGACGGCAGCGTGCAGCTCGCCGACCACTACCAGCAGAACACCCCCATCGGCGACGGCCCCGTGCTGCTGCCCGACAACCACTACCTGAGCACCCAGTCCGCCCTGAGCAAAGACCCCAACGAGAAGCGCGATCACATGGTCCTGCTGGAGTTCGTGACCGCCGCCGGGATCACTCTCGGCATGGACGAGCTGTACAAGTAACTCGAGCACCACCACCACCACCACTGAGATCCGGCTGCTAACAAAGCCCGAAAGGAAGCTGAGTTGGCTGCTGCCACCGCTGAGCAATAACTAGCATAACCCCTTGGGGCCTCTAAACGGGTCTTGAGGGGTTTTTTG"
+      ).slice(0, 900)
+    }
+  };
+
+  /* =========================================================================
+   * 4. APPLICATION STATE
+   * ========================================================================= */
+  const state = {
+    lang: localStorage.getItem("sdm_lang") || "zh",
+    seq: null, // { name, wseq, topology }
+    op: "replace",
+    start1: null,
+    end1: null,
+    desired: "",
+    result: null,
+    searchTerm: "",
+    searchBoth: false,
+    searchMatches: [],
+    searchCursor: -1,
+    sixFrame: false,
+    isDragging: false,
+    dragAnchor: null,
+    opts: {
+      polyId: "q5-0",
+      ct: 500,
+      minLen: 18,
+      minTm: 55.0,
+      maxTm: 63.0,
+      pad: 10,
+      tmDisplay: "neb"
+    }
+  };
+
+  /* =========================================================================
+   * 5. HELPERS & DOM REFERENCES
+   * ========================================================================= */
+  const $ = (id) => document.getElementById(id);
+  const t = (key, params = {}) => {
+    let s = (I18N[state.lang] && I18N[state.lang][key]) || I18N.en[key] || key;
+    for (const [k, v] of Object.entries(params)) {
+      s = s.replaceAll(`{${k}}`, v);
+    }
+    return s;
+  };
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast(t("toastCopied"))).catch(() => fallbackCopy(text));
+    } else {
+      fallbackCopy(text);
+    }
+  }
+  function fallbackCopy(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+    showToast(t("toastCopied"));
+  }
+
+  function downloadFile(filename, content, mime = "text/plain;charset=utf-8") {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function formatFasta(name, seq) {
+    let out = `>${name}\n`;
+    for (let i = 0; i < seq.length; i += 60) {
+      out += seq.slice(i, i + 60) + "\n";
+    }
+    return out;
+  }
+
+  function formatTmDisplay(val) {
+    if (state.opts.tmDisplay === "exact") {
+      return { main: `${val.toFixed(1)}°C`, sub: "" };
+    }
+    const rounded = Math.round(val);
+    return { main: `${rounded}°C`, sub: `(${val.toFixed(1)}°C)` };
+  }
+
+  function parseInputSequence(rawText) {
+    const text = rawText.trim();
+    if (!text) return { name: "", seq: "", multiFastaCount: 0 };
+    // GenBank format detection (anchor ORIGIN to line start so FEATURES entries like rep_origin / ColE1 origin are never matched!)
+    if (/^LOCUS\s+/im.test(text) && /^ORIGIN\b/im.test(text)) {
+      const locusMatch = text.match(/^LOCUS\s+(\S+)/im);
+      const om = text.match(/^ORIGIN[^\r\n]*[\r\n]+/im);
+      const afterOrigin = om ? text.slice(om.index + om[0].length) : "";
+      const endPos = afterOrigin.search(/^\s*\/\//m);
+      const rawBody = endPos !== -1 ? afterOrigin.slice(0, endPos) : afterOrigin;
+      // Preserve non-ACGT IUPAC letters (e.g., N, R, Y) so validation catches ambiguous bases instead of silently causing frameshift
+      return { name: locusMatch ? locusMatch[1] : "GenBankSeq", seq: rawBody.replace(/[\s0-9]/g, "").toLowerCase(), multiFastaCount: 0 };
+    }
+    // FASTA format detection (detect Multi-FASTA)
+    if (/^>/.test(text)) {
+      const lines = text.split(/\r?\n/);
+      let headerCount = 0;
+      let name = "InputSeq";
+      const firstSeqLines = [];
+      for (const ln of lines) {
+        if (/^\s*>/.test(ln)) {
+          headerCount++;
+          if (headerCount === 1) {
+            const hdr = ln.replace(/^\s*>\s*/, "").trim();
+            name = hdr.split(/\s+/)[0] || "InputSeq";
+          }
+        } else if (headerCount === 1) {
+          firstSeqLines.push(ln);
+        }
+      }
+      return { name, seq: firstSeqLines.join("").replace(/[\s0-9]/g, "").toLowerCase(), multiFastaCount: headerCount };
+    }
+    // Raw text (strip whitespace and digits like numbered sequence copies)
+    const seq = text.replace(/[\s0-9]/g, "").toLowerCase();
+    return { name: "", seq, multiFastaCount: 0 };
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  }
+
+  /* =========================================================================
+   * 6. RENDERING FUNCTIONS
+   * ========================================================================= */
+  function applyI18n() {
+    document.documentElement.lang = state.lang === "zh" ? "zh-Hant" : "en";
+    document.title = state.lang === "zh"
+      ? "定點突變引子設計工具 | SDM Primer Designer"
+      : "SDM Primer Designer | Site-Directed Mutagenesis Tool";
+    $("langZh").classList.toggle("active", state.lang === "zh");
+    $("langEn").classList.toggle("active", state.lang === "en");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const key = el.getAttribute("data-i18n");
+      el.textContent = t(key);
+    });
+
+    updateOpUI();
+    updateSeqMeta();
+    updateActiveEnzymePill();
+    if (state.searchTerm && !state.searchMatches.length) {
+      $("findCount").textContent = t("noMatches");
+    }
+    renderWTPreview();
+    renderResults();
+    renderProtocolContent();
+    renderHelpContent();
+  }
+
+  function updateActiveEnzymePill() {
+    const poly = POLYMERASES[state.opts.polyId] || POLYMERASES["q5-0"];
+    $("activeEnzymePill").textContent = `${poly.short} · ${state.opts.ct} nM`;
+  }
+
+  function updateOpUI() {
+    document.querySelectorAll(".op-tab").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.op === state.op);
+    });
+    const hintKey = state.op === "replace" ? "hintReplace" : (state.op === "insert" ? "hintInsert" : "hintDelete");
+    $("opHint").textContent = t(hintKey);
+    $("desiredSeqWrap").style.display = state.op === "delete" ? "none" : "block";
+    $("btnAdjPair").style.display = state.op === "insert" ? "inline-flex" : "none";
+  }
+
+  function updateSeqMeta() {
+    const container = $("seqMetaPills");
+    if (!state.seq) {
+      container.innerHTML = `<span class="pill">${escapeHtml(t("noSeqLoaded"))}</span>`;
+      return;
+    }
+    const gc = gcPercent(state.seq.wseq).toFixed(1);
+    const topoLabel = state.seq.topology === "circular" ? t("topoBadgeCircular") : t("topoBadgeLinear");
+    container.innerHTML = `
+      <span class="pill pill-primary">${escapeHtml(state.seq.name)}</span>
+      <span class="pill">${state.seq.wseq.length.toLocaleString()} bp</span>
+      <span class="pill">${escapeHtml(t("gcBadge", { gc }))}</span>
+      <span class="pill pill-accent">${escapeHtml(topoLabel)}</span>
+    `;
+  }
+
+  function renderSequenceViewer() {
+    if (!state.seq) {
+      $("seqEmptyState").style.display = "block";
+      $("seqViewerWrap").style.display = "none";
+      $("seqToolbar").style.display = "none";
+      return;
+    }
+    $("seqEmptyState").style.display = "none";
+    $("seqViewerWrap").style.display = "block";
+    $("seqToolbar").style.display = "flex";
+
+    const wseq = state.seq.wseq.toUpperCase();
+    const rowLen = 50;
+    const canvas = $("seqCanvas");
+    const frag = document.createDocumentFragment();
+
+    for (let r = 0; r < wseq.length; r += rowLen) {
+      const row = document.createElement("div");
+      row.className = "seq-row";
+      const coord = document.createElement("span");
+      coord.className = "seq-coord";
+      coord.textContent = r + 1;
+      row.appendChild(coord);
+
+      const bases = document.createElement("span");
+      bases.className = "seq-bases";
+      const end = Math.min(r + rowLen, wseq.length);
+      for (let i = r; i < end; i++) {
+        const sp = document.createElement("span");
+        sp.className = "nt" + (((i - r + 1) % 10 === 0 && i !== end - 1) ? " grp-end" : "");
+        sp.dataset.idx = i;
+        sp.textContent = wseq[i];
+        bases.appendChild(sp);
+      }
+      row.appendChild(bases);
+      frag.appendChild(row);
+    }
+    canvas.innerHTML = "";
+    canvas.appendChild(frag);
+    refreshSequenceHighlights();
+  }
+
+  function refreshSequenceHighlights() {
+    if (!state.seq) return;
+    const l = state.seq.wseq.length;
+    const selSet = new Set();
+    if (state.start1 && state.end1) {
+      const s = state.start1 - 1;
+      const e = state.end1 - 1;
+      if (s >= 0 && e >= 0 && s < l && e < l) {
+        if (s <= e) {
+          for (let i = s; i <= e; i++) selSet.add(i);
+        } else if (state.seq.topology === "circular") {
+          for (let i = s; i < l; i++) selSet.add(i);
+          for (let i = 0; i <= e; i++) selSet.add(i);
+        }
+      }
+    }
+
+    const searchSet = new Set();
+    const searchActiveSet = new Set();
+    for (let mi = 0; mi < state.searchMatches.length; mi++) {
+      const m = state.searchMatches[mi];
+      const isCur = (mi === state.searchCursor);
+      for (let k = 0; k < m.len; k++) {
+        const idx = m.start + k;
+        const norm = (idx < l) ? idx : (state.seq.topology === "circular" ? (idx % l) : -1);
+        if (norm !== -1) {
+          searchSet.add(norm);
+          if (isCur) searchActiveSet.add(norm);
+        }
+      }
+    }
+
+    const fwdSet = (state.result && state.result.ok) ? state.result.fwdBindIndices : null;
+    const revSet = (state.result && state.result.ok) ? state.result.revBindIndices : null;
+
+    const nodes = $("seqCanvas").querySelectorAll(".nt");
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      const idx = i;
+      el.classList.toggle("is-sel", selSet.has(idx));
+      el.classList.toggle("is-search", searchSet.has(idx));
+      el.classList.toggle("is-search-active", searchActiveSet.has(idx));
+      el.classList.toggle("is-fwd", !!(fwdSet && fwdSet.has(idx)));
+      el.classList.toggle("is-rev", !!(revSet && revSet.has(idx)));
+    }
+  }
+
+  function renderWTPreview() {
+    const box = $("wtPreviewBox");
+    if (!state.seq || !state.start1 || !state.end1) {
+      box.style.display = "none";
+      return;
+    }
+    const wseq = state.seq.wseq.toUpperCase();
+    const l = wseq.length;
+    const s = state.start1 - 1;
+    const e = state.end1 - 1;
+    if (s < 0 || e < 0 || s >= l || e >= l || (state.seq.topology === "linear" && s > e)) {
+      box.style.display = "none";
+      return;
+    }
+    box.style.display = "block";
+    const desired = state.desired.replace(/\s+/g, "").toUpperCase();
+
+    if (state.op === "insert") {
+      $("wtPreviewLabel").textContent = t("wtFlankLabel");
+      $("wtLenBadge").textContent = `${state.start1} | ${state.end1}`;
+      $("wtSeqText").textContent = `5'- ...${wseq[s]} [ + ${desired || "?"} ] ${wseq[e]}... -3'`;
+      const gap = (s === e) ? 0 : ((e > s) ? (e - s - 1) : (l - s + e - 1));
+      const delta = desired.length - gap;
+      let diffHtml = "";
+      if (desired.length > 0) {
+        const dStr = (delta >= 0 ? "+" : "") + delta;
+        const inFrame = (Math.abs(delta) % 3 === 0);
+        diffHtml += `<span class="pill ${inFrame ? "pill-ok" : "pill-warn"}">${escapeHtml(t(inFrame ? "inFrame" : "frameShift", { d: dStr }))}</span>`;
+        if (desired.length % 3 === 0 && desired.length <= 60 && /^[ACGT]+$/.test(desired)) {
+          diffHtml += `<span class="pill pill-flap">AA: ${translateSeq(desired, 0)}</span>`;
+        }
+      }
+      $("mutDiffRow").innerHTML = diffHtml;
+    } else {
+      const wt = (s <= e) ? wseq.slice(s, e + 1) : (wseq.slice(s) + wseq.slice(0, e + 1));
+      $("wtPreviewLabel").textContent = t("wtSelectedLabel");
+      $("wtLenBadge").textContent = `${wt.length} nt (${state.start1}..${state.end1})`;
+      $("wtSeqText").textContent = wt.length > 80 ? wt.slice(0, 40) + " ... " + wt.slice(-20) : wt;
+
+      const delta = (state.op === "delete") ? -wt.length : (desired.length - wt.length);
+      const dStr = (delta >= 0 ? "+" : "") + delta;
+      const inFrame = (Math.abs(delta) % 3 === 0);
+      let diffHtml = "";
+      if (state.op === "delete" || desired.length > 0) {
+        diffHtml += `<span class="pill ${inFrame ? "pill-ok" : "pill-warn"}">${escapeHtml(t(inFrame ? "inFrame" : "frameShift", { d: dStr }))}</span>`;
+      }
+      if (state.op === "replace" && wt.length % 3 === 0 && desired.length % 3 === 0 && wt.length <= 36 && desired.length <= 36 && /^[ACGT]+$/.test(desired)) {
+        diffHtml += `<span class="pill pill-primary">AA: ${translateSeq(wt, 0)} → ${translateSeq(desired, 0)}</span>`;
+      }
+      $("mutDiffRow").innerHTML = diffHtml;
+    }
+  }
+
+  function renderResults() {
+    const res = state.result;
+    const hasOk = !!(res && res.ok);
+    $("btnCopyAllTsv").disabled = !hasOk;
+    $("btnDownloadOligos").disabled = !hasOk;
+    $("btnViewResultSeq").disabled = !hasOk;
+    $("btnViewSummary").disabled = !hasOk;
+
+    if (!res || res.incomplete) {
+      $("primersEmpty").style.display = "block";
+      $("primersContent").style.display = "none";
+      $("junctionEmpty").style.display = "block";
+      $("junctionContent").style.display = "none";
+      $("strategyText").textContent = t("strategyIdle");
+      return;
+    }
+
+    if (res.errorKey) {
+      $("primersEmpty").style.display = "none";
+      $("primersContent").style.display = "block";
+      $("primerTableBody").innerHTML = "";
+      $("taFootnote").textContent = "";
+      $("tmFormulaNote").textContent = "";
+      $("notesList").innerHTML = `<li class="note-item note-err">⚠ ${escapeHtml(t(res.errorKey, res.params || {}))}</li>`;
+      $("junctionEmpty").style.display = "block";
+      $("junctionContent").style.display = "none";
+      $("strategyText").textContent = t("strategyIdle");
+      return;
+    }
+
+    // Strategy text
+    $("strategyText").textContent = t(res.strategyKey, { pad: res.pad });
+
+    // Render Primer Table
+    $("primersEmpty").style.display = "none";
+    $("primersContent").style.display = "block";
+
+    const fwdSeqHtml = formatOligoHtml(res, "fwd");
+    const revSeqHtml = formatOligoHtml(res, "rev");
+    const tmFDisp = formatTmDisplay(res.fwd.tm);
+    const tmRDisp = formatTmDisplay(res.rev.tm);
+    const taDisp = formatTmDisplay(res.ta);
+
+    const tbody = $("primerTableBody");
+    tbody.innerHTML = `
+      <tr>
+        <td class="primer-name"><span class="primer-dir-badge dir-f">F</span>${escapeHtml(res.fwd.name)}</td>
+        <td class="oligo-seq">${fwdSeqHtml}</td>
+        <td class="num-cell">${res.fwd.len} nt</td>
+        <td class="num-cell">${res.fwd.annealLen} nt</td>
+        <td class="num-cell">${res.fwd.gc.toFixed(0)}%</td>
+        <td class="tm-cell">${tmFDisp.main}${tmFDisp.sub ? `<span class="exact-sub">${tmFDisp.sub}</span>` : ""}</td>
+        <td class="ta-cell" rowspan="2">${taDisp.main}${taDisp.sub ? `<span class="exact-sub">${taDisp.sub}</span>` : ""}</td>
+        <td><button class="btn btn-sm" type="button" data-copy-oligo="fwd">${escapeHtml(t("btnCopy"))}</button></td>
+      </tr>
+      <tr>
+        <td class="primer-name"><span class="primer-dir-badge dir-r">R</span>${escapeHtml(res.rev.name)}</td>
+        <td class="oligo-seq">${revSeqHtml}</td>
+        <td class="num-cell">${res.rev.len} nt</td>
+        <td class="num-cell">${res.rev.annealLen} nt</td>
+        <td class="num-cell">${res.rev.gc.toFixed(0)}%</td>
+        <td class="tm-cell">${tmRDisp.main}${tmRDisp.sub ? `<span class="exact-sub">${tmRDisp.sub}</span>` : ""}</td>
+        <td><button class="btn btn-sm" type="button" data-copy-oligo="rev">${escapeHtml(t("btnCopy"))}</button></td>
+      </tr>
+    `;
+
+    tbody.querySelectorAll("[data-copy-oligo]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const dir = btn.dataset.copyOligo;
+        copyText(dir === "fwd" ? res.fwd.full.toUpperCase() : res.rev.full.toUpperCase());
+      });
+    });
+
+    const poly = POLYMERASES[state.opts.polyId] || POLYMERASES["q5-0"];
+    $("taFootnote").textContent = `${t("taFootnote")} · ${t("seqCaseHint")}`;
+    $("tmFormulaNote").textContent = poly.method === 1 ? t("tmFormulaPhusion") : t("tmFormulaNote");
+
+    // Notes & quality diagnostics
+    const notes = buildNotes(res, poly);
+    $("notesList").innerHTML = notes.map(n => `<li class="note-item note-${n.type}">${n.icon} <span>${escapeHtml(n.text)}</span></li>`).join("");
+
+    // Render Junction & Translation
+    renderJunctionView(res);
+  }
+
+  function formatOligoHtml(res, dir) {
+    if (dir === "fwd") {
+      if (res.isInternalSub) {
+        const p = res.fwd.anneal;
+        const pad = res.pad;
+        const mlen = res.repseq.length;
+        return `<span class="oligo-anneal-f">${p.slice(0, pad).toUpperCase()}</span><span class="oligo-mut">${p.slice(pad, pad + mlen).toLowerCase()}</span><span class="oligo-anneal-f">${p.slice(pad + mlen).toUpperCase()}</span>`;
+      }
+      const flap = res.fwd.flap ? `<span class="oligo-flap-f">${res.fwd.flap.toLowerCase()}</span>` : "";
+      return `${flap}<span class="oligo-anneal-f">${res.fwd.anneal.toUpperCase()}</span>`;
+    } else {
+      const flap = res.rev.flap ? `<span class="oligo-flap-r">${res.rev.flap.toLowerCase()}</span>` : "";
+      return `${flap}<span class="oligo-anneal-r">${res.rev.anneal.toUpperCase()}</span>`;
+    }
+  }
+
+  function buildNotes(res, poly) {
+    const notes = [];
+    if (res.op === "replace" && res.wtSelected.toLowerCase() === res.repseq.toLowerCase()) {
+      notes.push({ type: "warn", icon: "⚠", text: t("sameSeqWarn") });
+    }
+    if (res.insertGap > 0) {
+      notes.push({ type: "warn", icon: "⚠", text: t("warnInsertGap", { g: res.insertGap, s: state.start1, e: state.end1 }) });
+    }
+    if (res.fwd.len > 100 || res.rev.len > 100) {
+      notes.push({ type: "err", icon: "✖", text: t("errPrimerOver100", { f: res.fwd.len, r: res.rev.len }) });
+    } else if (res.fwd.len > 60 || res.rev.len > 60) {
+      notes.push({ type: "warn", icon: "★", text: t("notePagePurify", { f: res.fwd.len, r: res.rev.len }) });
+    }
+    const tmDiff = Math.abs(res.fwd.tm - res.rev.tm);
+    if (tmDiff > 5.0) {
+      notes.push({ type: "warn", icon: "⚠", text: t("noteTmDiff", { d: tmDiff.toFixed(1) }) });
+    }
+    if (res.ta < 50) {
+      notes.push({ type: "warn", icon: "⚠", text: t("noteLowTa", { ta: res.ta.toFixed(1) }) });
+    } else if (res.ta >= poly.maxTa) {
+      notes.push({ type: "info", icon: "ℹ", text: t("noteMaxTa", { ta: poly.maxTa }) });
+    }
+    if (res.fwd.hasGcClamp && res.rev.hasGcClamp) {
+      notes.push({ type: "ok", icon: "✓", text: t("noteGcClampOk") });
+    } else {
+      const missing = [];
+      if (!res.fwd.hasGcClamp) missing.push("Forward");
+      if (!res.rev.hasGcClamp) missing.push("Reverse");
+      notes.push({ type: "info", icon: "ℹ", text: t("noteGcClampWarn", { which: missing.join(" & ") }) });
+    }
+    if (res.fwd.selfDimer || res.rev.selfDimer) {
+      const sd = [];
+      if (res.fwd.selfDimer) sd.push("Forward");
+      if (res.rev.selfDimer) sd.push("Reverse");
+      notes.push({ type: "warn", icon: "⚠", text: t("noteSelfDimer", { which: sd.join(" & ") }) });
+    }
+    if (poly.method === 1 && res.isInternalSub) {
+      notes.push({ type: "info", icon: "ℹ", text: t("notePhusionSub") });
+    }
+    return notes;
+  }
+
+  function renderJunctionView(res) {
+    $("junctionEmpty").style.display = "none";
+    $("junctionContent").style.display = "block";
+
+    const topLeft = revcomp(res.rev.anneal).toUpperCase();
+    const topLeftFlap = revcomp(res.rev.flap).toLowerCase();
+    const topRightFlap = res.fwd.flap.toLowerCase();
+    const topRight = res.fwd.anneal.toUpperCase();
+    const fullTop = (topLeft + topLeftFlap + topRightFlap + topRight).toUpperCase();
+    const fullBotRc = revcomp(fullTop);
+
+    const revLen = topLeft.length + topLeftFlap.length;
+    const fwdLen = topRightFlap.length + topRight.length;
+
+    // Strand-specific arrows: Forward (red) over top right, Reverse (blue) under bottom left
+    const fwdArrowStr = fwdLen >= 5 ? "5'" + "─".repeat(fwdLen - 5) + "→3'" : "5'→";
+    const revArrowStr = revLen >= 5 ? "3'←" + "─".repeat(revLen - 5) + "5'" : "←5'";
+    const fwdArrowLine = `<div class="j-line"><span class="j-frame-label">Fwd</span>${" ".repeat(revLen)}<span class="j-arrow-f">${escapeHtml(fwdArrowStr)}</span></div>`;
+    const revArrowLine = `<div class="j-line"><span class="j-frame-label">Rev</span><span class="j-arrow-r">${escapeHtml(revArrowStr)}</span></div>`;
+
+    // Forward 3 frames (+3, +2, +1 above DNA)
+    const fwdFrames = [];
+    for (let f = 2; f >= 0; f--) {
+      const aa = translateSeq(fullTop, f);
+      const spaced = " ".repeat(f + 1) + aa.split("").join("  ");
+      fwdFrames.push(`<div class="j-line j-frame"><span class="j-frame-label">+${f + 1}</span>${escapeHtml(spaced)}</div>`);
+    }
+
+    // Top DNA strand (5'->3'): Left is neutral template (opposite Rev), Right is RED Forward primer
+    let topHtml = `<span class="j-template">${topLeft}</span>`;
+    if (topLeftFlap) topHtml += `<span class="j-template-low">${topLeftFlap}</span>`;
+    if (topRightFlap) topHtml += `<span class="j-fwd-flap">${topRightFlap}</span>`;
+    if (res.isInternalSub) {
+      const p = res.pad, ml = res.repseq.length;
+      topHtml += `<span class="j-fwd-anneal">${topRight.slice(0, p)}</span><span class="j-mut-base">${topRight.slice(p, p + ml).toLowerCase()}</span><span class="j-fwd-anneal">${topRight.slice(p + ml)}</span>`;
+    } else {
+      topHtml += `<span class="j-fwd-anneal">${topRight}</span>`;
+    }
+
+    // Bottom DNA strand (3'<-5'): Left is BLUE Reverse primer, Right is neutral template (opposite Fwd)
+    let botHtml = `<span class="j-rev-anneal">${rev(res.rev.anneal).toUpperCase()}</span>`;
+    if (res.rev.flap) botHtml += `<span class="j-rev-flap">${rev(res.rev.flap).toLowerCase()}</span>`;
+    if (res.fwd.flap) botHtml += `<span class="j-template-low">${comp(res.fwd.flap).toLowerCase()}</span>`;
+    if (res.isInternalSub) {
+      const p = res.pad, ml = res.repseq.length;
+      const botFwdComp = comp(res.fwd.anneal);
+      botHtml += `<span class="j-template">${botFwdComp.slice(0, p).toUpperCase()}</span><span class="j-template-low">${botFwdComp.slice(p, p + ml).toLowerCase()}</span><span class="j-template">${botFwdComp.slice(p + ml).toUpperCase()}</span>`;
+    } else {
+      botHtml += `<span class="j-template">${comp(res.fwd.anneal).toUpperCase()}</span>`;
+    }
+
+    // Reverse 3 frames (-1, -2, -3)
+    const revFrames = [];
+    if (state.sixFrame) {
+      for (let f = 0; f < 3; f++) {
+        const aa = translateSeq(fullBotRc, f);
+        let spaced = " ".repeat(f + 1) + aa.split("").join("  ");
+        if (spaced.length < fullTop.length) spaced += " ".repeat(fullTop.length - spaced.length);
+        const reversed = spaced.slice(0, fullTop.length).split("").reverse().join("");
+        revFrames.push(`<div class="j-line j-frame"><span class="j-frame-label">-${f + 1}</span>${escapeHtml(reversed)}</div>`);
+      }
+    }
+
+    $("junctionView").innerHTML = `
+      ${fwdArrowLine}
+      ${fwdFrames.join("")}
+      <div class="j-line"><span class="j-frame-label">5'→3'</span>${topHtml}</div>
+      <div class="j-line"><span class="j-frame-label">3'←5'</span>${botHtml}</div>
+      ${revFrames.join("")}
+      ${revArrowLine}
+    `;
+  }
+
+  function renderProtocolContent() {
+    const hasRes = !!(state.result && state.result.ok);
+    const poly = POLYMERASES[state.opts.polyId] || POLYMERASES["q5-0"];
+    const isQ5 = (state.opts.polyId === "q5-0" || state.opts.polyId === "q5hs-0");
+    const taVal = hasRes ? (state.opts.tmDisplay === "exact" ? state.result.ta.toFixed(1) : String(Math.round(state.result.ta))) : "50–72";
+    const plasmidLen = hasRes ? state.result.finalSeq.length : (state.seq ? state.seq.wseq.length : 3000);
+    const extSec = Math.max(30, Math.ceil((plasmidLen / 1000) * 30));
+    const extStr = extSec >= 60 ? `${Math.floor(extSec / 60)} min ${extSec % 60} s` : `${extSec} s`;
+
+    const nonQ5BannerZh = !isQ5
+      ? `<div class="note-item note-warn" style="display:flex;margin-bottom:10px;">⚠ <span><strong>非 Q5 聚合酶提醒：</strong>您目前於「參數設定」選擇的是 <strong>${escapeHtml(poly.name)}</strong>（引子 ${state.opts.ct} nM），下方顯示的建議退火溫度 Ta (${taVal}°C) 係依該聚合酶計算，而非 Q5 參數；PCR 試劑配比與變性／延伸條件請改依所選聚合酶說明書調整。</span></div>`
+      : "";
+    const nonQ5BannerEn = !isQ5
+      ? `<div class="note-item note-warn" style="display:flex;margin-bottom:10px;">⚠ <span><strong>Non-Q5 Polymerase Active:</strong> You currently selected <strong>${escapeHtml(poly.name)}</strong> (${state.opts.ct} nM primers). The Ta (${taVal}°C) shown below was calculated for that polymerase rather than Q5; adjust PCR master mix and cycling conditions to match your polymerase.</span></div>`
+      : "";
+
+    if (state.lang === "zh") {
+      $("protocolBody").innerHTML = `
+        ${nonQ5BannerZh}
+        <p style="margin-top:0;color:var(--text-muted);">以下依據 <strong>NEB Q5® Site-Directed Mutagenesis Kit (E0554)</strong> 標準流程，並已自動帶入您目前設計之 <strong>建議退火溫度 Ta</strong> 與依質體長度估算之 <strong>延伸時間</strong>（30 秒/kb）。</p>
+        <h4 style="color:var(--primary);margin:14px 0 6px;">步驟一：指數擴增 PCR (Exponential Amplification)</h4>
+        <table class="proto-table">
+          <thead><tr><th>反應試劑 (Component)</th><th>25 µL 體系</th><th>最終濃度</th></tr></thead>
+          <tbody>
+            <tr><td>Q5 Hot Start High-Fidelity 2X Master Mix</td><td>12.5 µL</td><td>1X</td></tr>
+            <tr><td>10 µM Forward Primer ${hasRes ? `<code>(${escapeHtml(state.result.fwd.name)})</code>` : ""}</td><td>1.25 µL</td><td>0.5 µM (500 nM)</td></tr>
+            <tr><td>10 µM Reverse Primer ${hasRes ? `<code>(${escapeHtml(state.result.rev.name)})</code>` : ""}</td><td>1.25 µL</td><td>0.5 µM (500 nM)</td></tr>
+            <tr><td>Template DNA (1–25 ng/µL)</td><td>1 µL</td><td>1–25 ng</td></tr>
+            <tr><td>Nuclease-free Water</td><td>9.0 µL</td><td>—</td></tr>
+          </tbody>
+        </table>
+        <table class="proto-table">
+          <thead><tr><th>步驟 (Step)</th><th>溫度 (Temp)</th><th>時間 (Time)</th></tr></thead>
+          <tbody>
+            <tr><td>Initial Denaturation (初次變性)</td><td>98°C</td><td>30 s</td></tr>
+            <tr><td><strong>25 Cycles：</strong>Denaturation (變性)</td><td>98°C</td><td>10 s</td></tr>
+            <tr class="proto-highlight"><td><strong>25 Cycles：</strong>Annealing (退火 · 本次計算值)</td><td>${taVal}°C</td><td>10–30 s</td></tr>
+            <tr class="proto-highlight"><td><strong>25 Cycles：</strong>Extension (延伸 · 預估 ${(plasmidLen/1000).toFixed(2)} kb)</td><td>72°C</td><td>${extStr} (20–30 s/kb)</td></tr>
+            <tr><td>Final Extension (最終延伸)</td><td>72°C</td><td>2 min</td></tr>
+            <tr><td>Hold (保存)</td><td>4–10°C</td><td>∞</td></tr>
+          </tbody>
+        </table>
+
+        <h4 style="color:var(--primary);margin:14px 0 6px;">步驟二：KLD 酵素處理 (磷酸化、接合與 DpnI 切除模板)</h4>
+        <table class="proto-table">
+          <thead><tr><th>反應試劑</th><th>10 µL 體系</th><th>最終濃度</th></tr></thead>
+          <tbody>
+            <tr><td>步驟一 PCR 產物</td><td>1 µL</td><td>—</td></tr>
+            <tr><td>2X KLD Reaction Buffer</td><td>5 µL</td><td>1X</td></tr>
+            <tr><td>10X KLD Enzyme Mix (Kinase, Ligase, DpnI)</td><td>1 µL</td><td>1X</td></tr>
+            <tr><td>Nuclease-free Water</td><td>3 µL</td><td>—</td></tr>
+          </tbody>
+        </table>
+        <p style="font-size:13px;">溫和吹打混勻後，於<strong>室溫反應 5 分鐘</strong>（若為大片段缺失或高難度模板，可延長至 15–30 分鐘）。</p>
+
+        <h4 style="color:var(--primary);margin:14px 0 6px;">步驟三：勝任細胞轉形 (Transformation)</h4>
+        <ol style="font-size:13px;padding-left:20px;">
+          <li>取 50 µL 冰上解凍之高效率勝任細胞（如 NEB 5-alpha），加入 <strong>5 µL KLD 反應液</strong>，輕彈管壁混勻（切勿 Vortex）。</li>
+          <li>冰上靜置 30 分鐘。</li>
+          <li><strong>42°C 水浴熱休克 30 秒</strong>（不可搖晃），隨即置回冰上 5 分鐘。</li>
+          <li>加入 950 µL 室溫 SOC 培養液，37°C、250 rpm 震盪復甦 1 小時。</li>
+          <li>取 40–100 µL 塗盤於含適當抗生素之培養基，37°C 過夜培養後挑菌定序確認突變。</li>
+        </ol>
+      `;
+    } else {
+      $("protocolBody").innerHTML = `
+        ${nonQ5BannerEn}
+        <p style="margin-top:0;color:var(--text-muted);">Standard <strong>NEB Q5® Site-Directed Mutagenesis Kit (E0554)</strong> protocol dynamically customized with your calculated <strong>Annealing Temperature (Ta)</strong> and estimated <strong>Extension Time</strong> (30 s/kb).</p>
+        <h4 style="color:var(--primary);margin:14px 0 6px;">Step I: Exponential Amplification (PCR)</h4>
+        <table class="proto-table">
+          <thead><tr><th>Component</th><th>25 µL Reaction</th><th>Final Conc.</th></tr></thead>
+          <tbody>
+            <tr><td>Q5 Hot Start High-Fidelity 2X Master Mix</td><td>12.5 µL</td><td>1X</td></tr>
+            <tr><td>10 µM Forward Primer ${hasRes ? `<code>(${escapeHtml(state.result.fwd.name)})</code>` : ""}</td><td>1.25 µL</td><td>0.5 µM (500 nM)</td></tr>
+            <tr><td>10 µM Reverse Primer ${hasRes ? `<code>(${escapeHtml(state.result.rev.name)})</code>` : ""}</td><td>1.25 µL</td><td>0.5 µM (500 nM)</td></tr>
+            <tr><td>Template DNA (1–25 ng/µL)</td><td>1 µL</td><td>1–25 ng</td></tr>
+            <tr><td>Nuclease-free Water</td><td>9.0 µL</td><td>—</td></tr>
+          </tbody>
+        </table>
+        <table class="proto-table">
+          <thead><tr><th>Step</th><th>Temp</th><th>Time</th></tr></thead>
+          <tbody>
+            <tr><td>Initial Denaturation</td><td>98°C</td><td>30 s</td></tr>
+            <tr><td><strong>25 Cycles:</strong> Denaturation</td><td>98°C</td><td>10 s</td></tr>
+            <tr class="proto-highlight"><td><strong>25 Cycles:</strong> Annealing (Calculated Ta)</td><td>${taVal}°C</td><td>10–30 s</td></tr>
+            <tr class="proto-highlight"><td><strong>25 Cycles:</strong> Extension (~${(plasmidLen/1000).toFixed(2)} kb)</td><td>72°C</td><td>${extStr} (20–30 s/kb)</td></tr>
+            <tr><td>Final Extension</td><td>72°C</td><td>2 min</td></tr>
+            <tr><td>Hold</td><td>4–10°C</td><td>∞</td></tr>
+          </tbody>
+        </table>
+
+        <h4 style="color:var(--primary);margin:14px 0 6px;">Step II: Kinase, Ligase & DpnI (KLD) Treatment</h4>
+        <table class="proto-table">
+          <thead><tr><th>Component</th><th>10 µL Reaction</th><th>Final Conc.</th></tr></thead>
+          <tbody>
+            <tr><td>PCR Product</td><td>1 µL</td><td>—</td></tr>
+            <tr><td>2X KLD Reaction Buffer</td><td>5 µL</td><td>1X</td></tr>
+            <tr><td>10X KLD Enzyme Mix</td><td>1 µL</td><td>1X</td></tr>
+            <tr><td>Nuclease-free Water</td><td>3 µL</td><td>—</td></tr>
+          </tbody>
+        </table>
+        <p style="font-size:13px;">Mix gently by pipetting up and down and incubate at <strong>room temperature for 5 minutes</strong>.</p>
+
+        <h4 style="color:var(--primary);margin:14px 0 6px;">Step III: Transformation</h4>
+        <ol style="font-size:13px;padding-left:20px;">
+          <li>Add <strong>5 µL of KLD mix</strong> to 50 µL thawed NEB 5-alpha competent <em>E. coli</em> cells; flick gently to mix.</li>
+          <li>Incubate on ice for 30 minutes.</li>
+          <li><strong>Heat shock at 42°C for 30 seconds</strong> without mixing, then return to ice for 5 minutes.</li>
+          <li>Add 950 µL room-temperature SOC and incubate at 37°C for 60 minutes with shaking (250 rpm).</li>
+          <li>Spread 40–100 µL onto appropriate selection plate and incubate overnight at 37°C.</li>
+        </ol>
+      `;
+    }
+  }
+
+  function renderHelpContent() {
+    if (state.lang === "zh") {
+      $("helpBody").innerHTML = `
+        <h4 style="color:var(--primary);margin-top:0;">1. 什麼是 Q5 定點突變 (Back-to-Back SDM)？</h4>
+        <p>傳統 QuikChange 使用「完全重疊」的互補引子，容易產生引子二聚體且擴增為線性；<strong>NEB Q5 SDM</strong> 採用<strong>非重疊背對背（Back-to-Back）引子</strong>進行指數型全質體 PCR 擴增，再以 KLD 混合液（激酶、接合酶與 DpnI）快速環化並切除甲基化野生型模板，可輕鬆達成點突變、大片段插入與缺失。</p>
+        <h4 style="color:var(--primary);">2. 三種突變類型與引子自動設計邏輯</h4>
+        <table class="proto-table">
+          <thead><tr><th>突變類型</th><th>條件</th><th>引子結構與演算法</th></tr></thead>
+          <tbody>
+            <tr><td><strong>置換 (Substitution)</strong></td><td>原序列 ≤6 nt 且 目標 ≤6 nt</td><td>Forward 引子採「內部錯配」設計：5' 端保留 10 nt 互補錨定區 + 突變鹼基（小寫）+ 3' 結合區；使用 Needleman-Wunsch 比對與 SantaLucia 錯配/內環/凸起熱力學精準計算 Tm。</td></tr>
+            <tr><td><strong>置換 (Substitution)</strong></td><td>原序列 >6 nt 或 目標 >6 nt</td><td>背對背完美結合於兩側骨架，將目標序列平分置於 Reverse 5' 端（前半反向互補）與 Forward 5' 端（後半）。</td></tr>
+            <tr><td><strong>插入 (Insertion)</strong></td><td>插入 ≤6 nt</td><td>選取插入點兩側相鄰 2 個鹼基；完整插入序列加於 Forward 引子 5' 延伸尾。</td></tr>
+            <tr><td><strong>插入 (Insertion)</strong></td><td>插入 >6 nt</td><td>將插入序列平均分配於 Reverse（前半反向互補）與 Forward（後半）的 5' 端，避免單條引子過長。</td></tr>
+            <tr><td><strong>缺失 (Deletion)</strong></td><td>任意長度（兩側須留 ≥50 bp）</td><td>Forward 與 Reverse 引子直接結合於欲刪除區間之外側，PCR 擴增時跳過該段序列。</td></tr>
+          </tbody>
+        </table>
+        <h4 style="color:var(--primary);">3. 熱力學 Tm 與建議退火溫度 Ta 規則</h4>
+        <ul style="padding-left:20px;">
+          <li><strong>Tm 演算法</strong>：採用 <strong>SantaLucia (1998)</strong> 近鄰法熱力學參數（含 176 組完美配對、單錯配、端點垂懸及 Loop/Bulge 懲罰）與 <strong>Owczarzy (2004)</strong> 鹽濃度校正。</li>
+          <li><strong>3' G/C Clamp 最佳化</strong>：引子結合區起始至少 18 nt 且 Tm ≥ 55°C，若 3' 端非 G/C 則在 Tm &lt; 63°C 內自動延伸至 G/C 結尾，並平衡兩引子 ΔTm ≤ 5°C。</li>
+          <li><strong>建議 Ta</strong>：Q5 系統採用 <code>Ta = min(Tm_F, Tm_R) + 1°C</code>（上限 72°C）。</li>
+          <li><strong>純化建議</strong>：單條引子總長超過 60 nt 時建議採用 PAGE 純化；總長上限為 100 nt。</li>
+        </ul>
+      `;
+    } else {
+      $("helpBody").innerHTML = `
+        <h4 style="color:var(--primary);margin-top:0;">1. How Q5 Site-Directed Mutagenesis Works</h4>
+        <p>Unlike overlapping primer methods, <strong>Q5 Site-Directed Mutagenesis (SDM)</strong> uses <strong>non-overlapping, back-to-back primers</strong> for exponential whole-plasmid PCR amplification, followed by a 5-minute KLD (Kinase, Ligase, DpnI) reaction to circularize the mutated PCR product and digest the methylated wild-type template.</p>
+        <h4 style="color:var(--primary);">2. Primer Design Strategies by Mutagenesis Type</h4>
+        <table class="proto-table">
+          <thead><tr><th>Mode</th><th>Condition</th><th>Primer Design Logic</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Substitution</strong></td><td>WT ≤6 nt AND Desired ≤6 nt</td><td>Internal-mismatch Forward primer with a 10 nt 5' anchor, lowercase mutation in the middle, and mismatch-aware SantaLucia Tm (aligned via Needleman-Wunsch). Reverse primer binds immediately upstream.</td></tr>
+            <tr><td><strong>Substitution</strong></td><td>WT >6 nt OR Desired >6 nt</td><td>Back-to-back primers anneal outside the replaced region; desired sequence is split evenly between Reverse 5' overhang (first half, rev-comp) and Forward 5' overhang (second half).</td></tr>
+            <tr><td><strong>Insertion</strong></td><td>Desired ≤6 nt</td><td>Select the 2 adjacent bases flanking the insertion site. The entire insert is appended to the 5' end of the Forward primer.</td></tr>
+            <tr><td><strong>Insertion</strong></td><td>Desired >6 nt</td><td>The insert is split evenly across Reverse 5' tail (first half, rev-comp) and Forward 5' tail (second half) to keep total oligo lengths shorter.</td></tr>
+            <tr><td><strong>Deletion</strong></td><td>Any length (≥50 bp flanks)</td><td>Forward and Reverse primers anneal directly outside the excluded range, omitting the deleted sequence during PCR.</td></tr>
+          </tbody>
+        </table>
+        <h4 style="color:var(--primary);">3. Thermodynamic Tm & Recommended Ta</h4>
+        <ul style="padding-left:20px;">
+          <li><strong>Tm Model</strong>: Exact <strong>SantaLucia (1998)</strong> nearest-neighbor parameters (including all 176 WC, single-mismatch, dangling-end, internal-loop, and bulge terms) with <strong>Owczarzy (2004)</strong> salt correction (150 mM eq., 500 nM primers for Q5).</li>
+          <li><strong>3' G/C Clamp & Balancing</strong>: Starts at ≥18 nt and Tm ≥55°C, extends up to 63°C for a 3' G/C clamp, and balances the pair within ΔTm ≤ 5°C.</li>
+          <li><strong>Recommended Ta</strong>: For Q5 / Q5 Hot Start, <code>Ta = min(Tm_F, Tm_R) + 1°C</code> (capped at 72°C).</li>
+          <li><strong>Oligo Purification</strong>: PAGE purification is strongly recommended for primers >60 nt; synthesis cap is 100 nt.</li>
+        </ul>
+      `;
+    }
+  }
+
+  /* =========================================================================
+   * 7. CORE RECALCULATION PIPELINE
+   * ========================================================================= */
+  function recalculate() {
+    if (!state.seq || state.start1 === null || state.end1 === null) {
+      state.result = null;
+      renderWTPreview();
+      renderResults();
+      refreshSequenceHighlights();
+      return;
+    }
+
+    state.result = designSDM({
+      wseq: state.seq.wseq,
+      sname: state.seq.name,
+      topology: state.seq.topology,
+      op: state.op,
+      start1: state.start1,
+      end1: state.end1,
+      desiredRaw: state.desired,
+      opts: state.opts
+    });
+
+    renderWTPreview();
+    renderResults();
+    refreshSequenceHighlights();
+    renderProtocolContent();
+  }
+
+  function loadSequenceObject(name, wseq, topology) {
+    state.seq = { name: name || "InputSeq", wseq: wseq.toLowerCase(), topology: topology || "circular" };
+    state.start1 = null;
+    state.end1 = null;
+    state.desired = "";
+    state.result = null;
+    state.searchTerm = "";
+    state.searchMatches = [];
+    state.searchCursor = -1;
+
+    $("selStart").value = "";
+    $("selEnd").value = "";
+    $("selStart").max = wseq.length;
+    $("selEnd").max = wseq.length;
+    $("repSeq").value = "";
+    $("repSeqCounter").textContent = "0 / 100 nt";
+    $("pepTagSelect").value = "";
+    $("findInput").value = "";
+    $("findCount").textContent = "";
+
+    updateSeqMeta();
+    renderSequenceViewer();
+    renderWTPreview();
+    renderResults();
+    renderProtocolContent();
+    showToast(t("toastSeqLoaded", { name: state.seq.name, len: wseq.length }));
+  }
+
+  /* =========================================================================
+   * 8. INTERACTIVE SEQUENCE DRAG SELECTION & SEARCH
+   * ========================================================================= */
+  function setupSequenceInteraction() {
+    const canvas = $("seqCanvas");
+    const tip = $("ntTooltip");
+
+    const hideTip = () => { tip.style.display = "none"; };
+    const showTipForEl = (el, text) => {
+      const rect = el.getBoundingClientRect();
+      tip.textContent = text;
+      tip.style.left = `${rect.left + rect.width / 2}px`;
+      tip.style.top = `${rect.top - 6}px`;
+      tip.style.display = "block";
+    };
+
+    const getTargetFromEvent = (e) => e.target.closest(".nt");
+
+    canvas.addEventListener("mousemove", (e) => {
+      const target = getTargetFromEvent(e);
+      if (target && state.seq) {
+        const idx = parseInt(target.dataset.idx, 10);
+        const pos = idx + 1;
+        const base = state.seq.wseq[idx].toUpperCase();
+        $("hoverCoord").textContent = `Pos: ${pos} (${base})`;
+        if (state.isDragging && state.dragAnchor !== null) {
+          // In Insertion mode, returning to anchor base restores the clean adjacent flanking pair (fixes both 1px wiggle and drag-out-then-drag-back)
+          if (state.op === "insert" && idx === state.dragAnchor) {
+            const l = state.seq.wseq.length;
+            let sAdj, eAdj;
+            if (idx + 1 < l) { sAdj = idx + 1; eAdj = idx + 2; }
+            else if (state.seq.topology === "circular") { sAdj = l; eAdj = 1; }
+            else { sAdj = Math.max(1, l - 1); eAdj = l; }
+            if (state.start1 !== sAdj || state.end1 !== eAdj) {
+              state.start1 = sAdj; state.end1 = eAdj;
+              $("selStart").value = sAdj; $("selEnd").value = eAdj;
+              refreshSequenceHighlights();
+              renderWTPreview();
+            }
+            showTipForEl(target, `${state.start1} | ${state.end1}`);
+            return;
+          }
+          const s = Math.min(state.dragAnchor, idx) + 1;
+          const en = Math.max(state.dragAnchor, idx) + 1;
+          state.start1 = s;
+          state.end1 = en;
+          $("selStart").value = s;
+          $("selEnd").value = en;
+          refreshSequenceHighlights();
+          renderWTPreview();
+          showTipForEl(target, `${s}–${en} (${en - s + 1} nt)`);
+        } else {
+          showTipForEl(target, `${pos} (${base})`);
+        }
+      } else {
+        hideTip();
+      }
+    });
+
+    canvas.addEventListener("mouseleave", hideTip);
+    canvas.addEventListener("scroll", hideTip);
+
+    canvas.addEventListener("mousedown", (e) => {
+      const target = getTargetFromEvent(e);
+      if (!target) return;
+      const idx = parseInt(target.dataset.idx, 10);
+      const l = state.seq.wseq.length;
+      state.isDragging = true;
+      state.dragAnchor = idx;
+      if (state.op === "insert") {
+        if (idx + 1 < l) {
+          state.start1 = idx + 1;
+          state.end1 = idx + 2;
+        } else if (state.seq.topology === "circular") {
+          state.start1 = l;
+          state.end1 = 1;
+        } else {
+          state.start1 = Math.max(1, l - 1);
+          state.end1 = l;
+        }
+      } else {
+        state.start1 = idx + 1;
+        state.end1 = idx + 1;
+      }
+      $("selStart").value = state.start1;
+      $("selEnd").value = state.end1;
+      refreshSequenceHighlights();
+      renderWTPreview();
+      showTipForEl(target, state.op === "insert" ? `${state.start1} | ${state.end1}` : `${state.start1} (${state.seq.wseq[idx].toUpperCase()})`);
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (state.isDragging) {
+        state.isDragging = false;
+        state.dragAnchor = null;
+        recalculate();
+      }
+    });
+  }
+
+  function runSearch() {
+    if (!state.seq) return;
+    const term = $("findInput").value.trim().toLowerCase().replace(/\s+/g, "");
+    state.searchTerm = term;
+    state.searchMatches = [];
+    state.searchCursor = -1;
+
+    if (!term || /[^acgt]/i.test(term)) {
+      $("findCount").textContent = term ? t("noMatches") : "";
+      refreshSequenceHighlights();
+      return;
+    }
+
+    const wseq = state.seq.wseq;
+    const l = wseq.length;
+    const isCirc = state.seq.topology === "circular";
+    const searchStr = (isCirc && term.length > 1) ? (wseq + wseq.slice(0, term.length - 1)) : wseq;
+    const seenStarts = new Set();
+    const findAll = (needle) => {
+      let pos = 0;
+      while ((pos = searchStr.indexOf(needle, pos)) !== -1) {
+        if (pos >= l) break;
+        if (!seenStarts.has(pos)) {
+          seenStarts.add(pos);
+          state.searchMatches.push({ start: pos, len: needle.length });
+        }
+        pos += 1;
+      }
+    };
+    findAll(term);
+    if (state.searchBoth) {
+      const rc = revcomp(term);
+      if (rc !== term) findAll(rc);
+    }
+    state.searchMatches.sort((a, b) => a.start - b.start);
+
+    if (state.searchMatches.length > 0) {
+      state.searchCursor = 0;
+      $("findCount").textContent = `1 / ${state.searchMatches.length}`;
+      scrollToIndex(state.searchMatches[0].start);
+    } else {
+      $("findCount").textContent = t("noMatches");
+    }
+    refreshSequenceHighlights();
+  }
+
+  function scrollToIndex(idx) {
+    const node = $("seqCanvas").querySelector(`.nt[data-idx="${idx}"]`);
+    if (node) node.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  /* =========================================================================
+   * 9. EXPORTS & MODALS
+   * ========================================================================= */
+  function buildOligoTsv() {
+    const res = state.result;
+    if (!res || !res.ok) return "";
+    const ta = state.opts.tmDisplay === "exact" ? res.ta.toFixed(1) : String(Math.round(res.ta));
+    const tmf = state.opts.tmDisplay === "exact" ? res.fwd.tm.toFixed(1) : String(Math.round(res.fwd.tm));
+    const tmr = state.opts.tmDisplay === "exact" ? res.rev.tm.toFixed(1) : String(Math.round(res.rev.tm));
+    return [
+      "Name\tSequence (5'-3')\tLength\tGC%\tTm(C)\tTa(C)",
+      `${res.fwd.name}\t${res.fwd.full.toUpperCase()}\t${res.fwd.len}\t${res.fwd.gc.toFixed(0)}\t${tmf}\t${ta}`,
+      `${res.rev.name}\t${res.rev.full.toUpperCase()}\t${res.rev.len}\t${res.rev.gc.toFixed(0)}\t${tmr}\t${ta}`
+    ].join("\n");
+  }
+
+  function openModal(id) { $(id).classList.add("open"); }
+  function closeModal(id) {
+    $(id).classList.remove("open");
+    $(id).classList.remove("print-active");
+    document.body.classList.remove("printing-modal");
+  }
+
+  function openResultSeqModal() {
+    const res = state.result;
+    if (!res || !res.ok) return;
+    const seq = res.finalSeq;
+    const mask = res.finalMask;
+    const delta = seq.length - state.seq.wseq.length;
+    const dStr = (delta >= 0 ? "+" : "") + delta;
+
+    $("resultSeqMeta").innerHTML = `
+      <span class="pill pill-primary">${escapeHtml(state.seq.name)}_mut</span>
+      <span class="pill">${state.seq.wseq.length} bp → ${seq.length} bp (Δ ${dStr} bp)</span>
+      <span class="pill">GC ${gcPercent(seq).toFixed(1)}%</span>
+    `;
+
+    // Render wrap-safe, overlap-safe highlighted sequence runs directly from res.finalMask
+    const clsMap = ["res-flank", "res-rev", "res-fwd", "res-both"];
+    let html = "";
+    let runStart = 0;
+    while (runStart < seq.length) {
+      const mk = mask ? mask[runStart] : 0;
+      let runEnd = runStart + 1;
+      while (runEnd < seq.length && (mask ? mask[runEnd] : 0) === mk) runEnd++;
+      html += `<span class="${clsMap[mk] || "res-flank"}">${escapeHtml(seq.slice(runStart, runEnd))}</span>`;
+      runStart = runEnd;
+    }
+    $("resultSeqBox").innerHTML = html;
+    openModal("modalResultSeq");
+  }
+
+  function openSummaryModal() {
+    const res = state.result;
+    if (!res || !res.ok) return;
+    const poly = POLYMERASES[state.opts.polyId] || POLYMERASES["q5-0"];
+    const opLabel = res.op === "replace" ? t("opReplace") : (res.op === "insert" ? t("opInsert") : t("opDelete"));
+    const nowStr = new Date().toLocaleString(state.lang === "zh" ? "zh-TW" : "en-US");
+    const fastaText = formatFasta(`${state.seq.name}_mut`, res.finalSeq.toUpperCase());
+
+    $("summaryBody").innerHTML = `
+      <div style="border-bottom:2px solid var(--primary);padding-bottom:10px;margin-bottom:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <div>
+          <h3 style="margin:0;color:var(--primary);">${escapeHtml(t("modalSummaryTitle"))}</h3>
+          <div style="font-size:12px;color:var(--text-subtle);margin-top:3px;">${escapeHtml(nowStr)} · ${escapeHtml(poly.name)}</div>
+        </div>
+        <div class="meta-pills">
+          <span class="pill pill-primary">${escapeHtml(state.seq.name)}</span>
+          <span class="pill pill-accent">${escapeHtml(opLabel)}</span>
+        </div>
+      </div>
+
+      <table class="proto-table">
+        <tbody>
+          <tr><th style="width:28%;">${state.lang === "zh" ? "模板序列" : "Template"}</th><td>${escapeHtml(state.seq.name)} (${state.seq.wseq.length} bp → ${res.finalSeq.length} bp)</td></tr>
+          <tr><th>${state.lang === "zh" ? "突變類型與區間" : "Mutagenesis"}</th><td>${escapeHtml(opLabel)} · ${state.start1} – ${state.end1}</td></tr>
+          ${res.op !== "delete" ? `<tr><th>${state.lang === "zh" ? "目標序列 (5'→3')" : "Desired Sequence"}</th><td style="font-family:var(--font-mono);font-weight:700;">${escapeHtml(res.repseq.toUpperCase())} (${res.repseq.length} nt)</td></tr>` : ""}
+          <tr><th>${state.lang === "zh" ? "設計策略" : "Strategy"}</th><td>${escapeHtml(t(res.strategyKey, { pad: res.pad }))}</td></tr>
+        </tbody>
+      </table>
+
+      <h4 style="color:var(--primary);margin:14px 0 6px;">${escapeHtml(t("secPrimers"))}</h4>
+      <div class="table-wrap">${$("primersContent").querySelector("table").outerHTML.replace(/<th[^>]*>(?:操作|Action)<\/th>/g, "").replace(/<td><button[\s\S]*?<\/button><\/td>/g, "")}</div>
+      <ul class="notes-list">${$("notesList").innerHTML}</ul>
+
+      <h4 style="color:var(--primary);margin:16px 0 6px;">${escapeHtml(t("secJunction"))}</h4>
+      <div class="junction-box">${$("junctionView").innerHTML}</div>
+
+      <h4 style="color:var(--primary);margin:16px 0 6px;">${escapeHtml(t("modalProtoTitle"))}</h4>
+      <div>${$("protocolBody").innerHTML}</div>
+
+      <h4 style="color:var(--primary);margin:16px 0 6px;">${escapeHtml(t("modalResultSeqTitle"))} (FASTA)</h4>
+      <pre class="result-seq-display" style="margin:0;white-space:pre-wrap;">${escapeHtml(fastaText)}</pre>
+    `;
+    openModal("modalSummary");
+  }
+
+  function printModal(modalId) {
+    document.querySelectorAll(".modal-backdrop").forEach(m => m.classList.remove("print-active"));
+    $(modalId).classList.add("print-active");
+    document.body.classList.add("printing-modal");
+    window.print();
+  }
+  window.addEventListener("beforeprint", () => {
+    const openModalEl = document.querySelector(".modal-backdrop.open");
+    if (openModalEl) {
+      document.querySelectorAll(".modal-backdrop").forEach(m => m.classList.remove("print-active"));
+      openModalEl.classList.add("print-active");
+      document.body.classList.add("printing-modal");
+    }
+  });
+  window.addEventListener("afterprint", () => {
+    document.body.classList.remove("printing-modal");
+    document.querySelectorAll(".modal-backdrop.print-active").forEach(m => m.classList.remove("print-active"));
+  });
+
+  /* =========================================================================
+   * 10. EVENT BINDINGS & INITIALIZATION
+   * ========================================================================= */
+  function initSettingsSelect() {
+    const sel = $("setPolymerase");
+    sel.innerHTML = "";
+    for (const [id, info] of Object.entries(POLYMERASES)) {
+      const opt = document.createElement("option");
+      opt.value = id;
+      opt.textContent = info.name;
+      sel.appendChild(opt);
+    }
+    sel.addEventListener("change", () => {
+      const p = POLYMERASES[sel.value];
+      if (p) $("setConc").value = p.defaultCt;
+    });
+  }
+
+  function syncSettingsForm() {
+    $("setPolymerase").value = state.opts.polyId;
+    $("setConc").value = state.opts.ct;
+    $("setMinLen").value = state.opts.minLen;
+    $("setMinTm").value = state.opts.minTm;
+    $("setMaxTm").value = state.opts.maxTm;
+    $("setPad").value = state.opts.pad;
+    $("setTmDisplay").value = state.opts.tmDisplay;
+  }
+
+  function bindEvents() {
+    // Language switcher
+    $("langZh").addEventListener("click", () => { state.lang = "zh"; localStorage.setItem("sdm_lang", "zh"); applyI18n(); });
+    $("langEn").addEventListener("click", () => { state.lang = "en"; localStorage.setItem("sdm_lang", "en"); applyI18n(); });
+
+    // Modal triggers & close
+    $("btnNewSeqTop").addEventListener("click", () => openModal("modalNewSeq"));
+    $("btnEmptyNewSeq").addEventListener("click", () => openModal("modalNewSeq"));
+    $("btnProtocolTop").addEventListener("click", () => { renderProtocolContent(); openModal("modalProtocol"); });
+    $("btnSettingsTop").addEventListener("click", () => { syncSettingsForm(); openModal("modalSettings"); });
+    $("btnHelpTop").addEventListener("click", () => { renderHelpContent(); openModal("modalHelp"); });
+    $("btnViewResultSeq").addEventListener("click", openResultSeqModal);
+    $("btnViewSummary").addEventListener("click", openSummaryModal);
+
+    // Modal backdrop close (require both mousedown and click on backdrop so dragging text out never closes modal)
+    let backdropDownTarget = null;
+    document.querySelectorAll("[data-close]").forEach(btn => {
+      btn.addEventListener("click", () => closeModal(btn.dataset.close));
+    });
+    document.querySelectorAll(".modal-backdrop").forEach(bd => {
+      bd.addEventListener("mousedown", (e) => { backdropDownTarget = e.target; });
+      bd.addEventListener("click", (e) => {
+        if (e.target === bd && backdropDownTarget === bd) closeModal(bd.id);
+        backdropDownTarget = null;
+      });
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") document.querySelectorAll(".modal-backdrop.open").forEach(m => closeModal(m.id));
+    });
+
+    // Built-in Demo buttons
+    $("btnLoadDemo1").addEventListener("click", () => loadSequenceObject(DEMO_SEQS.lacz.name, DEMO_SEQS.lacz.seq, "circular"));
+    $("btnLoadDemo2").addEventListener("click", () => loadSequenceObject(DEMO_SEQS.gfp.name, DEMO_SEQS.gfp.seq, "circular"));
+
+    // New Sequence Modal internals
+    const updateRawCount = () => {
+      const parsed = parseInputSequence($("inputSeqField").value);
+      const badge = $("inputRawCount");
+      if (parsed.multiFastaCount > 1) {
+        badge.textContent = state.lang === "zh"
+          ? `⚠ 偵測到多筆 FASTA (${parsed.multiFastaCount})`
+          : `⚠ Multi-FASTA (${parsed.multiFastaCount})`;
+        badge.style.color = "#c81e1e";
+      } else {
+        badge.textContent = `${parsed.seq.length.toLocaleString()} bp`;
+        badge.style.color = "var(--text-subtle)";
+      }
+    };
+    $("inputSeqField").addEventListener("input", updateRawCount);
+    $("demoSelect").addEventListener("change", () => {
+      const key = $("demoSelect").value;
+      if (!key || !DEMO_SEQS[key]) return;
+      $("inputSeqName").value = DEMO_SEQS[key].name;
+      $("inputSeqField").value = formatFasta(DEMO_SEQS[key].name, DEMO_SEQS[key].seq);
+      updateRawCount();
+    });
+    $("btnClearSeqModal").addEventListener("click", () => {
+      $("inputSeqField").value = "";
+      $("inputSeqName").value = "";
+      $("demoSelect").value = "";
+      $("chkRevComp").checked = false;
+      updateRawCount();
+    });
+
+    // Drag-and-drop & file picker
+    const dz = $("fileDropzone");
+    const fi = $("seqFileInput");
+    dz.addEventListener("click", () => fi.click());
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dz.classList.remove("dragover");
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) readSeqFile(e.dataTransfer.files[0]);
+    });
+    fi.addEventListener("change", () => { if (fi.files && fi.files[0]) readSeqFile(fi.files[0]); fi.value = ""; });
+
+    function readSeqFile(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = String(reader.result || "");
+        const parsed = parseInputSequence(text);
+        if (parsed.multiFastaCount > 1) { alert(t("errMultiFasta", { n: parsed.multiFastaCount })); return; }
+        if (!parsed.seq) { showToast(t("toastFileError")); return; }
+        $("inputSeqField").value = text;
+        if (!$("inputSeqName").value) $("inputSeqName").value = parsed.name || file.name.replace(/\.[^.]+$/, "");
+        updateRawCount();
+      };
+      reader.readAsText(file);
+    }
+
+    $("btnConfirmSeq").addEventListener("click", () => {
+      const parsed = parseInputSequence($("inputSeqField").value);
+      if (parsed.multiFastaCount > 1) {
+        alert(t("errMultiFasta", { n: parsed.multiFastaCount }));
+        return;
+      }
+      let seq = parsed.seq;
+      if (!seq || seq.length < 150) {
+        alert(t("errSeqShort", { n: seq.length }));
+        return;
+      }
+      if (/[^acgt]/i.test(seq)) {
+        alert(t("errSeqInvalid"));
+        return;
+      }
+      if ($("chkRevComp").checked) seq = revcomp(seq);
+      const name = ($("inputSeqName").value.trim() || parsed.name || "InputSeq").replace(/\s+/g, "_");
+      const topo = $("selTopology").value;
+      closeModal("modalNewSeq");
+      loadSequenceObject(name, seq, topo);
+    });
+
+    // Clear all
+    $("btnClearAll").addEventListener("click", () => {
+      if (!confirm(t("confirmClear"))) return;
+      state.seq = null; state.start1 = null; state.end1 = null; state.desired = ""; state.result = null;
+      state.searchTerm = ""; state.searchMatches = []; state.searchCursor = -1;
+      $("selStart").value = ""; $("selEnd").value = ""; $("repSeq").value = ""; $("pepTagSelect").value = "";
+      $("repSeqCounter").textContent = "0 / 100 nt"; $("hoverCoord").textContent = "Pos: —";
+      $("findInput").value = ""; $("findCount").textContent = "";
+      updateSeqMeta(); renderSequenceViewer(); renderWTPreview(); renderResults();
+      showToast(t("toastCleared"));
+    });
+
+    // Mutagenesis Type Tabs
+    document.querySelectorAll(".op-tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.op = btn.dataset.op;
+        if (state.op === "insert" && state.seq && state.start1 !== null && state.start1 >= 1 && state.start1 <= state.seq.wseq.length && (state.end1 === null || state.end1 === state.start1)) {
+          if (state.start1 < state.seq.wseq.length) {
+            state.end1 = state.start1 + 1;
+          } else if (state.seq.topology === "circular") {
+            state.end1 = 1;
+          } else {
+            state.start1 = Math.max(1, state.seq.wseq.length - 1);
+            state.end1 = state.seq.wseq.length;
+            $("selStart").value = state.start1;
+          }
+          $("selEnd").value = state.end1;
+        }
+        updateOpUI();
+        recalculate();
+      });
+    });
+
+    // Coordinates (use Number.isFinite so typing 0 is validated as errPosInvalid instead of silently treated as empty)
+    $("selStart").addEventListener("input", () => {
+      const raw = $("selStart").value.trim();
+      const v = parseInt(raw, 10);
+      state.start1 = (raw !== "" && Number.isFinite(v)) ? v : null;
+      recalculate();
+    });
+    $("selEnd").addEventListener("input", () => {
+      const raw = $("selEnd").value.trim();
+      const v = parseInt(raw, 10);
+      state.end1 = (raw !== "" && Number.isFinite(v)) ? v : null;
+      recalculate();
+    });
+    $("btnAdjPair").addEventListener("click", () => {
+      if (!state.seq || state.start1 === null || state.start1 < 1 || state.start1 > state.seq.wseq.length) return;
+      if (state.start1 < state.seq.wseq.length) {
+        state.end1 = state.start1 + 1;
+      } else if (state.seq.topology === "circular") {
+        state.end1 = 1;
+      } else {
+        state.start1 = Math.max(1, state.seq.wseq.length - 1);
+        state.end1 = state.seq.wseq.length;
+        $("selStart").value = state.start1;
+      }
+      $("selEnd").value = state.end1;
+      recalculate();
+    });
+
+    // Desired Sequence & Peptide Tags
+    $("repSeq").addEventListener("input", () => {
+      state.desired = $("repSeq").value;
+      const cleanLen = state.desired.replace(/\s+/g, "").length;
+      $("repSeqCounter").textContent = `${cleanLen} / 100 nt`;
+      $("pepTagSelect").value = "";
+      recalculate();
+    });
+    $("pepTagSelect").addEventListener("change", () => {
+      const val = $("pepTagSelect").value;
+      if (!val) return;
+      $("repSeq").value = val;
+      state.desired = val;
+      $("repSeqCounter").textContent = `${val.length} / 100 nt`;
+      recalculate();
+    });
+
+    // Search
+    $("findInput").addEventListener("input", runSearch);
+    $("findRevComp").addEventListener("change", () => { state.searchBoth = $("findRevComp").checked; runSearch(); });
+    $("btnFindNext").addEventListener("click", () => {
+      if (!state.searchMatches.length) return;
+      state.searchCursor = (state.searchCursor + 1) % state.searchMatches.length;
+      $("findCount").textContent = `${state.searchCursor + 1} / ${state.searchMatches.length}`;
+      refreshSequenceHighlights();
+      scrollToIndex(state.searchMatches[state.searchCursor].start);
+    });
+    $("btnFindPrev").addEventListener("click", () => {
+      if (!state.searchMatches.length) return;
+      state.searchCursor = (state.searchCursor - 1 + state.searchMatches.length) % state.searchMatches.length;
+      $("findCount").textContent = `${state.searchCursor + 1} / ${state.searchMatches.length}`;
+      refreshSequenceHighlights();
+      scrollToIndex(state.searchMatches[state.searchCursor].start);
+    });
+
+    // Six-frame toggle
+    $("chkSixFrame").addEventListener("change", () => {
+      state.sixFrame = $("chkSixFrame").checked;
+      if (state.result && state.result.ok) renderJunctionView(state.result);
+    });
+
+    // Exports & Print
+    $("btnCopyAllTsv").addEventListener("click", () => copyText(buildOligoTsv()));
+    $("btnDownloadOligos").addEventListener("click", () => {
+      downloadFile(`${state.seq.name}_sdm_primers.tsv`, buildOligoTsv(), "text/tab-separated-values;charset=utf-8");
+    });
+    $("btnCopyFasta").addEventListener("click", () => {
+      if (!state.result || !state.result.ok) return;
+      copyText(formatFasta(`${state.seq.name}_mut`, state.result.finalSeq.toUpperCase()));
+    });
+    $("btnDownloadFasta").addEventListener("click", () => {
+      if (!state.result || !state.result.ok) return;
+      downloadFile(`${state.seq.name}_mut.fasta`, formatFasta(`${state.seq.name}_mut`, state.result.finalSeq.toUpperCase()));
+    });
+    $("btnPrintProto").addEventListener("click", () => printModal("modalProtocol"));
+    $("btnPrintSummary").addEventListener("click", () => printModal("modalSummary"));
+
+    // Settings (Reset only updates modal inputs; state.opts is only committed on Apply so Cancel leaves active settings intact)
+    $("btnResetSettings").addEventListener("click", () => {
+      $("setPolymerase").value = "q5-0";
+      $("setConc").value = 500;
+      $("setMinLen").value = 18;
+      $("setMinTm").value = 55.0;
+      $("setMaxTm").value = 63.0;
+      $("setPad").value = 10;
+      $("setTmDisplay").value = "neb";
+    });
+    $("btnSaveSettings").addEventListener("click", () => {
+      state.opts.polyId = $("setPolymerase").value;
+      state.opts.ct = Math.max(50, Number($("setConc").value) || 500);
+      state.opts.minLen = Math.max(12, Math.min(30, parseInt($("setMinLen").value, 10) || 18));
+      state.opts.minTm = Math.max(40, Math.min(70, Number($("setMinTm").value) || 55));
+      state.opts.maxTm = Math.max(state.opts.minTm + 2, Math.min(76, Number($("setMaxTm").value) || 63));
+      state.opts.pad = Math.max(6, Math.min(15, parseInt($("setPad").value, 10) || 10));
+      state.opts.tmDisplay = $("setTmDisplay").value;
+      updateActiveEnzymePill();
+      closeModal("modalSettings");
+      recalculate();
+      showToast(t("toastSettingsSaved"));
+    });
+  }
+
+  // Expose engine for automated verification/debugging
+  window.SDMEngine = { calcTm, calcAnnealTemp, alignNeedlemanWunsch, designSDM, revcomp, translateSeq, DEMO_SEQS };
+
+  // Boot
+  initSettingsSelect();
+  bindEvents();
+  setupSequenceInteraction();
+  applyI18n();
+})();
+</script>
+</body>
+</html>
