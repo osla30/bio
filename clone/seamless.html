@@ -393,6 +393,9 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; }
 .toast.show { opacity: 1; transform: translateY(0); }
 
 .app-footer { max-width: 1320px; margin: 0 auto; padding: 2px 16px 10px; text-align: center; color: var(--text-subtle); font-size: 11px; }
+.toolbox-back { margin-top: 10px; color: #718096; font-size: 0.95rem; line-height: 1.6; }
+.toolbox-back a, .toolbox-back a:visited { color: #3182ce; text-decoration: none; font-weight: bold; }
+.toolbox-back a:hover { text-decoration: underline; }
 
 @media (max-width: 900px) {
   .build-split { grid-template-columns: 1fr; }
@@ -583,6 +586,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; }
 
 <footer class="app-footer">
   <span data-i18n="footerText">Seamless Cloning Designer · HiFi DNA Assembly & Gibson Assembly · SantaLucia (1998) / Owczarzy (2004) · 內建 526 種限制酶 · 純本機離線運作</span>
+  <div class="toolbox-back">Back to <a href="https://osla30.github.io/bio/toolbox" target="_blank">ToolBox</a></div>
 </footer>
 
 <!-- Modal 1: Add / Edit Fragment -->
