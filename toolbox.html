@@ -1,636 +1,386 @@
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>科科計算工具箱</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🔢</text></svg>">
-    <style>
-        /* 基礎重置與字體設定 */
-        * { box-sizing: border-box; }
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background-color: #f0f4f8;
-            color: #333;
-            margin: 0;
-            padding: 0;
-            line-height: 1.6;
-        }
-        /* 頂部標題列 */
-        header {
-            background: linear-gradient(135deg, #2c3e50, #3498db);
-            color: white;
-            padding: 2.5rem 1rem;
-            text-align: center;
-            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-            position: relative; /* 為了讓語言切換按鈕絕對定位 */
-        }
-        header h1 {
-            margin: 0;
-            font-size: 2.2rem;
-            letter-spacing: 1px;
-        }
-        header p {
-            margin-top: 0.5rem;
-            opacity: 0.9;
-            font-size: 1.1rem; /* 字體大小與原先相同 */
-        }
-        /* 右上角控制區塊 (包含語言切換與 QR Code) */
-        .top-right-controls {
-            position: absolute;
-            top: 20px;
-            right: 20px;
-            display: flex;
-            align-items: center; /* 讓按鈕與圖片垂直置中對齊 */
-            gap: 12px; /* 兩者的間距 */
-        }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>科科計算工具箱</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧪</text></svg>">
+<style>
+  :root {
+    --bg: #fdf8f3;
+    --ink: #3b3a4a;
+    --muted: #8a8799;
+    --line: #efe6dc;
+    --card: #ffffff;
+    --radius: 22px;
+    --shadow: 0 6px 18px rgba(120, 100, 140, .10);
+    --shadow-hover: 0 12px 28px rgba(120, 100, 140, .18);
+    --font: ui-rounded, "SF Pro Rounded", "Segoe UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; font-family: var(--font); color: var(--ink); line-height: 1.6;
+    background:
+      radial-gradient(circle at 10% 0%, #ffe9f1 0, transparent 40%),
+      radial-gradient(circle at 95% 10%, #e3f2ff 0, transparent 38%),
+      var(--bg);
+    background-attachment: fixed;
+  }
 
-        /* 語言切換按鈕 */
-        .lang-btn {
-            background: rgba(255, 255, 255, 0.2);
-            color: white;
-            border: 1px solid rgba(255, 255, 255, 0.5);
-            padding: 6px 16px;
-            border-radius: 20px;
-            cursor: pointer;
-            font-size: 0.9rem;
-            font-weight: bold;
-            letter-spacing: 0.5px;
-            transition: all 0.2s ease;
-        }
-        .lang-btn:hover {
-            background: white;
-            color: #2c3e50;
-        }
+  /* ---------- Header ---------- */
+  header { text-align: center; padding: 1rem 1rem .6rem; position: relative; }
+  .mascot { font-size: 2rem; display: inline-block; animation: bob 3s ease-in-out infinite; }
+  @keyframes bob { 0%,100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-8px) rotate(4deg); } }
+  header h1 { margin: 0; font-size: 1.5rem; letter-spacing: 1px; display: inline-block; vertical-align: middle; }
+  .mascot { vertical-align: middle; margin-right: .4rem; }
+  header p {
+    display: block; margin: .4rem auto 0; padding: .2rem 1rem; max-width: 640px; width: fit-content;
+    background: #fff; border-radius: 999px; font-size: .78rem; color: var(--muted); box-shadow: var(--shadow);
+  }
+  .top-right { position: absolute; top: 16px; right: 20px; display: flex; gap: 10px; align-items: center; }
+  .lang-btn {
+    border: 0; cursor: pointer; font: inherit; font-size: .85rem; font-weight: 700; color: var(--ink);
+    padding: 6px 16px; border-radius: 999px; background: #fff; box-shadow: var(--shadow); transition: transform .15s;
+  }
+  .lang-btn:hover { transform: scale(1.06); }
+  .qr-link img { width: 34px; height: 34px; border-radius: 10px; background: #fff; padding: 2px; box-shadow: var(--shadow); display: block; transition: transform .15s; }
+  .qr-link:hover img { transform: scale(1.1) rotate(-4deg); }
 
-        /* QR Code 圖片樣式 */
-        .qr-link {
-            display: flex; 
-            transition: transform 0.2s ease;
-        }
-        .qr-link:hover {
-            transform: scale(1.05); /* 滑鼠懸停時微微放大 */
-        }
-        .qr-img {
-            height: 32px; /* 調整高度以對齊旁邊的按鈕 */
-            width: 32px;
-            object-fit: cover;
-            border-radius: 4px;
-            background-color: white; /* 加上白底確保 QR Code 可掃描 */
-            padding: 2px;
-        }
-        
-        /* 作者連結樣式設定 (移至 footer 的樣式) */
-        .author-info {
-            margin-bottom: 0.8rem;
-            font-size: 1rem;
-        }
-        .author-info a, .author-info a:visited {
-            color: inherit; 
-            text-decoration: none; 
-            font-weight: normal; /* 讓字體不與下方Donate連結一樣粗 */
-        }
-        .author-info a:hover {
-            text-decoration: underline; 
-        }
+  /* ---------- Sticky nav ---------- */
+  .nav {
+    position: sticky; top: 0; z-index: 20; padding: .4rem 1rem;
+    display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; align-items: center;
+    background: rgba(253, 248, 243, .85); backdrop-filter: blur(8px);
+  }
+  .search {
+    font: inherit; font-size: .9rem; padding: 7px 16px; width: 200px; border-radius: 999px;
+    border: 2px solid var(--line); background: #fff; color: var(--ink); outline: none; transition: border-color .2s;
+  }
+  .search:focus { border-color: #ffb3c7; }
+  .chip {
+    text-decoration: none; font-size: .85rem; font-weight: 600; padding: 6px 14px; border-radius: 999px;
+    color: var(--ink); background: var(--c-soft); border: 2px solid transparent; transition: all .15s;
+  }
+  .chip:hover { background: var(--c); color: #fff; transform: translateY(-2px); }
 
-        /* --- 在"我阿公都會"前面加上小小 YouTube LOGO --- */
-        a[data-i18n="author_name"]::before {
-            content: ""; 
-            display: inline-block; 
-            width: 20px; 
-            height: 20px; 
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23FF0000' d='M21.582 6.186a2.684 2.684 0 0 0-1.884-1.884C18.04 3.84 12 3.84 12 3.84s-6.04 0-7.698.462a2.684 2.684 0 0 0-1.884 1.884C1.956 7.844 1.956 12 1.956 12s0 4.156.462 5.814a2.684 2.684 0 0 0 1.884 1.884C6.04 20.16 12 20.16 12 20.16s6.04 0 7.698-.462a2.684 2.684 0 0 0 1.884-1.884C22.044 16.156 22.044 12 22.044 12s0-4.156-.462-5.814z'/%3E%3Cpath fill='%23FFFFFF' d='M9.91 15.488V8.512L15.96 12z'/%3E%3C/svg%3E");
-            background-size: contain; 
-            background-repeat: no-repeat; 
-            vertical-align: middle; 
-            margin-right: 5px; 
-        }
-        
-        /* 當滑鼠懸停在連結上時，不希望 LOGO 有下劃線 */
-        a[data-i18n="author_name"]:hover::before {
-            text-decoration: none; 
-        }
+  /* ---------- Sections ---------- */
+  main { max-width: 1400px; margin: 0 auto; padding: .2rem 1rem 1rem; }
+  .section { margin-top: 1rem; scroll-margin-top: 60px; }
+  .section-title {
+    display: flex; align-items: center; gap: .5rem; margin: 0 0 .6rem; font-size: 1.05rem;
+  }
+  .section-title .ico {
+    width: 32px; height: 32px; border-radius: 11px; display: grid; place-items: center; font-size: 1.1rem;
+    background: var(--c-soft); box-shadow: inset 0 0 0 2px var(--c);
+  }
+  .section-title .count {
+    font-size: .75rem; font-weight: 700; color: var(--c-dark); background: var(--c-soft);
+    padding: 2px 10px; border-radius: 999px;
+  }
+  .tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: .7rem; }
 
-        /* 主內容容器 */
-        .container {
-            max-width: 1200px;
-            margin: 2rem auto;
-            padding: 0 1.5rem;
-        }
-        /* 網格佈局 */
-        .grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-            gap: 1.5rem;
-        }
-        /* 卡片樣式 - 加入極淡背景色 */
-        .card {
-            background: white;
-            border-radius: 12px;
-            padding: 1.5rem;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.04);
-            border-top: 5px solid #ccc;
-        }
-        /* 1. 基礎計算 - 藍色系 */
-        .card:nth-child(1) { border-top-color: #3498db; background-color: #f0f7ff; } 
-        /* 2. 蛋白質電泳 - 修改為綠色系背景與邊框 */
-        .card:nth-child(2) { border-top-color: #27ae60; background-color: #f0fff4; } 
-        /* 3. 蛋白質分析 - 淺橘背景 */
-        .card:nth-child(3) { border-top-color: #fad0c4; background-color: #fffaf0; } 
-        /* 4. 核酸分析 - 淺粉背景 */
-        .card:nth-child(4) { border-top-color: #fbc2eb; background-color: #fff9fe; } 
-        /* 5. 動物實驗 - 淺紫背景 (新增此行) */
-        .card:nth-child(5) { border-top-color: #a29bfe; background-color: #f8f7ff; }
+  /* ---------- Tool card ---------- */
+  .tool {
+    background: var(--card); border-radius: 16px; padding: .7rem .8rem .7rem; min-width: 0; overflow: hidden;
+    box-shadow: var(--shadow); border: 2px solid transparent; border-top: 4px solid var(--c);
+    display: flex; flex-direction: column; transition: transform .2s, box-shadow .2s, border-color .2s;
+  }
+  .tool:hover { transform: translateY(-5px); box-shadow: var(--shadow-hover); border-color: var(--c-soft); border-top-color: var(--c); }
+  .tool-head { display: flex; gap: .5rem; align-items: center; }
+  .tool-ico {
+    flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--c-soft); font-size: 1rem;
+  }
+  .tool-title { font-weight: 700; font-size: .92rem; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
+  .tool-desc { margin: .35rem 0 0; font-size: .78rem; line-height: 1.45; color: var(--muted); flex: 1; }
+  details { margin-top: .4rem; font-size: .75rem; color: var(--muted); background: var(--c-soft); border-radius: 10px; padding: .2rem .6rem; }
+  summary { cursor: pointer; font-weight: 700; color: var(--c-dark); }
+  details div { margin-top: .4rem; }
+  details a { color: var(--c-dark); }
+  .actions { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .5rem; align-items: center; }
+  .btn {
+    font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer; text-decoration: none;
+    padding: 3px 10px; border-radius: 999px; border: 2px solid var(--c); transition: all .15s; white-space: nowrap; font-size: .76rem;
+  }
+  .btn-open { background: var(--c); color: #fff; margin-left: auto; }
+  .btn-open:hover { background: var(--c-dark); border-color: var(--c-dark); transform: scale(1.05); }
+  .btn-ghost { background: transparent; color: var(--c-dark); }
+  .btn-ghost:hover { background: var(--c-soft); }
 
-        .card h2 {
-            margin-top: 0;
-            color: #2c3e50;
-            font-size: 1.3rem;
-            border-bottom: 2px solid #f1f2f6;
-            padding-bottom: 0.8rem;
-            margin-bottom: 1rem;
-        }
-        
-        /* 工具項目列表 */
-        .tool-list {
-            display: flex;
-            flex-direction: column;
-            gap: 1.5rem;
-        }
-        .tool-item {
-            background: white; 
-            border: 1px solid #e1e4e8;
-            border-radius: 8px;
-            padding: 1rem;
-            transition: transform 0.2s, box-shadow 0.2s;
-        }
-        .tool-item:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 6px 12px rgba(0,0,0,0.08);
-            border-color: #d1d5da;
-        }
-        .tool-title {
-            font-size: 1.1rem;
-            font-weight: 600;
-            color: #2c3e50;
-            margin-bottom: 0.4rem;
-        }
-        .tool-desc {
-            font-size: 0.9rem;
-            color: #4a5568;
-            margin-bottom: 1rem;
-            line-height: 1.5;
-        }
-        .tool-desc .sub-text {
-            display: block;
-            margin-top: 0.4rem;
-            font-size: 0.85rem;
-            color: #718096;
-        }
-        
-        /* 按鈕區域 */
-        .actions {
-            display: flex;
-            gap: 0.5rem;
-            justify-content: flex-end;
-        }
-        .btn {
-            padding: 0.4rem 0.8rem;
-            font-size: 0.85rem;
-            border-radius: 4px;
-            cursor: pointer;
-            text-decoration: none;
-            font-weight: 500;
-            transition: all 0.2s;
-            border: 1px solid transparent;
-        }
-        .btn-open {
-            background-color: #ebf4ff;
-            color: #3182ce;
-            border-color: #bee3f8;
-        }
-        .btn-open:hover {
-            background-color: #3182ce;
-            color: white;
-        }
-        .btn-copy {
-            background-color: #f7fafc;
-            color: #4a5568;
-            border-color: #e2e8f0;
-        }
-        .btn-copy:hover {
-            background-color: #e2e8f0;
-            color: #2d3748;
-        }
-        .sub-text a, .sub-text a:visited {
-            color: #3182ce; 
-            text-decoration: none; 
-        }
-        .sub-text a:hover {
-            text-decoration: underline; 
-        }
-        /* 頁尾 */
-        footer {
-            text-align: center;
-            padding: 2rem;
-            color: #718096;
-            font-size: 0.95rem;
-            margin-top: 2rem;
-        }
-        footer a {
-            color: #3182ce;
-            text-decoration: none;
-            font-weight: bold;
-        }
-        footer a:hover {
-            text-decoration: underline;
-        }
+  /* ---------- Section colors ---------- */
+  .c-blue   { --c: #6cb6ff; --c-soft: #e8f3ff; --c-dark: #2f86d6; }
+  .c-green  { --c: #6fd1a0; --c-soft: #e6f8ee; --c-dark: #2e9f68; }
+  .c-orange { --c: #ffb06b; --c-soft: #fff0e0; --c-dark: #d9772a; }
+  .c-pink   { --c: #ff9ec0; --c-soft: #ffe9f1; --c-dark: #d9618d; }
+  .c-teal   { --c: #5fd3d0; --c-soft: #e0f8f7; --c-dark: #249e9a; }
+  .c-purple { --c: #b39bff; --c-soft: #f0eaff; --c-dark: #7d5fd6; }
 
-        /* 針對行動裝置與窄螢幕的優化 */
-        @media (max-width: 768px) {
-            header {
-                padding: 1.5rem 1rem;
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-            }
-            /* 將絕對定位改為靜態排版，並透過 order 排在最上方，避免遮擋標題 */
-            .top-right-controls {
-                position: static;
-                order: -1;
-                margin-bottom: 1rem;
-                justify-content: center; /* 手機版時置中對齊 */
-            }
-            .grid {
-                grid-template-columns: 1fr;
-            }
-            .actions {
-                flex-direction: column; 
-                gap: 0.8rem;
-            }
-            .btn {
-                text-align: center;
-                padding: 0.8rem; 
-                font-size: 1rem; 
-            }
-            .actions .btn:first-child {
-                margin-right: 0 !important;
-            }
-        }
-    </style>
+  .empty { display: none; text-align: center; color: var(--muted); padding: 3rem 0; }
+  .empty.show { display: block; }
+
+  /* ---------- Footer / toast ---------- */
+  footer { text-align: center; padding: 1rem 1rem 1.5rem; color: var(--muted); font-size: .9rem; }
+  footer a { color: var(--ink); font-weight: 700; text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+  .yt::before {
+    content: ""; display: inline-block; width: 20px; height: 20px; vertical-align: middle; margin-right: 5px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23FF0000' d='M21.582 6.186a2.684 2.684 0 0 0-1.884-1.884C18.04 3.84 12 3.84 12 3.84s-6.04 0-7.698.462a2.684 2.684 0 0 0-1.884 1.884C1.956 7.844 1.956 12 1.956 12s0 4.156.462 5.814a2.684 2.684 0 0 0 1.884 1.884C6.04 20.16 12 20.16 12 20.16s6.04 0 7.698-.462a2.684 2.684 0 0 0 1.884-1.884C22.044 16.156 22.044 12 22.044 12s0-4.156-.462-5.814z'/%3E%3Cpath fill='%23FFFFFF' d='M9.91 15.488V8.512L15.96 12z'/%3E%3C/svg%3E") center/contain no-repeat;
+  }
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 30px); opacity: 0; pointer-events: none;
+    background: var(--ink); color: #fff; padding: .6rem 1.2rem; border-radius: 999px; font-size: .9rem;
+    box-shadow: var(--shadow-hover); transition: all .3s; max-width: 90vw; z-index: 50;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-width: 640px) {
+    .top-right { position: static; justify-content: center; margin-bottom: .8rem; }
+    header { padding-top: 1.2rem; }
+    header h1 { font-size: 1.7rem; }
+    .search { width: 100%; }
+    .tools { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  }
+  /* ===== v3 列表式 ===== */
+  main { max-width: 1300px; }
+  #main { columns: 420px 2; column-gap: 1rem; }
+  .section {
+    break-inside: avoid; margin: 0 0 1rem; background: #fff; border-radius: 18px;
+    box-shadow: var(--shadow); border-top: 5px solid var(--c); padding: .6rem .8rem .4rem;
+  }
+  .section-title { margin: 0 0 .3rem; font-size: 1rem; }
+  .section-title .ico { width: 28px; height: 28px; border-radius: 9px; font-size: 1rem; }
+  .tools { display: block; }
+  .tool {
+    display: grid; grid-template-columns: auto 1fr auto; gap: .6rem; align-items: center;
+    background: transparent; box-shadow: none; border: 0; border-top: 1px dashed var(--line);
+    border-radius: 0; padding: .5rem .3rem; overflow: visible;
+  }
+  .tool:first-of-type { border-top: 0; }
+  .tool:hover { transform: none; box-shadow: none; background: var(--c-soft); border-radius: 12px; border-top-color: transparent; }
+  .tool-ico { width: 32px; height: 32px; font-size: 1.05rem; }
+  .tool-main { min-width: 0; }
+  .tool-title { font-size: .92rem; }
+  .tool-desc { margin: .1rem 0 0; font-size: .76rem; flex: none; }
+  details { background: transparent; padding: 0; margin-top: .2rem; font-size: .75rem; }
+  .actions { margin: 0; flex-wrap: nowrap; }
+  .btn { padding: 3px 9px; }
+  .btn-open { margin-left: 0; }
+  @media (max-width: 640px) {
+    .tool { grid-template-columns: auto 1fr; }
+    .actions { grid-column: 1 / -1; justify-content: flex-end; }
+  }
+</style>
 </head>
 <body>
 
-    <header>
-        <div class="top-right-controls">
-            <button id="lang-btn" class="lang-btn" onclick="toggleLanguage()">EN / 中文</button>
-            <a href="https://osla30.github.io/bio/toolbox.png" target="_blank" class="qr-link" id="qr-link" title="點擊檢視完整圖片">
-                <img src="https://osla30.github.io/bio/toolbox.png" alt="Toolbox QR Code" class="qr-img">
-            </a>
-        </div>
-        <h1 data-i18n="header_title">科科計算工具箱</h1>
-        <p data-i18n="header_desc">所有數據均在您本機瀏覽器上分析計算，不會有任何數據上傳雲端，請安心使用</p>
-    </header>
+<header>
+  <div class="top-right">
+    <button id="lang-btn" class="lang-btn" onclick="toggleLanguage()">EN / 中文</button>
+    <a href="https://osla30.github.io/bio/toolbox.png" target="_blank" class="qr-link" id="qr-link"><img src="https://osla30.github.io/bio/toolbox.png" alt="QR Code"></a>
+  </div>
+  <div class="mascot">🧪</div>
+  <h1 data-t="header_title"></h1>
+  <p data-t="header_desc"></p>
+</header>
 
-    <div class="container">
-        <div class="grid">
-            
-            <div class="card">
-                <h2 data-i18n="cat1_title">🧮 基礎計算、分子量、學術配色</h2>
-                <div class="tool-list">
-                    <div class="tool-item">
-                        <div class="tool-title" data-i18n="c1_t1_title">科科計算器</div>
-                        <div class="tool-desc" data-i18n="c1_t1_desc">各類科學計算：莫耳濃度、稀釋、酸鹼、動物投藥、細胞計數等</div>
-                        <div class="actions">
-                            <a href="https://osla30.github.io/bio/biocalculate" target="_blank" class="btn btn-open" data-i18n="btn_open">開啟工具</a>
-                            <button class="btn btn-copy" onclick="copyToClipboard('https://osla30.github.io/bio/biocalculate')" data-i18n="btn_copy">複製連結</button>
-                        </div>
-                    </div>
-                    <div class="tool-item">
-                        <div class="tool-title" data-i18n="c1_t2_title">常用化學藥品分子量查詢/計算工具</div>
-                        <div class="tool-desc" data-i18n="c1_t2_desc">常用化學藥品分子量查詢/計算</div>
-                        <div class="actions">
-                            <a href="https://osla30.github.io/bio/mwtool" target="_blank" class="btn btn-open" data-i18n="btn_open">開啟工具</a>
-                            <button class="btn btn-copy" onclick="copyToClipboard('https://osla30.github.io/bio/mwtool')" data-i18n="btn_copy">複製連結</button>
-                        </div>
-                    </div>
-                    <div class="tool-item">
-                        <div class="tool-title" data-i18n="c1_t3_title">細胞培養實用數據</div>
-                        <div class="tool-desc" data-i18n="c1_t3_desc">細胞培養數量、容器數據</div>
-                        <div class="actions">
-                            <a href="https://osla30.github.io/bio/cellnumber" target="_blank" class="btn btn-open" data-i18n="btn_open">開啟工具</a>
-                            <button class="btn btn-copy" onclick="copyToClipboard('https://osla30.github.io/bio/cellnumber')" data-i18n="btn_copy">複製連結</button>
-                        </div>
-                    </div>
-                    <div class="tool-item">
-                        <div class="tool-title" data-i18n="c1_t4_title">學術科研配色</div>
-                        <div class="tool-desc" data-i18n="c1_t4_desc">各種學術科研配色方案</div>
-                        <div class="actions">
-                            <a href="https://osla30.github.io/bio/color" target="_blank" class="btn btn-open" data-i18n="btn_open">開啟工具</a>
-                            <button class="btn btn-copy" onclick="copyToClipboard('https://osla30.github.io/bio/color')" data-i18n="btn_copy">複製連結</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
+<nav class="nav" id="nav">
+  <input type="search" id="search" class="search" oninput="applyFilter()">
+  <span id="chips" style="display:contents"></span>
+</nav>
 
-            <div class="card">
-                <h2 data-i18n="cat2_title">🧪 蛋白質電泳</h2>
-                <div class="tool-list">
-                    <div class="tool-item">
-                        <div class="tool-title" data-i18n="c2_t1_title">經典SDS-PAGE 鑄膠計算器</div>
-                        <div class="tool-desc" data-i18n="c2_t1_desc">
-                            傳統經典 鑄膠計算 (SDS-PAGE用)
-                            <span class="sub-text">
-                                適用傳統 4X 上下膠 Buffer：<br>
-                                4X 上膠 Buffer (0.5M Tris, pH6.8)<br>
-                                4X 下膠 Buffer (1.5M Tris, pH8.8)<br>
-                                10% SDS
-                            </span>
-                        </div>
-                        <div class="actions">
-                            <a href="https://osla30.github.io/bio/classicpagecalculate" target="_blank" class="btn btn-open" data-i18n="btn_open">開啟工具</a>
-                            <button class="btn btn-copy" onclick="copyToClipboard('https://osla30.github.io/bio/classicpagecalculate')" data-i18n="btn_copy">複製連結</button>
-                        </div>
-                    </div>
-                    <div class="tool-item">
-                        <div class="tool-title" data-i18n="c2_t2_title">Bio-Rad TGX 鑄膠計算器</div>
-                        <div class="tool-desc" data-i18n="c2_t2_desc">
-                            Bio-Rad TGX 鑄膠計算 (SDS-PAGE用)
-                            <span class="sub-text">Bio-Rad TGX 快速凝膠試劑組-介紹：<br><a href="https://www.genmall.com.tw/products/tgx-fastcast-acrylamide-kit" target="_blank" data-i18n="c2_t2_link">產品網址參考</a></span>
-                        </div>
-                        <div class="actions">
-                            <a href="https://osla30.github.io/bio/tgxcalculate" target="_blank" class="btn btn-open" data-i18n="btn_open">開啟工具</a>
-                            <button class="btn btn-copy" onclick="copyToClipboard('https://osla30.github.io/bio/tgxcalculate')" data-i18n="btn_copy">複製連結</button>
-                        </div>
-                    </div>
-                    <div class="tool-item">
-                        <div class="tool-title" data-i18n="c2_t3_title">TGOne 鑄膠計算器</div>
-                        <div class="tool-desc" data-i18n="c2_t3_desc">
-                            TGOne Buffer 鑄膠計算 (SDS-PAGE用)
-                            <span class="sub-text">
-                                仿 Bio-Rad TGX 快速凝膠試劑：<br>2X TGOne Buffer<br><br>
-                                也可適用傳統 2X 上下膠 Buffer：<br>
-                                2X 上膠 Buffer (0.25M Tris, 0.2% SDS, pH6.8)<br>
-                                2X 下膠 Buffer (0.75M Tris, 0.2% SDS, pH8.8)
-                            </span>
-                        </div>
-                        <div class="actions">
-                            <a href="https://drive.google.com/file/d/1ImMVqoS0MFTVE7sP_CGpgBiLzuiv7_ox/view" target="_blank" class="btn btn-copy" style="margin-right: auto;" data-i18n="btn_paper">抄寫紙本</a>
-                            <a href="https://osla30.github.io/bio/tgonecalculate" target="_blank" class="btn btn-open" data-i18n="btn_open">開啟工具</a>
-                            <button class="btn btn-copy" onclick="copyToClipboard('https://osla30.github.io/bio/tgonecalculate')" data-i18n="btn_copy">複製連結</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
+<main id="main"></main>
+<div class="empty" id="empty"></div>
 
-            <div class="card">
-                <h2 data-i18n="cat3_title">🧪 蛋白質分析</h2>
-                <div class="tool-list">
-                    <div class="tool-item">
-                        <div class="tool-title" data-i18n="c3_t1_title">BCA Working Solution 體積計算器</div>
-                        <div class="tool-desc" data-i18n="c3_t1_desc">BCA Working Solution 體積計算</div>
-                        <div class="actions">
-                            <a href="https://osla30.github.io/bio/wb/bcaworking" target="_blank" class="btn btn-open" data-i18n="btn_open">開啟工具</a>
-                            <button class="btn btn-copy" onclick="copyToClipboard('https://osla30.github.io/bio/wb/bcaworking')" data-i18n="btn_copy">複製連結</button>
-                        </div>
-                    </div>
-                    <div class="tool-item">
-                        <div class="tool-title" data-i18n="c3_t2_title">Bradford/BCA 蛋白質定量工具</div>
-                        <div class="tool-desc" data-i18n="c3_t2_desc">蛋白質定量計算、Western Blot 樣本配製計算</div>
-                        <div class="actions">
-                            <a href="https://osla30.github.io/bio/wb/proteinassay" target="_blank" class="btn btn-open" data-i18n="btn_open">開啟工具</a>
-                            <button class="btn btn-copy" onclick="copyToClipboard('https://osla30.github.io/bio/proteinassay')" data-i18n="btn_copy">複製連結</button>
-                        </div>
-                    </div>
-                    <div class="tool-item">
-                        <div class="tool-title" data-i18n="c3_t3_title">Western Blot 條帶分析工具</div>
-                        <div class="tool-desc" data-i18n="c3_t3_desc">拖曳進 WB 圖片，即可得到灰度值、條帶排版、數值標準化、統計分析等，全都一站式解決</div>
-                        <div class="actions">
-                            <a href="https://osla30.github.io/bio/WBCraft/WBCraft" target="_blank" class="btn btn-open" data-i18n="btn_open">開啟工具</a>
-                            <button class="btn btn-copy" onclick="copyToClipboard('https://osla30.github.io/bio/WBCraft/WBCraft')" data-i18n="btn_copy">複製連結</button>
-                        </div>
-                    </div>
-                    <div class="tool-item">
-                        <div class="tool-title" data-i18n="c3_t4_title">ELISA 數據分析工具</div>
-                        <div class="tool-desc" data-i18n="c3_t4_desc">貼上 OD 值、指定孔位配置與標準品濃度，選擇擬合模型，即可自動產生標準曲線並換算樣品濃度</div>
-                        <div class="actions">
-                            <a href="https://osla30.github.io/bio/elisa/elisa" target="_blank" class="btn btn-open" data-i18n="btn_open">開啟工具</a>
-                            <button class="btn btn-copy" onclick="copyToClipboard('https://osla30.github.io/bio/elisa/elisa')" data-i18n="btn_copy">複製連結</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="card">
-                <h2 data-i18n="cat4_title">🧬 核酸分析</h2>
-                <div class="tool-list">
-                    <div class="tool-item">
-                        <div class="tool-title" data-i18n="c4_t1_title">qPCR 相對定量分析工具</div>
-                        <div class="tool-desc" data-i18n="c4_t1_desc">以 2^(-ΔΔCt) 方法，進行 qPCR 相對定量分析</div>
-                        <div class="actions">
-                            <a href="https://osla30.github.io/bio/q/qpcr" target="_blank" class="btn btn-open" data-i18n="btn_open">開啟工具</a>
-                            <button class="btn btn-copy" onclick="copyToClipboard('https://osla30.github.io/bio/q/qpcr')" data-i18n="btn_copy">複製連結</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="card">
-                <h2 data-i18n="cat5_title">🐁 動物實驗</h2>
-                <div class="tool-list">
-                    <div class="tool-item">
-                        <div class="tool-title" data-i18n="c5_t1_title">大鼠腦部立體定位修正計算器</div>
-                        <div class="tool-desc" data-i18n="c5_t1_desc">修正大鼠因體重差異所造成的腦部座標偏差</div>
-                        <div class="actions">
-                            <a href="https://osla30.github.io/bio/ratbrain" target="_blank" class="btn btn-open" data-i18n="btn_open">開啟工具</a>
-                            <button class="btn btn-copy" onclick="copyToClipboard('https://osla30.github.io/bio/ratbrain')" data-i18n="btn_copy">複製連結</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
+<footer>
+  <div style="margin-bottom:.6rem">by <a class="yt" href="https://www.youtube.com/@GrandpaCan" target="_blank" data-t="author_name"></a></div>
+  <span data-t="footer_text"></span> <a href="https://bely.cc/F7ZKIV" target="_blank">https://bely.cc/F7ZKIV</a>
+</footer>
 
-        </div>
-    </div>
+<div class="toast" id="toast"></div>
 
-    <footer>
-        <div class="author-info">
-            by <a href="https://www.youtube.com/@GrandpaCan" target="_blank" data-i18n="author_name">我阿公都會</a>
-        </div>
-        <span data-i18n="footer_text">若喜歡，可自由 Donate 支持：</span><a href="https://bely.cc/F7ZKIV" target="_blank">https://bely.cc/F7ZKIV</a><br>
-    </footer>
+<script>
+const B = 'https://osla30.github.io/bio/';
 
-    <script>
-        // --- 語言翻譯資料庫 ---
-        const translations = {
-            zh: {
-                pageTitle: "科科計算工具箱",
-                header_title: "科科計算工具箱",
-                header_desc: "所有數據均在您本機瀏覽器上分析計算，不會有任何數據上傳雲端，請安心使用",
-                author_name: "我阿公都會",
-                qr_title: "點擊檢視完整圖片",
-                
-                cat1_title: "🧮 基礎計算、分子量、學術配色",
-                c1_t1_title: "科科計算器",
-                c1_t1_desc: "各類科學計算：莫耳濃度、稀釋、酸鹼、動物投藥、細胞計數等",
-                c1_t2_title: "常用化學藥品分子量查詢/計算工具",
-                c1_t2_desc: "常用化學藥品分子量查詢/計算",
-                c1_t3_title: "細胞培養實用數據",
-                c1_t3_desc: "細胞培養數量、容器數據",
-                c1_t4_title: "學術科研配色",
-                c1_t4_desc: "各種學術科研配色方案",
-                
-                cat2_title: "🧪 蛋白質電泳",
-                c2_t1_title: "經典SDS-PAGE 鑄膠計算器",
-                c2_t1_desc: `傳統經典 鑄膠計算 (SDS-PAGE用)
-                            <span class="sub-text">
-                                適用傳統 4X 上下膠 Buffer：<br>
-                                4X 上膠 Buffer (0.5M Tris, pH6.8)<br>
-                                4X 下膠 Buffer (1.5M Tris, pH8.8)<br>
-                                10% SDS
-                            </span>`,
-                c2_t2_title: "Bio-Rad TGX 鑄膠計算器",
-                c2_t2_desc: `Bio-Rad TGX 鑄膠計算 (SDS-PAGE用)
-                            <span class="sub-text">Bio-Rad TGX 快速凝膠試劑組-介紹：<br><a href="https://www.genmall.com.tw/products/tgx-fastcast-acrylamide-kit" target="_blank">產品網址參考</a></span>`,
-                c2_t3_title: "TGOne 鑄膠計算器",
-                c2_t3_desc: `TGOne Buffer 鑄膠計算 (SDS-PAGE用)
-                            <span class="sub-text">
-                                仿 Bio-Rad TGX 快速凝膠試劑：<br>2X TGOne Buffer<br><br>
-                                也可適用傳統 2X 上下膠 Buffer：<br>
-                                2X 上膠 Buffer (0.25M Tris, 0.2% SDS, pH6.8)<br>
-                                2X 下膠 Buffer (0.75M Tris, 0.2% SDS, pH8.8)
-                            </span>`,
-                            
-                cat3_title: "🧪 蛋白質分析",
-                c3_t1_title: "BCA Working Solution 體積計算器",
-                c3_t1_desc: "BCA Working Solution 體積計算",
-                c3_t2_title: "Bradford/BCA 蛋白質定量工具",
-                c3_t2_desc: "蛋白質定量計算、Western Blot 樣本配製計算",
-                c3_t3_title: "Western Blot 條帶分析工具",
-                c3_t3_desc: "拖曳進 WB 圖片，即可得到灰度值、條帶排版、數值標準化、統計分析等，全都一站式解決",
-                c3_t4_title: "ELISA 數據分析工具",
-                c3_t4_desc: "貼上 OD 值、指定孔位配置與標準品濃度，選擇擬合模型，即可自動產生標準曲線並換算樣品濃度",
-                
-                cat4_title: "🧬 核酸分析 (PCR)",
-                c4_t1_title: "qPCR 相對定量分析工具",
-                c4_t1_desc: "以 2^(-ΔΔCt) 方法，進行 qPCR 相對定量分析",
+// ===== 工具設定：新增工具只需在這裡加一筆，並在下方 translations 補文字 =====
+// id 對應 translations 的 <id>_title / <id>_desc / <id>_note (note 可省略)
+const CATEGORIES = [
+  { id: 'cat1', icon: '🧮', color: 'blue', tools: [
+    { id: 't1', icon: '🧮', url: B + 'biocalculate' },
+    { id: 't2', icon: '⚖️', url: B + 'mwtool' },
+    { id: 't3', icon: '🔬', url: B + 'cellnumber' },
+    { id: 't4', icon: '🎨', url: B + 'color' } ] },
+  { id: 'cat2', icon: '⚡', color: 'green', tools: [
+    { id: 't5', icon: '🧱', url: B + 'classicpagecalculate' },
+    { id: 't6', icon: '🧊', url: B + 'tgxcalculate' },
+    { id: 't7', icon: '🍬', url: B + 'tgonecalculate', paper: 'https://drive.google.com/file/d/1ImMVqoS0MFTVE7sP_CGpgBiLzuiv7_ox/view' } ] },
+  { id: 'cat3', icon: '🧪', color: 'orange', tools: [
+    { id: 't8',  icon: '💧', url: B + 'wb/bcaworking' },
+    { id: 't9',  icon: '📈', url: B + 'wb/proteinassay' },
+    { id: 't10', icon: '🖼️', url: B + 'WBCraft/WBCraft' },
+    { id: 't11', icon: '🧫', url: B + 'elisa/elisa' } ] },
+  { id: 'cat4', icon: '🧬', color: 'pink', tools: [
+    { id: 't12', icon: '📊', url: B + 'q/qpcr' } ] },
+  { id: 'cat5', icon: '✂️', color: 'teal', tools: [
+    { id: 't13', icon: '🎯', url: B + 'clone/sdm' },
+    { id: 't14', icon: '🧵', url: B + 'clone/seamless' } ] },
+  { id: 'cat6', icon: '🐁', color: 'purple', tools: [
+    { id: 't15', icon: '🧠', url: B + 'ratbrain' } ] }
+];
 
-                cat5_title: "🐁 動物實驗",
-                c5_t1_title: "大鼠腦部立體定位修正計算器",
-                c5_t1_desc: "修正大鼠因體重差異所造成的腦部座標偏差",
-                
-                btn_open: "開啟工具",
-                btn_copy: "複製連結",
-                btn_paper: "抄寫紙本",
-                footer_text: "若喜歡，可自由 Donate 支持："
-            },
-            en: {
-                pageTitle: "BioToolBox",
-                header_title: "BioToolBox",
-                header_desc: "All data is analyzed and calculated locally in your browser. No data is uploaded to the cloud, please use with peace of mind.",
-                author_name: "GrandpaCan",
-                qr_title: "Click to view full image",
-                
-                cat1_title: "🧮 Basic Calcs, MW & Color Schemes",
-                c1_t1_title: "BioCalculator",
-                c1_t1_desc: "Calculations: Molarity, dilution, acid-base, animal dosing, cell counting, etc.",
-                c1_t2_title: "Chemical MW Lookup & Calculator",
-                c1_t2_desc: "Chemical MW Lookup & Calculate",
-                c1_t3_title: "Cell Culture Useful Numbers",
-                c1_t3_desc: "Cell numbers and culture vessel specifications",
-                c1_t4_title: "Academic Color Palettes",
-                c1_t4_desc: "Color palettes for scientific figures and presentations",
-                
-                cat2_title: "🧪 Protein Electrophoresis",
-                c2_t1_title: "Classic SDS-PAGE Gel Calculator",
-                c2_t1_desc: `Traditional gel casting calculation (for SDS-PAGE)
-                            <span class="sub-text">
-                                For traditional 4X buffers:<br>
-                                4X Stacking Buffer (0.5M Tris, pH6.8)<br>
-                                4X Resolving Buffer (1.5M Tris, pH8.8)<br>
-                                10% SDS
-                            </span>`,
-                c2_t2_title: "Bio-Rad TGX Gel Calculator",
-                c2_t2_desc: `Bio-Rad TGX gel casting calculation (for SDS-PAGE)
-                            <span class="sub-text">Bio-Rad TGX FastCast Acrylamide Kit info:<br><a href="https://www.genmall.com.tw/products/tgx-fastcast-acrylamide-kit" target="_blank">Product Reference</a></span>`,
-                c2_t3_title: "TGOne Gel Calculator",
-                c2_t3_desc: `TGOne Buffer gel casting calculation (for SDS-PAGE)
-                            <span class="sub-text">
-                                Like Bio-Rad TGX FastCast:<br>2X TGOne Buffer<br><br>
-                                Also suitable for traditional 2X buffers:<br>
-                                2X Stacking Buffer (0.25M Tris, 0.2% SDS, pH6.8)<br>
-                                2X Resolving Buffer (0.75M Tris, 0.2% SDS, pH8.8)
-                            </span>`,
-                            
-                cat3_title: "🧪 Protein Analysis",
-                c3_t1_title: "BCA Working Solution Vol Calculator",
-                c3_t1_desc: "Calculate required volume for BCA working solution",
-                c3_t2_title: "Bradford/BCA Protein Assay Tool",
-                c3_t2_desc: "Protein quantification and Western Blot sample prep calculations",
-                c3_t3_title: "Western Blot Band Analysis Tool",
-                c3_t3_desc: "Drag and drop your WB image to get densitometry values, band layout, data normalization, statistical analysis, and more—all in one place",
-                c3_t4_title: "ELISA Data Analysis Tool",
-                c3_t4_desc: "Paste OD values, assign plate layout and standard concentrations, select a fitting model to automatically generate a standard curve and calculate sample concentrations.",
-                
-                cat4_title: "🧬 Nucleic Acid Analysis",
-                c4_t1_title: "qPCR Relative Quantification Tool",
-                c4_t1_desc: "qPCR relative quantification analysis using the 2^(-ΔΔCt) method",
+const translations = {
+  zh: {
+    pageTitle: '科科計算工具箱', header_title: '科科計算工具箱',
+    header_desc: '🔒 所有數據均在您本機瀏覽器上分析計算，不會上傳雲端，請安心使用',
+    author_name: '我阿公都會', footer_text: '若喜歡，可自由 Donate 支持：',
+    search_ph: '🔍 搜尋工具…', no_result: '找不到符合的工具 (´･ω･`)',
+    btn_open: '開啟', btn_copy: '複製連結', btn_paper: '抄寫紙本', note_label: '配方說明',
+    copied: '已複製連結 ✓', copy_fail: '複製失敗，請手動複製網址', unit: '個工具',
+    cat1_title: '基礎計算、分子量、學術配色',
+    cat2_title: '蛋白質電泳',
+    cat3_title: '蛋白質分析',
+    cat4_title: '核酸分析',
+    cat5_title: '分子克隆',
+    cat6_title: '動物實驗',
+    t1_title: '科科計算器', t1_desc: '各類科學計算：莫耳濃度、稀釋、酸鹼、動物投藥、細胞計數等',
+    t2_title: '分子量查詢/計算', t2_desc: '常用化學藥品分子量查詢/計算',
+    t3_title: '細胞培養實用數據', t3_desc: '細胞培養數量、容器數據',
+    t4_title: '學術科研配色', t4_desc: '各種學術科研配色方案',
+    t5_title: '經典 SDS-PAGE 鑄膠計算器', t5_desc: '傳統經典鑄膠計算 (SDS-PAGE 用)',
+    t5_note: '適用傳統 4X 上下膠 Buffer：<br>4X 上膠 Buffer (0.5M Tris, pH6.8)<br>4X 下膠 Buffer (1.5M Tris, pH8.8)<br>10% SDS',
+    t6_title: 'Bio-Rad TGX 鑄膠計算器', t6_desc: 'Bio-Rad TGX 鑄膠計算 (SDS-PAGE 用)',
+    t6_note: 'Bio-Rad TGX 快速凝膠試劑組介紹：<br><a href="https://www.genmall.com.tw/products/tgx-fastcast-acrylamide-kit" target="_blank">產品網址參考</a>',
+    t7_title: 'TGOne 鑄膠計算器', t7_desc: 'TGOne Buffer 鑄膠計算 (SDS-PAGE 用)',
+    t7_note: '仿 Bio-Rad TGX 快速凝膠試劑：2X TGOne Buffer<br><br>也可適用傳統 2X 上下膠 Buffer：<br>2X 上膠 Buffer (0.25M Tris, 0.2% SDS, pH6.8)<br>2X 下膠 Buffer (0.75M Tris, 0.2% SDS, pH8.8)',
+    t8_title: 'BCA Working Solution 體積計算器', t8_desc: 'BCA Working Solution 體積計算',
+    t9_title: 'Bradford/BCA 蛋白質定量工具', t9_desc: '蛋白質定量計算、Western Blot 樣本配製計算',
+    t10_title: 'Western Blot 條帶分析工具', t10_desc: '拖曳進 WB 圖片，即可得到灰度值、條帶排版、數值標準化、統計分析等，全都一站式解決',
+    t11_title: 'ELISA 數據分析工具', t11_desc: '貼上 OD 值、指定孔位配置與標準品濃度，選擇擬合模型，即可自動產生標準曲線並換算樣品濃度',
+    t12_title: 'qPCR 相對定量分析工具', t12_desc: '以 2^(-ΔΔCt) 方法，進行 qPCR 相對定量分析',
+    t13_title: '定點突變引子設計 (SDM)', t13_desc: '快速設計取代、插入或缺失定點突變引子與建議退火溫度',
+    t14_title: '無縫選殖引子設計 (Seamless)', t14_desc: '設計重疊序列與組裝引子，適用 Gibson Assembly 等無縫選殖',
+    t15_title: '大鼠腦部立體定位修正計算器', t15_desc: '修正大鼠因體重差異所造成的腦部座標偏差'
+  },
+  en: {
+    pageTitle: 'BioToolBox', header_title: 'BioToolBox',
+    header_desc: '🔒 All data is calculated locally in your browser. Nothing is uploaded, so use it with peace of mind.',
+    author_name: 'GrandpaCan', footer_text: 'If you find this helpful, feel free to Donate:',
+    search_ph: '🔍 Search tools…', no_result: 'No matching tools (´･ω･`)',
+    btn_open: 'Open', btn_copy: 'Copy link', btn_paper: 'Paper copy', note_label: 'Buffer info',
+    copied: 'Link copied ✓', copy_fail: 'Copy failed. Please copy the URL manually.', unit: 'tools',
+    cat1_title: 'Basic Calcs, MW & Color Schemes',
+    cat2_title: 'Protein Electrophoresis',
+    cat3_title: 'Protein Analysis',
+    cat4_title: 'Nucleic Acid Analysis',
+    cat5_title: 'Molecular Cloning',
+    cat6_title: 'Animal Experiments',
+    t1_title: 'BioCalculator', t1_desc: 'Molarity, dilution, acid-base, animal dosing, cell counting, etc.',
+    t2_title: 'Chemical MW Lookup & Calculator', t2_desc: 'Chemical MW lookup & calculation',
+    t3_title: 'Cell Culture Useful Numbers', t3_desc: 'Cell numbers and culture vessel specifications',
+    t4_title: 'Academic Color Palettes', t4_desc: 'Color palettes for scientific figures and presentations',
+    t5_title: 'Classic SDS-PAGE Gel Calculator', t5_desc: 'Traditional gel casting calculation (for SDS-PAGE)',
+    t5_note: 'For traditional 4X buffers:<br>4X Stacking Buffer (0.5M Tris, pH6.8)<br>4X Resolving Buffer (1.5M Tris, pH8.8)<br>10% SDS',
+    t6_title: 'Bio-Rad TGX Gel Calculator', t6_desc: 'Bio-Rad TGX gel casting calculation (for SDS-PAGE)',
+    t6_note: 'Bio-Rad TGX FastCast Acrylamide Kit info:<br><a href="https://www.genmall.com.tw/products/tgx-fastcast-acrylamide-kit" target="_blank">Product reference</a>',
+    t7_title: 'TGOne Gel Calculator', t7_desc: 'TGOne Buffer gel casting calculation (for SDS-PAGE)',
+    t7_note: 'Like Bio-Rad TGX FastCast: 2X TGOne Buffer<br><br>Also suitable for traditional 2X buffers:<br>2X Stacking Buffer (0.25M Tris, 0.2% SDS, pH6.8)<br>2X Resolving Buffer (0.75M Tris, 0.2% SDS, pH8.8)',
+    t8_title: 'BCA Working Solution Calculator', t8_desc: 'Calculate required volume for BCA working solution',
+    t9_title: 'Bradford/BCA Protein Assay Tool', t9_desc: 'Protein quantification and Western Blot sample prep calculations',
+    t10_title: 'Western Blot Band Analysis Tool', t10_desc: 'Drag in your WB image to get densitometry, band layout, normalization, statistics and more, all in one place',
+    t11_title: 'ELISA Data Analysis Tool', t11_desc: 'Paste OD values, assign plate layout and standards, pick a fitting model to get a standard curve and sample concentrations',
+    t12_title: 'qPCR Relative Quantification Tool', t12_desc: 'qPCR relative quantification using the 2^(-ΔΔCt) method',
+    t13_title: 'Site-Directed Mutagenesis Primer Design (SDM)', t13_desc: 'Quickly design primers for substitution, insertion or deletion mutations, with suggested annealing temperature',
+    t14_title: 'Seamless Cloning Primer Design (Seamless)', t14_desc: 'Design overlapping sequences and assembly primers for Gibson Assembly and other seamless cloning',
+    t15_title: 'Rat Brain Stereotaxic Corrector', t15_desc: 'Correct rat brain coordinate deviations caused by body weight differences'
+  }
+};
 
-                cat5_title: "🐁 Animal Experiments",
-                c5_t1_title: "Rat Brain Stereotaxic Coordinate Corrector",
-                c5_t1_desc: "Correct rat brain coordinate deviations caused by body weight differences",
-                
-                btn_open: "Open Tool",
-                btn_copy: "Copy Link",
-                btn_paper: "Paper Copy",
-                footer_text: "If you find this helpful, feel free to Donate: "
-            }
-        };
+let lang = 'zh';
+const $ = s => document.querySelector(s);
+const T = k => translations[lang][k] || '';
 
-        // 系統提示訊息多國語言
-        const alertMessages = {
-            zh: {
-                noUrl: '這個工具的網址尚未設定喔！',
-                success: '已成功複製連結：\n',
-                fail: '複製失敗，請手動複製網址。'
-            },
-            en: {
-                noUrl: 'The URL for this tool has not been set yet!',
-                success: 'Successfully copied link:\n',
-                fail: 'Failed to copy. Please copy the URL manually.'
-            }
-        };
+function render() {
+  const main = $('#main'), chips = $('#chips');
+  main.innerHTML = ''; chips.innerHTML = '';
+  CATEGORIES.forEach(cat => {
+    // 導覽小標籤
+    const chip = document.createElement('a');
+    chip.className = `chip c-${cat.color}`;
+    chip.href = '#' + cat.id;
+    chip.textContent = `${cat.icon} ${T(cat.id + '_title')}`;
+    chips.appendChild(chip);
 
-        let currentLang = 'zh';
+    // 分區
+    const sec = document.createElement('section');
+    sec.className = `section c-${cat.color}`; sec.id = cat.id;
+    sec.innerHTML = `<h2 class="section-title"><span class="ico">${cat.icon}</span>${T(cat.id + '_title')}
+      <span class="count">${cat.tools.length} ${T('unit')}</span></h2><div class="tools"></div>`;
+    const grid = sec.querySelector('.tools');
+    cat.tools.forEach(t => {
+      const el = document.createElement('div');
+      el.className = 'tool';
+      const note = T(t.id + '_note');
+      el.innerHTML = `
+        <div class="tool-ico">${t.icon}</div><div class="tool-main"><div class="tool-title">${T(t.id + '_title')}</div>
+        <p class="tool-desc">${T(t.id + '_desc')}</p>
+        ${note ? `<details><summary>${T('note_label')}</summary><div>${note}</div></details>` : ''}</div>
+        <div class="actions">
+          ${t.paper ? `<a class="btn btn-ghost" href="${t.paper}" target="_blank" title="${T('btn_paper')}">📄</a>` : ''}
+          <button class="btn btn-ghost" data-url="${t.url}" title="${T('btn_copy')}">🔗</button>
+          <a class="btn btn-open" href="${t.url}" target="_blank">${T('btn_open')} ➜</a>
+        </div>`;
+      grid.appendChild(el);
+    });
+    main.appendChild(sec);
+  });
+  main.querySelectorAll('[data-url]').forEach(b => b.onclick = () => copyLink(b.dataset.url));
 
-        // --- 語言切換邏輯 ---
-        function toggleLanguage() {
-            currentLang = currentLang === 'zh' ? 'en' : 'zh';
-            
-            // 更新按鈕文字與頁面標題
-            document.getElementById('lang-btn').innerText = currentLang === 'zh' ? 'EN / 中文' : '中文 / EN';
-            document.title = translations[currentLang].pageTitle;
-            
-            // 更新所有帶有 data-i18n 屬性的元素
-            document.querySelectorAll('[data-i18n]').forEach(el => {
-                const key = el.getAttribute('data-i18n');
-                if (translations[currentLang][key]) {
-                    el.innerHTML = translations[currentLang][key];
-                }
-            });
-            document.getElementById('qr-link').title = translations[currentLang].qr_title;
-        }
+  document.title = T('pageTitle');
+  document.querySelectorAll('[data-t]').forEach(e => e.textContent = T(e.dataset.t));
+  $('#search').placeholder = T('search_ph');
+  $('#empty').textContent = T('no_result');
+  $('#lang-btn').textContent = lang === 'zh' ? 'EN / 中文' : '中文 / EN';
+  applyFilter();
+}
 
-        // --- 複製連結功能 ---
-        function copyToClipboard(url) {
-            if (url === '#') {
-                alert(alertMessages[currentLang].noUrl);
-                return;
-            }
-            navigator.clipboard.writeText(url).then(function() {
-                alert(alertMessages[currentLang].success + url);
-            }, function(err) {
-                alert(alertMessages[currentLang].fail);
-            });
-        }
-    </script>
+function applyFilter() {
+  const q = $('#search').value.trim().toLowerCase();
+  let any = false;
+  document.querySelectorAll('.section').forEach(sec => {
+    let n = 0;
+    sec.querySelectorAll('.tool').forEach(t => {
+      const ok = !q || t.textContent.toLowerCase().includes(q);
+      t.style.display = ok ? '' : 'none';
+      if (ok) n++;
+    });
+    sec.style.display = n ? '' : 'none';
+    if (n) any = true;
+  });
+  $('#empty').classList.toggle('show', !any);
+}
+
+function toggleLanguage() { lang = lang === 'zh' ? 'en' : 'zh'; render(); }
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2000);
+}
+function copyLink(url) {
+  const done = () => toast(T('copied'));
+  const fallback = () => {
+    const ta = document.createElement('textarea'); ta.value = url; document.body.appendChild(ta);
+    ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    ta.remove(); ok ? done() : toast(T('copy_fail'));
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(url).then(done, fallback);
+  else fallback();
+}
+
+render();
+</script>
 </body>
 </html>
