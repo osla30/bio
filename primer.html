@@ -59,81 +59,6 @@
   --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, "Courier New", monospace;
 }
 
-/* Dark Mode Theme */
-[data-theme="dark"] {
-  --bg-app: #0b1120;
-  --bg-card: #111827;
-  --bg-subtle: #162033;
-  --bg-input: #0f172a;
-  --bg-hover: #1e293b;
-  --bg-muted: #263348;
-  --border: #243247;
-  --border-strong: #384a63;
-
-  --text-primary: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-
-  --accent: #14b8a6;
-  --accent-hover: #0d9488;
-  --accent-soft: rgba(20, 184, 166, 0.16);
-  --accent-ring: rgba(20, 184, 166, 0.30);
-
-  --bio-left: #2dd4bf;
-  --bio-left-text: #5eead4;
-  --bio-left-bg: rgba(20, 184, 166, 0.24);
-  --bio-right: #818cf8;
-  --bio-right-bg: rgba(129, 140, 248, 0.22);
-  --bio-probe: #c084fc;
-  --bio-probe-bg: rgba(192, 132, 252, 0.22);
-  --bio-amplicon-bg: rgba(251, 146, 60, 0.18);
-  --bio-amplicon-border: rgba(251, 146, 60, 0.58);
-  --bio-amplicon-text: #fdba74;
-  --bio-target: #38bdf8;
-  --bio-target-bg: rgba(56, 189, 248, 0.20);
-  --bio-excluded: #fb7185;
-  --bio-excluded-bg: rgba(251, 113, 133, 0.20);
-
-  --status-safe: #34d399;
-  --status-safe-bg: rgba(52, 211, 153, 0.16);
-  --status-warn: #fbbf24;
-  --status-warn-bg: rgba(251, 191, 36, 0.16);
-  --status-high: #f87171;
-  --status-high-bg: rgba(248, 113, 113, 0.18);
-
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.30);
-  --shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.55);
-}
-
-[data-theme="dark"] .btn-ncbi {
-  background: rgba(56, 189, 248, 0.14);
-  border-color: rgba(56, 189, 248, 0.40);
-  color: #7dd3fc;
-}
-
-[data-theme="dark"] .btn-ncbi:hover {
-  background: rgba(56, 189, 248, 0.24);
-  border-color: #38bdf8;
-}
-
-[data-theme="dark"] .fixed-pill {
-  background: rgba(167, 139, 250, 0.18);
-  color: #c4b5fd;
-  border-color: rgba(167, 139, 250, 0.38);
-}
-
-[data-theme="dark"] .floating-tooltip {
-  background: #1e293b;
-  color: #f8fafc;
-  border-color: rgba(148, 163, 184, 0.38);
-}
-
-[data-theme="dark"] .toast {
-  background: #1e293b;
-  border: 1px solid var(--border-strong);
-}
-
 .junc-span-chip {
   background: var(--bio-probe-bg);
   border-color: rgba(147, 51, 234, 0.36);
@@ -436,12 +361,6 @@ html, body {
   background: var(--status-high-bg);
   border-color: var(--status-high);
   color: var(--status-high);
-}
-
-.icon-btn {
-  width: 34px;
-  height: 34px;
-  padding: 0;
 }
 
 /* Dropdown */
@@ -2442,12 +2361,6 @@ textarea.seq-input {
         </div>
         <input type="file" id="fileImportSettings" accept=".txt,.p3,.settings,.json" class="hidden" />
 
-        <!-- Theme Toggle (Light / Dark) -->
-        <button type="button" class="btn btn-sm icon-btn" id="btnThemeToggle" aria-label="Toggle dark mode" data-i18n-title="themeToggleTip" title="切換深色／淺色模式">
-          <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-          <svg class="icon-sun hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-        </button>
-
         <!-- Bilingual Switch -->
         <div class="lang-switch" role="group" aria-label="Language">
           <button type="button" class="lang-btn active" data-lang="zh-TW" aria-pressed="true">繁中</button>
@@ -2974,6 +2887,8 @@ textarea.seq-input {
                 <span class="legend-item"><span class="legend-swatch" style="background:var(--bio-amplicon-bg);border:1px solid var(--bio-amplicon-border)"></span><span data-i18n="legendAmplicon">擴增產物</span></span>
                 <span class="legend-item"><span class="legend-swatch" style="background:var(--bio-target)"></span><span data-i18n="legendTarget">目標區域</span></span>
                 <span class="legend-item"><span class="legend-swatch" style="background:var(--bio-excluded)"></span><span data-i18n="legendExcluded">排除區域</span></span>
+                <span class="legend-item"><span class="legend-swatch" style="background:var(--bio-left-bg);border:1px dashed var(--bio-left)"></span><span data-i18n="legendIncluded">包含區域</span></span>
+                <span class="legend-item"><span class="legend-swatch" style="background:transparent;border-left:2px dashed var(--bio-probe);width:6px;height:11px;border-radius:0;"></span><span data-i18n="legendJunction">外顯子接合點</span></span>
               </div>
             </div>
           </div>
@@ -3022,6 +2937,19 @@ textarea.seq-input {
           <div class="param-tabs" role="tablist" style="margin-bottom:14px;">
             <button type="button" class="param-tab active" role="tab" aria-selected="true" data-ctab="single" data-i18n="checkTabSingle">單組引子檢測</button>
             <button type="button" class="param-tab" role="tab" aria-selected="false" data-ctab="multiplex" data-i18n="checkTabMultiplex">Multiplex 多引子矩陣</button>
+          </div>
+
+          <!-- Quick Polymerase / Buffer Sync Bar for Check & Multiplex -->
+          <div class="field" style="margin-bottom:12px;">
+            <label for="chkPolymerase" data-i18n="checkPolyLabel">聚合酶／緩衝液預設（與設計頁同步）</label>
+            <select id="chkPolymerase">
+              <option value="standard_taq" data-i18n="polyStandardTaq">Standard Taq PCR (50mM Na⁺, 1.5mM Mg²⁺)</option>
+              <option value="neb_q5" data-i18n="polyNebQ5">NEB Q5 High-Fidelity (Owczarzy 2008, 2mM Mg²⁺, 500nM)</option>
+              <option value="phusion" data-i18n="polyPhusion">Phusion High-Fidelity (Owczarzy 2008, 1.5mM Mg²⁺, 500nM)</option>
+              <option value="kapa_hifi" data-i18n="polyKapaHifi">KAPA HiFi (Owczarzy 2008, 2mM Mg²⁺, 300nM)</option>
+              <option value="sybr_qpcr" data-i18n="polySybrQpcr">SYBR / TaqMan qPCR Master Mix (3mM Mg²⁺, 250nM)</option>
+              <option value="custom" data-i18n="polyCustom">自訂緩衝液 (Custom Buffer)</option>
+            </select>
           </div>
 
           <!-- Check Sub-Panel 1: Single Pair / Probe -->
@@ -3315,6 +3243,7 @@ textarea.seq-input {
       regionTarget: '目標',
       regionExcluded: '排除',
       regionIncluded: '包含',
+      regionJunction: '接合點',
       warnRnaConverted: '偵測到 RNA 鹼基 U，計算時已自動轉換為 T。',
       warnUnclosedBracket: '序列中含有未閉合的區域標記括號，請檢查 [ ] / < > / { }。',
       warnMultiFasta: '偵測到多條 FASTA 序列，為避免錯誤拼接，僅載入第一條序列。',
@@ -3552,6 +3481,8 @@ textarea.seq-input {
       legendAmplicon: '擴增產物',
       legendTarget: '目標區域',
       legendExcluded: '排除區域',
+      legendIncluded: '包含區域',
+      legendJunction: '外顯子接合點',
       seqViewTitle: '序列標註檢視',
       seqViewToggleShow: '展開序列圖譜',
       seqViewToggleHide: '收合序列圖譜',
@@ -3675,12 +3606,15 @@ textarea.seq-input {
       // Multiplex Cross-Dimer Matrix
       checkTabSingle: '單組引子檢測',
       checkTabMultiplex: 'Multiplex 多引子矩陣',
+      checkPolyLabel: '聚合酶／緩衝液預設（與設計頁同步）',
       mxDesc: '貼上 2–30 條引子（支援 FASTA、名稱+序列 以 Tab/空白/逗號分隔，或每行一條序列），一次計算全對全 N×N 交叉二聚體風險矩陣與單體熱力學指標。',
       mxInputLbl: '多引子清單 (2–30 條，5\' → 3\')',
       mxInputPlaceholder: "支援格式範例：\nGAPDH_F\tCACCATCTTCCAGGAGCGAG\nGAPDH_R\tAAATGAGCCCCAGCCTTCTC\n或 FASTA：\n>EGFP_F\nAAGTTCATCTGCACCACCG",
       mxBtnDemo: '填入 6 引子範例',
       mxBtnFromCart: '從待訂購清單匯入',
       mxBtnRun: '執行 N×N 交叉二聚體矩陣',
+      mxBtnExportCsv: '下載矩陣 CSV',
+      mxBtnCopyTsv: '複製明細 (TSV)',
       mxTooFewWarn: '請至少輸入 2 條有效引子序列（長度 ≥ 2 bp）。',
       mxSummaryTitle: 'Multiplex 池整體評估',
       mxStatOligos: '引子數',
@@ -3792,6 +3726,7 @@ textarea.seq-input {
       tipBadgeSnp: '檢查引子結合區是否覆蓋 Ensembl dbSNP 常見變異位點（MAF ≥ 設定門檻）。若踩中常見 SNP 建議點擊「一鍵排除常見 dbSNP」後重新設計。',
       ensSnpModalTitle: 'Ensembl 基因體 Intron 與外顯子常見 dbSNP 明細',
       ensExonsTruncatedWarn: '注意：此基因超過 24 個外顯子，較低 MAF 掃描僅涵蓋前 24 個外顯子（第 25 個外顯子之後僅納入 1kg_3_com 常見 ≥1% SNP）。',
+      ensAllExonsTruncatedWarn: '注意：此基因跨度超過 400 kb 且超過 24 個外顯子，dbSNP 掃描僅涵蓋前 24 個外顯子。',
       ensVariantsTruncatedWarn: '注意：此轉錄本外顯子變異超過 600 筆（共 {total} 筆），僅對前 600 筆取得 MAF，其餘未掃描。',
       ensNonHumanMafWarn: '注意：Ensembl 對非人類物種（共 {total} 筆外顯子變異）多無全域 MAF 數值；若要檢查或排除所有已知 SNP，請將 MAF 門檻切換為「All」後重新查詢。',
 
@@ -3838,7 +3773,6 @@ textarea.seq-input {
       phExcludedCoord: '例如 90,20 350-380',
       phJunctionCoord: '例如 245（多點以空白分隔）',
       confirmClearAll: '確定要清除所有序列、座標、設計結果與檢測頁輸入嗎？',
-      themeToggleTip: '切換深色／淺色模式',
       seqViewerTruncatedNote: '序列較長（{total} bp），目前顯示引子周邊區段 {start}–{end} bp 以維持流暢度。',
       seqViewerShowMore: '顯示完整序列',
       largeSeqWorkingToast: '模板較長，正在計算最佳引子...',
@@ -3906,6 +3840,7 @@ textarea.seq-input {
       regionTarget: 'Target',
       regionExcluded: 'Excluded',
       regionIncluded: 'Included',
+      regionJunction: 'Junction',
       warnRnaConverted: 'RNA base U detected and automatically converted to T.',
       warnUnclosedBracket: 'Unclosed region bracket detected; please check [ ] / < > / { }.',
       warnMultiFasta: 'Multiple FASTA records detected; loaded only the first sequence to prevent concatenation.',
@@ -4143,6 +4078,8 @@ textarea.seq-input {
       legendAmplicon: 'Amplicon',
       legendTarget: 'Target',
       legendExcluded: 'Excluded',
+      legendIncluded: 'Included',
+      legendJunction: 'Exon Junction',
       seqViewTitle: 'Annotated Sequence View',
       seqViewToggleShow: 'Show Sequence View',
       seqViewToggleHide: 'Hide Sequence View',
@@ -4266,12 +4203,15 @@ textarea.seq-input {
       // Multiplex Cross-Dimer Matrix
       checkTabSingle: 'Single Pair / Probe',
       checkTabMultiplex: 'Multiplex N×N Matrix',
+      checkPolyLabel: 'Polymerase / Buffer Preset (synced with Design)',
       mxDesc: "Paste 2–30 primers (FASTA, Name + Sequence separated by tab/space/comma, or one sequence per line) to compute an interactive N×N cross-dimer risk matrix and individual thermodynamics.",
       mxInputLbl: "Multiplex Primer List (2–30 oligos, 5' → 3')",
       mxInputPlaceholder: "Supported formats:\nGAPDH_F\tCACCATCTTCCAGGAGCGAG\nGAPDH_R\tAAATGAGCCCCAGCCTTCTC\nor FASTA:\n>EGFP_F\nAAGTTCATCTGCACCACCG",
       mxBtnDemo: 'Load 6-Primer Demo',
       mxBtnFromCart: 'Import from Primer Cart',
       mxBtnRun: 'Run N×N Cross-Dimer Matrix',
+      mxBtnExportCsv: 'Export Matrix CSV',
+      mxBtnCopyTsv: 'Copy Details (TSV)',
       mxTooFewWarn: 'Please enter at least 2 valid primer sequences (length ≥ 2 bp).',
       mxSummaryTitle: 'Multiplex Pool Summary',
       mxStatOligos: 'Oligos',
@@ -4383,6 +4323,7 @@ textarea.seq-input {
       tipBadgeSnp: 'Checks whether either primer overlaps a common Ensembl dbSNP variant (MAF ≥ threshold). Exclude common SNPs and redesign if hit.',
       ensSnpModalTitle: 'Ensembl Genomic Introns & Common Exonic dbSNPs',
       ensExonsTruncatedWarn: 'Note: This gene has >24 exons; low-MAF per-exon scan covered only the first 24 exons (exons 25+ include only 1kg_3_com ≥1% common SNPs where available).',
+      ensAllExonsTruncatedWarn: 'Note: This gene spans >400 kb with >24 exons; dbSNP scanning covered only the first 24 exons.',
       ensVariantsTruncatedWarn: 'Note: This transcript has >600 exonic variants ({total} total); MAF hydration covered only the first 600 variants.',
       ensNonHumanMafWarn: 'Note: Ensembl lacks global MAF values for most non-human species ({total} exonic variants found); switch Min MAF to "All" and re-fetch to inspect/exclude all known SNPs.',
 
@@ -4429,7 +4370,6 @@ textarea.seq-input {
       phExcludedCoord: 'e.g. 90,20 350-380',
       phJunctionCoord: 'e.g. 245 (space-separated)',
       confirmClearAll: 'Clear all sequences, coordinates, design results, and Check Primers inputs?',
-      themeToggleTip: 'Toggle Dark / Light theme',
       seqViewerTruncatedNote: 'Large sequence ({total} bp) — displaying {start}–{end} bp around the active primers for smooth rendering.',
       seqViewerShowMore: 'Show Full Sequence',
       largeSeqWorkingToast: 'Large template detected — computing optimal primers...',
@@ -5290,14 +5230,101 @@ textarea.seq-input {
   }
 
   /**
+   * Expand an oligo containing IUPAC degenerate bases into up to `maxCount` concrete A/T/G/C sequences
+   * (prioritizing 3'-end degenerate positions so 3'-dimer risks are always captured).
+   */
+  function expandIupacOligo(seq, maxCount) {
+    if (!/[^ATGC]/.test(seq)) return [seq];
+    const limit = Math.max(1, maxCount || 16);
+    const degPositions = [];
+    for (let i = seq.length - 1; i >= 0; i--) {
+      if (!'ATGC'.includes(seq[i])) degPositions.push(i);
+    }
+    let variants = [seq.split('')];
+    for (let d = 0; d < degPositions.length; d++) {
+      const pos = degPositions[d];
+      const opts = IUPAC_EXPANSION[seq[pos]] || IUPAC_EXPANSION.N;
+      const next = [];
+      for (let v = 0; v < variants.length; v++) {
+        const canBranch = variants.length * opts.length <= limit;
+        if (canBranch) {
+          for (let b = 0; b < opts.length; b++) {
+            const copy = variants[v].slice();
+            copy[pos] = opts[b];
+            next.push(copy);
+          }
+        } else {
+          // Exceeds budget: deterministically cycle bases across existing variants so all IUPAC alleles stay represented
+          const copy = variants[v].slice();
+          copy[pos] = opts[v % opts.length];
+          next.push(copy);
+        }
+      }
+      variants = next;
+    }
+    return variants.map(arr => arr.join(''));
+  }
+
+  /**
    * Align two oligos (seq1 5'->3' against seq2 3'->5') to evaluate:
    *  - Any complementarity (overall dimer risk, supporting isolated 1-bp internal mismatches)
    *  - 3'-End complementarity (extendable primer-dimer risk, including near-3'-end duplexes)
+   * Supports IUPAC degenerate bases by evaluating concrete sub-oligos in the primer pool (worst-case).
    * Returns score, estimated dimer Tm (°C), ΔG37 (kcal/mol), and ASCII alignment.
    */
   function analyzeDimer(seq1, seq2, opts, includeAlignment) {
     const s1 = String(seq1 || '').toUpperCase().replace(/U/g, 'T').replace(/[^ATGCNRYKMSWBDHV]/g, '');
     const s2 = String(seq2 || '').toUpperCase().replace(/U/g, 'T').replace(/[^ATGCNRYKMSWBDHV]/g, '');
+    if (s1.length > 150 || s2.length > 150) {
+      return {
+        any: { score: 0, ncbiScore: 0, tm: 0, dG37: 0, offset: 0, matchCount: 0, maxRun: 0, skippedTooLong: true },
+        end: { score: 0, ncbiScore: 0, tm: 0, dG37: 0, offset: 0, matchCount: 0, maxRun: 0, skippedTooLong: true }
+      };
+    }
+    const deg1 = /[^ATGC]/.test(s1);
+    const deg2 = /[^ATGC]/.test(s2);
+    if (!deg1 && !deg2) {
+      return analyzeDimerCanonical(s1, s2, opts, includeAlignment);
+    }
+
+    const isBetter = (cand, cur) => (
+      !cur ||
+      cand.tm > cur.tm ||
+      (cand.tm === cur.tm && cand.dG37 < cur.dG37) ||
+      (cand.tm === cur.tm && cand.dG37 === cur.dG37 && (cand.ncbiScore || 0) > (cur.ncbiScore || 0))
+    );
+
+    let bestAny = null;
+    let bestEnd = null;
+    if (s1 === s2) {
+      const vars = expandIupacOligo(s1, 8);
+      for (let i = 0; i < vars.length; i++) {
+        for (let j = i; j < vars.length; j++) {
+          const r = analyzeDimerCanonical(vars[i], vars[j], opts, includeAlignment);
+          if (isBetter(r.any, bestAny)) bestAny = r.any;
+          if (isBetter(r.end, bestEnd)) bestEnd = r.end;
+        }
+      }
+    } else {
+      const cap1 = deg2 ? 4 : 16;
+      const cap2 = deg1 ? 4 : 16;
+      const v1 = expandIupacOligo(s1, cap1);
+      const v2 = expandIupacOligo(s2, cap2);
+      for (let i = 0; i < v1.length; i++) {
+        for (let j = 0; j < v2.length; j++) {
+          const r = analyzeDimerCanonical(v1[i], v2[j], opts, includeAlignment);
+          if (isBetter(r.any, bestAny)) bestAny = r.any;
+          if (isBetter(r.end, bestEnd)) bestEnd = r.end;
+        }
+      }
+    }
+    return {
+      any: bestAny || { score: 0, ncbiScore: 0, tm: 0, dG37: 0, offset: 0, matchCount: 0, maxRun: 0 },
+      end: bestEnd || { score: 0, ncbiScore: 0, tm: 0, dG37: 0, offset: 0, matchCount: 0, maxRun: 0 }
+    };
+  }
+
+  function analyzeDimerCanonical(s1, s2, opts, includeAlignment) {
     const s2Rev = s2.split('').reverse().join(''); // 3' -> 5'
     const n1 = s1.length;
     const n2 = s2Rev.length;
@@ -6167,7 +6194,18 @@ textarea.seq-input {
       opts && opts.saltDivalent !== undefined ? opts.saltDivalent : 1.5,
       opts && opts.dntpConc !== undefined ? opts.dntpConc : 0.6
     );
-    return foldHairpinZukerDP(clean, monM, !!includeAlignment, null);
+    if (!/[^ATGC]/.test(clean)) {
+      return foldHairpinZukerDP(clean, monM, !!includeAlignment, null);
+    }
+    const vars = expandIupacOligo(clean, 16);
+    let best = null;
+    for (let i = 0; i < vars.length; i++) {
+      const r = foldHairpinZukerDP(vars[i], monM, !!includeAlignment, null);
+      if (!best || r.tm > best.tm || (r.tm === best.tm && r.dG37 < best.dG37)) {
+        best = r;
+      }
+    }
+    return best || { tm: 0, dG37: 0, stemLen: 0, loopLen: 0, dotBracket: '', alignment: '' };
   }
 
   /**
@@ -6422,7 +6460,8 @@ textarea.seq-input {
           if (!geneSymbol && quals.gene && quals.gene[0]) geneSymbol = quals.gene[0];
         } else if (rf.key === 'CDS') {
           if (!cds && !loc.spansOrigin) {
-            cds = { start: loc.start, end: loc.end, length: loc.end - loc.start + 1, intervalCount: loc.intervals.length, isComplement: loc.isComplement };
+            const sumLen = loc.intervals.reduce((acc, iv) => acc + (iv.end - iv.start + 1), 0);
+            cds = { start: loc.start, end: loc.end, length: sumLen, intervalCount: loc.intervals.length, isComplement: loc.isComplement };
           }
           if (!geneSymbol && quals.gene && quals.gene[0]) geneSymbol = quals.gene[0];
           features.push({ key: 'CDS', label, start: loc.start, end: loc.end, isComplement: loc.isComplement, spansOrigin: loc.spansOrigin });
@@ -6434,7 +6473,7 @@ textarea.seq-input {
           let rsid = '';
           if (quals.db_xref) {
             for (let xr of quals.db_xref) {
-              const sm = xr.match(/dbSNP:(\d+)/i);
+              const sm = xr.match(/dbSNP:(?:rs)?(\d+)/i);
               if (sm) rsid = 'rs' + sm[1];
             }
           }
@@ -6629,7 +6668,7 @@ textarea.seq-input {
    */
   function parseProductSizeRanges(str) {
     if (!str || !str.trim()) return [[100, 300]];
-    const tokens = str.trim().split(/[\s,;]+/);
+    const tokens = str.trim().split(/[\s,;]+/).filter(Boolean);
     const ranges = [];
     for (let t of tokens) {
       const m = t.match(/^(\d+)\s*-\s*(\d+)$/);
@@ -6642,6 +6681,24 @@ textarea.seq-input {
       }
     }
     return ranges.length ? ranges : [[100, 300]];
+  }
+
+  /**
+   * Strictly validate a user-entered product size range string (e.g. rejects "300-100", "150~250", "abc").
+   */
+  function validateProductSizeRanges(str) {
+    const raw = String(str || '').trim();
+    if (!raw) return false;
+    const tokens = raw.split(/[\s,;]+/).filter(Boolean);
+    if (!tokens.length) return false;
+    for (let t of tokens) {
+      const m = t.match(/^(\d+)-(\d+)$/);
+      if (!m) return false;
+      const min = parseInt(m[1], 10);
+      const max = parseInt(m[2], 10);
+      if (!Number.isFinite(min) || !Number.isFinite(max) || min <= 0 || max < min) return false;
+    }
+    return true;
   }
 
   function overlapsAny(start, len, regions) {
@@ -6844,7 +6901,7 @@ textarea.seq-input {
    * Evaluate a single oligo candidate (used for both picking & Check Primers mode)
    */
   function evaluateOligo(seq, thermoOpts, includeAlignments) {
-    const clean = seq.toUpperCase().replace(/[^ATGCNRYKMSWBDHV]/g, '');
+    const clean = String(seq || '').toUpperCase().replace(/U/g, 'T').replace(/[^ATGCNRYKMSWBDHV]/g, '');
     const tmObj = calcTmDetails(clean, thermoOpts);
     const gc = calcGC(clean);
     const polyX = maxPolyX(clean);
@@ -8060,8 +8117,24 @@ textarea.seq-input {
   function recomputePairFromCoords(templateSeq, coords, userParams, regions) {
     const tLen = templateSeq ? templateSeq.length : 0;
     if (!tLen || !coords || !coords.left || !coords.right) return null;
-    if (coords.left.start < 0 || coords.right.end >= tLen || coords.left.end >= coords.right.start) {
+    const ls = Number(coords.left.start);
+    const le = Number(coords.left.end);
+    const rs = Number(coords.right.start);
+    const re = Number(coords.right.end);
+    if (
+      !Number.isFinite(ls) || !Number.isFinite(le) || !Number.isFinite(rs) || !Number.isFinite(re) ||
+      ls < 0 || le < ls || rs <= le || re < rs || re >= tLen
+    ) {
       return null;
+    }
+    let is0 = null;
+    let ie0 = null;
+    if (coords.internal) {
+      is0 = Number(coords.internal.start);
+      ie0 = Number(coords.internal.end);
+      if (!Number.isFinite(is0) || !Number.isFinite(ie0) || is0 <= le || ie0 < is0 || ie0 >= rs) {
+        return null;
+      }
     }
     const params = resolveParamsWithPolymerase(userParams);
     const thermoOpts = {
@@ -8072,13 +8145,13 @@ textarea.seq-input {
       saltFormula: params.saltFormula
     };
     const junctions = (regions && regions.junctions) || [];
-    const L = buildOligoAtCoords(templateSeq, 'left', '+', coords.left.start, coords.left.end, params, junctions, coords.left.fixed ? coords.left.sequence : null);
+    const L = buildOligoAtCoords(templateSeq, 'left', '+', ls, le, params, junctions, coords.left.fixed ? coords.left.sequence : null);
     if (coords.left.fixed) { L.fixed = true; if (coords.left.fixedMismatches !== undefined) L.fixedMismatches = coords.left.fixedMismatches; }
-    const R = buildOligoAtCoords(templateSeq, 'right', '-', coords.right.start, coords.right.end, params, junctions, coords.right.fixed ? coords.right.sequence : null);
+    const R = buildOligoAtCoords(templateSeq, 'right', '-', rs, re, params, junctions, coords.right.fixed ? coords.right.sequence : null);
     if (coords.right.fixed) { R.fixed = true; if (coords.right.fixedMismatches !== undefined) R.fixedMismatches = coords.right.fixedMismatches; }
     let I = null;
     if (coords.internal) {
-      I = buildOligoAtCoords(templateSeq, 'internal', coords.internal.strand || '+', coords.internal.start, coords.internal.end, params, []);
+      I = buildOligoAtCoords(templateSeq, 'internal', coords.internal.strand || '+', is0, ie0, params, []);
     }
     const prodSize = R.end - L.start + 1;
     const tmDiff = Number(Math.abs(L.tm - R.tm).toFixed(2));
@@ -8183,9 +8256,21 @@ textarea.seq-input {
     if (Array.isArray(reg.junctions) && reg.junctions.length && !pair.left.overlapsJunction && !pair.right.overlapsJunction) {
       pushUnique('noJunction', 'L/R');
     }
+    const ranges = parseProductSizeRanges(params.productSizeRanges);
+    if (ranges.length && !ranges.some(r => pair.productSize >= r[0] && pair.productSize <= r[1])) {
+      pushUnique('productSize', `${pair.productSize} bp`);
+    }
     if (pair.tmDiff > params.maxDiffTm) pushUnique('tmDiff', `${pair.tmDiff}°C/${params.maxDiffTm}°C`);
     if (pair.pairComplAnyTh > params.maxPairComplAnyTh) pushUnique('complAny', `${pair.pairComplAnyTh}°C`);
     if (pair.pairComplEndTh > params.maxPairComplEndTh) pushUnique('complEnd', `${pair.pairComplEndTh}°C`);
+    if (pair.crossLP) {
+      if (pair.crossLP.any && pair.crossLP.any.tm > params.maxPairComplAnyTh) pushUnique('complAnyLP', `${pair.crossLP.any.tm}°C`);
+      if (pair.crossLP.end && pair.crossLP.end.tm > params.maxPairComplEndTh) pushUnique('complEndLP', `${pair.crossLP.end.tm}°C`);
+    }
+    if (pair.crossRP) {
+      if (pair.crossRP.any && pair.crossRP.any.tm > params.maxPairComplAnyTh) pushUnique('complAnyRP', `${pair.crossRP.any.tm}°C`);
+      if (pair.crossRP.end && pair.crossRP.end.tm > params.maxPairComplEndTh) pushUnique('complEndRP', `${pair.crossRP.end.tm}°C`);
+    }
     return issues;
   }
 
@@ -8214,10 +8299,12 @@ textarea.seq-input {
 
   function recomputeSingleFromCoords(templateSeq, kind, strand, start0, end0, userParams, regions) {
     const tLen = templateSeq ? templateSeq.length : 0;
-    if (!tLen || start0 < 0 || end0 >= tLen || end0 < start0) return null;
+    const s0 = Number(start0);
+    const e0 = Number(end0);
+    if (!tLen || !Number.isFinite(s0) || !Number.isFinite(e0) || s0 < 0 || e0 >= tLen || e0 < s0) return null;
     const params = resolveParamsWithPolymerase(userParams);
     const junctions = (regions && regions.junctions) || [];
-    const o = buildOligoAtCoords(templateSeq, kind, strand, start0, end0, params, junctions);
+    const o = buildOligoAtCoords(templateSeq, kind, strand, s0, e0, params, junctions);
     o.nudged = true;
     return o;
   }
@@ -8991,6 +9078,7 @@ textarea.seq-input {
     parseMultiplexInput,
     parseRegionList,
     parseProductSizeRanges,
+    validateProductSizeRanges,
     findAllBindingSites,
     predictInSilicoAmplicons,
     evaluateOligo,
@@ -9270,6 +9358,9 @@ textarea.seq-input {
     const organism = extractFirstTag(xml, 'GBSeq_organism');
     const moltype = extractFirstTag(xml, 'GBSeq_moltype');
     const rawSeq = extractFirstTag(xml, 'GBSeq_sequence').toUpperCase().replace(/U/g, 'T').replace(/[^ATGCNRYKMSWBDHV]/g, '');
+    if (!rawSeq) {
+      throw new Error('GenBank record contains no DNA sequence (e.g. CON/scaffold record)');
+    }
     const length = Number(extractFirstTag(xml, 'GBSeq_length')) || rawSeq.length;
 
     let taxid = '';
@@ -10469,6 +10560,7 @@ textarea.seq-input {
     let rawVars = [];
     let snps = [];
     let exonsTruncated = false;
+    let commonSetTruncated = false;
     let variantsTruncated = false;
     let mafHydrationFailed = false;
     let mafUnavailableForSpecies = false;
@@ -10497,7 +10589,10 @@ textarea.seq-input {
           );
           if (Array.isArray(comRes)) commonVars = comRes;
         } else if (txInfo.chromosome) {
-          if (validExons.length > 24) exonsTruncated = true;
+          if (validExons.length > 24) {
+            exonsTruncated = true;
+            commonSetTruncated = true;
+          }
           const exonsToQuery = validExons.slice(0, 24);
           queriedExonCount = exonsToQuery.length;
           for (let i = 0; i < exonsToQuery.length; i++) {
@@ -10524,7 +10619,10 @@ textarea.seq-input {
           );
           if (Array.isArray(res)) rawVars = res;
         } else if (txInfo.chromosome) {
-          if (validExons.length > 24) exonsTruncated = true;
+          if (validExons.length > 24) {
+            exonsTruncated = true;
+            commonSetTruncated = true;
+          }
           const exonsToQuery = validExons.slice(0, 24);
           queriedExonCount = exonsToQuery.length;
           for (let i = 0; i < exonsToQuery.length; i++) {
@@ -10646,6 +10744,7 @@ textarea.seq-input {
       alignment,
       mafThreshold,
       exonsTruncated,
+      commonSetTruncated,
       variantsTruncated,
       mafHydrationFailed,
       mafUnavailableForSpecies,
@@ -10708,6 +10807,7 @@ textarea.seq-input {
   let checkSubMode = 'single'; // 'single' | 'multiplex'
   let lastResult = null;
   let selectedIdx = 0;
+  let structModalIdx = 0;
   let seqViewExpanded = true;
   let lastCheckResult = null;
   let lastMultiplexResult = null;
@@ -10733,42 +10833,6 @@ textarea.seq-input {
   let seqViewerForceFull = false;
   let modalPrevFocus = null;
   let activeModalEl = null;
-
-  /* ==================== THEME (LIGHT / DARK) ==================== */
-
-  const THEME_STORAGE_KEY = 'primercraft_theme_v1';
-
-  function applyTheme(theme) {
-    const isDark = theme === 'dark';
-    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
-    const btn = $('#btnThemeToggle');
-    if (btn) {
-      const moon = btn.querySelector('.icon-moon');
-      const sun = btn.querySelector('.icon-sun');
-      if (moon) moon.classList.toggle('hidden', isDark);
-      if (sun) sun.classList.toggle('hidden', !isDark);
-      btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
-    }
-  }
-
-  function initTheme() {
-    let saved = null;
-    try { saved = localStorage.getItem(THEME_STORAGE_KEY); } catch (e) {}
-    if (saved === 'dark' || saved === 'light') {
-      applyTheme(saved);
-    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-      applyTheme('dark');
-    } else {
-      applyTheme('light');
-    }
-  }
-
-  function toggleTheme() {
-    const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-    const next = cur === 'dark' ? 'light' : 'dark';
-    try { localStorage.setItem(THEME_STORAGE_KEY, next); } catch (e) {}
-    applyTheme(next);
-  }
 
   /* ==================== ACCESSIBLE MODAL FOCUS TRAP ==================== */
 
@@ -11161,7 +11225,7 @@ textarea.seq-input {
     if (lastResult) {
       renderResults(lastResult);
       if (!$('#structModal').classList.contains('hidden')) {
-        openStructureModal(lastResult, selectedIdx);
+        openStructureModal(lastResult, structModalIdx);
       }
     }
     if (checkSubMode === 'multiplex' && lastMultiplexResult) renderMultiplexResults(lastMultiplexResult);
@@ -11267,6 +11331,7 @@ textarea.seq-input {
     $('#pNumReturn').value = merged.numReturn;
 
     if ($('#pPolymerase')) $('#pPolymerase').value = merged.polymerase || 'standard_taq';
+    if ($('#chkPolymerase')) $('#chkPolymerase').value = merged.polymerase || 'standard_taq';
     $('#pSaltFormula').value = merged.saltFormula;
     $('#pSaltMono').value = merged.saltMonovalent;
     $('#pSaltDiv').value = merged.saltDivalent;
@@ -11486,6 +11551,34 @@ textarea.seq-input {
       return searchPtr < seqSearchMatches.length && b0 >= seqSearchMatches[searchPtr].start0 && b0 <= seqSearchMatches[searchPtr].end0;
     };
 
+    // Parse manual coordinate boxes (#pExcludedCoord, #pTargetCoord, #pIncludedCoord) into sorted 1-based [s1, e1] spans
+    const buildIntervalMatcher = (inputSel) => {
+      const el = $(inputSel);
+      if (!el || !el.value.trim()) return () => false;
+      const raw = Engine.parseRegionList(el.value, true);
+      if (!raw.length) return () => false;
+      const spans = raw.map(r => [r[0] + 1, r[0] + r[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      // Merge overlapping spans so a single monotonic pointer is exact
+      const merged = [spans[0]];
+      for (let i = 1; i < spans.length; i++) {
+        const prev = merged[merged.length - 1];
+        if (spans[i][0] <= prev[1] + 1) {
+          if (spans[i][1] > prev[1]) prev[1] = spans[i][1];
+        } else {
+          merged.push(spans[i]);
+        }
+      }
+      let ptr = 0;
+      return (bp1) => {
+        if (bp1 <= 0) return false;
+        while (ptr < merged.length && merged[ptr][1] < bp1) ptr++;
+        return ptr < merged.length && bp1 >= merged[ptr][0] && bp1 <= merged[ptr][1];
+      };
+    };
+    const isManualExcluded = buildIntervalMatcher('#pExcludedCoord');
+    const isManualTarget = buildIntervalMatcher('#pTargetCoord');
+    const isManualIncluded = buildIntervalMatcher('#pIncludedCoord');
+
     const lines = text.split('\n');
     let inTarget = false;
     let inExcluded = false;
@@ -11527,13 +11620,13 @@ textarea.seq-input {
       const activeClass = (bp1) => {
         if (bp1 > 0 && isInSearchActive(bp1)) return 'hl-search-active';
         if (bp1 > 0 && isInSearchMatch(bp1)) return 'hl-search';
-        if (inExcluded) return 'hl-excluded';
-        if (inTarget) return 'hl-target';
+        if (inExcluded || (bp1 > 0 && isManualExcluded(bp1))) return 'hl-excluded';
+        if (inTarget || (bp1 > 0 && isManualTarget(bp1))) return 'hl-target';
         if (bp1 > 0 && activeJunctions.length) {
           if (juncSet.has(bp1)) return 'hl-junction-edge';
           if (isInJunctionWindow(bp1)) return 'hl-junction';
         }
-        if (inIncluded) return 'hl-included';
+        if (inIncluded || (bp1 > 0 && isManualIncluded(bp1))) return 'hl-included';
         return '';
       };
 
@@ -11809,11 +11902,7 @@ textarea.seq-input {
     $('#statLenVal').textContent = seq.length.toLocaleString();
     $('#statGcVal').textContent = Engine.calcGC(seq).toFixed(1) + '%';
 
-    const tags = [];
-    if (parsed.targets.length) tags.push(`${I18n.t('regionTarget')}×${parsed.targets.length}`);
-    if (parsed.excluded.length) tags.push(`${I18n.t('regionExcluded')}×${parsed.excluded.length}`);
-    if (parsed.included) tags.push(`${I18n.t('regionIncluded')}`);
-    $('#statRegionsVal').textContent = tags.length ? tags.join(', ') : I18n.t('regionNone');
+    updateRegionStatsBadge(parsed);
 
     const warns = [];
     if (parsed.hasRNA) warns.push(I18n.t('warnRnaConverted'));
@@ -11832,6 +11921,25 @@ textarea.seq-input {
     updateSeqGutter();
   }
 
+  function updateRegionStatsBadge(parsedOpt) {
+    const parsed = parsedOpt || Engine.parseSequenceInput($('#inputSequence').value);
+    const manTargets = Engine.parseRegionList($('#pTargetCoord') ? $('#pTargetCoord').value : '', true);
+    const manExcluded = Engine.parseRegionList($('#pExcludedCoord') ? $('#pExcludedCoord').value : '', true);
+    const manIncluded = Engine.parseRegionList($('#pIncludedCoord') ? $('#pIncludedCoord').value : '', true);
+    const juncs = ($('#pJunctionCoord') ? $('#pJunctionCoord').value : '')
+      .trim().split(/[\s,;]+/).map(Number).filter(n => Number.isFinite(n) && n > 0);
+
+    const tCount = parsed.targets.length + manTargets.length;
+    const eCount = parsed.excluded.length + manExcluded.length;
+    const hasInc = !!(parsed.included || manIncluded.length);
+    const tags = [];
+    if (tCount) tags.push(`${I18n.t('regionTarget')}×${tCount}`);
+    if (eCount) tags.push(`${I18n.t('regionExcluded')}×${eCount}`);
+    if (hasInc) tags.push(`${I18n.t('regionIncluded')}`);
+    if (juncs.length) tags.push(`${I18n.t('regionJunction')}×${juncs.length}`);
+    $('#statRegionsVal').textContent = tags.length ? tags.join(', ') : I18n.t('regionNone');
+  }
+
   function wrapSelectionWith(openCh, closeCh) {
     const ta = $('#inputSequence');
     const start = ta.selectionStart;
@@ -11841,12 +11949,15 @@ textarea.seq-input {
       return;
     }
     const val = ta.value;
-    // Prevent wrapping across a FASTA header line ('>Name ...') which would corrupt the header
-    const lineStartIdx = val.lastIndexOf('\n', start - 1) + 1;
-    const selectedBlock = val.slice(lineStartIdx, end);
-    if (/^\s*>/.test(selectedBlock) && lineStartIdx === 0) {
-      showToast(I18n.t('wrapHeaderBlocked'));
-      return;
+    // Prevent wrapping across a leading FASTA header line ('>Name ...', even after leading blank lines)
+    const firstNonWs = val.search(/\S/);
+    if (firstNonWs >= 0 && val[firstNonWs] === '>') {
+      const headerEnd = val.indexOf('\n', firstNonWs);
+      const headerLimit = headerEnd === -1 ? val.length : headerEnd;
+      if (start < headerLimit) {
+        showToast(I18n.t('wrapHeaderBlocked'));
+        return;
+      }
     }
     ta.value = val.slice(0, start) + openCh + val.slice(start, end) + closeCh + val.slice(end);
     ta.focus();
@@ -11883,8 +11994,16 @@ textarea.seq-input {
     return mode === 'left_only' || mode === 'right_only' || mode === 'internal_only';
   }
 
-  function validateDesignParams(params) {
+  function validateDesignParams(params, mode) {
+    const isCheck = mode === 'check';
     const isIntPos = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+    if (!isCheck) {
+      const needsProductRange = (params.pickLeft && params.pickRight) || !!params.fixedLeftPrimer || !!params.fixedRightPrimer;
+      const rawRange = $('#pProductRange') ? $('#pProductRange').value.trim() : params.productSizeRanges;
+      if (needsProductRange && rawRange && !Engine.validateProductSizeRanges(rawRange)) {
+        return I18n.t('lblProductRange');
+      }
+    }
     if (!isIntPos(params.minSize, 10, 60) || !isIntPos(params.maxSize, 10, 60) || !isIntPos(params.optSize, 10, 60) ||
         params.minSize > params.maxSize || params.optSize < params.minSize || params.optSize > params.maxSize) {
       return I18n.t('lblPrimerSize');
@@ -11899,7 +12018,7 @@ textarea.seq-input {
     if (params.saltMonovalent < 0 || params.saltDivalent < 0 || params.dntpConc < 0 || params.dnaConc <= 0) {
       return I18n.t('tabThermo');
     }
-    if (params.pickInternal) {
+    if (!isCheck && params.pickInternal) {
       if (!isIntPos(params.internalMinSize, 10, 60) || !isIntPos(params.internalMaxSize, 10, 60) || !isIntPos(params.internalOptSize, 10, 60) ||
           params.internalMinSize > params.internalMaxSize || params.internalOptSize < params.internalMinSize || params.internalOptSize > params.internalMaxSize) {
         return I18n.t('lblInternalSize');
@@ -12507,8 +12626,10 @@ textarea.seq-input {
     fivePrimeG: 'diagFiveG', quadG: 'diagQuadG', moreGThanC: 'diagMoreGThanC',
     excluded: 'diagExcluded', included: 'diagIncluded',
     targetFlank: 'diagTargetFlank', probeTarget: 'diagProbeTarget',
-    noJunction: 'diagNoJunction', tmDiff: 'diagTmDiff',
-    complAny: 'diagComplAny', complEnd: 'diagComplEnd'
+    noJunction: 'diagNoJunction', productSize: 'diagProductSize', tmDiff: 'diagTmDiff',
+    complAny: 'diagComplAny', complEnd: 'diagComplEnd',
+    complAnyLP: 'structCrossLP', complEndLP: 'structCrossLPEnd',
+    complAnyRP: 'structCrossRP', complEndRP: 'structCrossRPEnd'
   };
 
   function buildJunctionSpanChips(leftOligo, rightOligo) {
@@ -12824,6 +12945,15 @@ textarea.seq-input {
     }
     host.classList.toggle('hidden', !seqViewExpanded);
     $('#btnToggleSeqView').textContent = seqViewExpanded ? I18n.t('seqViewToggleHide') : I18n.t('seqViewToggleShow');
+    if (seqViewExpanded) {
+      const firstMark = host.querySelector('.b-left, .b-right, .b-probe');
+      if (firstMark) {
+        const lineEl = firstMark.closest('.seq-line');
+        if (lineEl) {
+          host.scrollTop = Math.max(0, lineEl.offsetTop - host.offsetTop - Math.round(host.clientHeight * 0.25));
+        }
+      }
+    }
   }
 
   /* ==================== DIAGNOSTICS ==================== */
@@ -12984,6 +13114,7 @@ textarea.seq-input {
   }
 
   function openStructureModal(res, idx) {
+    structModalIdx = idx;
     const isSingles = isSinglesMode(res.mode);
     const blocks = [];
 
@@ -13207,6 +13338,67 @@ textarea.seq-input {
 
   /* ==================== CHECK EXISTING PRIMERS MODE ==================== */
 
+  function getCheckParamsFingerprint(params) {
+    const p = params || readParamsFromForm();
+    return JSON.stringify([
+      p.polymerase, p.saltFormula, p.saltMonovalent, p.saltDivalent, p.dntpConc, p.dnaConc,
+      p.minSize, p.maxSize, p.minTm, p.maxTm, p.maxDiffTm, p.minGC, p.maxGC,
+      p.gcClamp, p.maxEndGC, p.maxPolyX, p.maxNsAccepted, p.maxEndStability,
+      p.maxSelfAnyTh, p.maxSelfEndTh, p.maxHairpinTh, p.maxPairComplAnyTh, p.maxPairComplEndTh,
+      p.internalMinSize, p.internalMaxSize, p.internalMinTm, p.internalMaxTm,
+      p.internalMinGC, p.internalMaxGC, p.internalNo5PrimeG, p.internalPreferMoreC, p.internalNoQuadG
+    ]);
+  }
+
+  function buildCheckTabular(res, sep) {
+    const fmt = (v) => sep === ',' ? csvCell(v) : tsvCell(v);
+    const header = [
+      'Type', 'Sequence_5to3', 'Length', 'Tm_C', 'GC_pct',
+      'SelfAny_Tm', 'SelfAny_NCBI', 'SelfEnd_Tm', 'SelfEnd_NCBI',
+      'Hairpin_Tm', 'TplFold_Tm', 'EndStab_dG', 'Binding_Start', 'Product_bp', 'Amplicon_Tm', 'Rec_Ta_C', 'Warnings'
+    ].map(fmt).join(sep);
+    const rows = [header];
+    const b = res.binding || {};
+    const taVal = res.taInfo ? res.taInfo.ta : '';
+    const pushOligo = (type, o, startPos, issues) => {
+      if (!o) return;
+      const warnStr = (issues && issues.length) ? issues.map(i => `${i.key}(${i.val}/${i.limit})`).join('; ') : '';
+      rows.push([
+        type, o.sequence, o.length, o.tm, o.gc,
+        o.selfAnyTh, o.selfAnyNcbi || 0, o.selfEndTh, o.selfEndNcbi || 0,
+        o.hairpinTh, o.tplHairpinTh || 0, type === 'Probe' ? '' : o.endStability,
+        startPos || '', b.productSize || '', b.ampliconTm || '', taVal, warnStr
+      ].map(fmt).join(sep));
+    };
+    pushOligo('Left', res.left, b.leftStart, res.checks && res.checks.left);
+    pushOligo('Right', res.right, b.rightStart, res.checks && res.checks.right);
+    pushOligo('Probe', res.probe, b.probeStart, res.checks && res.checks.probe);
+    return rows.join('\n');
+  }
+
+  function buildMultiplexMatrixCsv(res) {
+    const metricLabel = mxMetric === 'any' ? 'Any_Tm_C' : (mxMetric === 'dg' ? '3Prime_dG_kcal' : '3Prime_Dimer_Tm_C');
+    const valOf = (c) => mxMetric === 'any' ? c.anyTm : (mxMetric === 'dg' ? c.endDG : c.endTm);
+    const head = [metricLabel].concat(res.oligos.map(o => o.name)).map(csvCell).join(',');
+    const rows = [head];
+    for (let i = 0; i < res.oligos.length; i++) {
+      const cells = [res.oligos[i].name];
+      for (let j = 0; j < res.oligos.length; j++) {
+        cells.push(valOf(res.matrix[i][j]).toFixed(mxMetric === 'dg' ? 2 : 1));
+      }
+      rows.push(cells.map(csvCell).join(','));
+    }
+    return rows.join('\n');
+  }
+
+  function buildMultiplexOligosTsv(res) {
+    const header = ['Name', 'Sequence_5to3', 'Length', 'Tm_C', 'GC_pct', 'Hairpin_Tm', 'SelfAny_Tm', 'SelfEnd_Tm', 'MW_Da'].map(tsvCell).join('\t');
+    const rows = res.oligos.map(o => [
+      o.name, o.sequence, o.length, o.tm, o.gc, o.hairpinTh, o.selfAnyTh, o.selfEndTh, Math.round(o.mw || 0)
+    ].map(tsvCell).join('\t'));
+    return [header].concat(rows).join('\n');
+  }
+
   function runCheckPrimers() {
     const lSeq = $('#chkLeftSeq').value.trim();
     const rSeq = $('#chkRightSeq').value.trim();
@@ -13219,6 +13411,11 @@ textarea.seq-input {
     }
 
     const params = readParamsFromForm();
+    const invalidField = validateDesignParams(params, 'check');
+    if (invalidField) {
+      showToast(I18n.t('errInvalidParamRange', { field: invalidField }));
+      return;
+    }
     const res = Engine.checkExistingPrimers(lSeq, rSeq, pSeq, tpl, params);
     if (res.error === 'oligo_too_long') {
       showToast(I18n.t('checkOligoTooLongWarn', { max: res.maxLen || 150 }));
@@ -13228,6 +13425,7 @@ textarea.seq-input {
       showToast(I18n.t('checkEmptyWarn'));
       return;
     }
+    res._fp = getCheckParamsFingerprint(params);
     lastCheckResult = res;
     renderCheckResults(res);
   }
@@ -13262,6 +13460,8 @@ textarea.seq-input {
           ${taBadge}
           ${res.tmDiff !== null ? `<span class="metric-chip">${escapeHtml(I18n.t('badgeTmDiff'))}: <strong>${res.tmDiff}°C</strong></span>` : ''}
           <span class="risk-pill ${totalIssues === 0 ? 'safe' : 'warn'}">${escapeHtml(totalIssues === 0 ? I18n.t('checkPassAll') : I18n.t('checkIssuesCount', { n: totalIssues }))}</span>
+          <button type="button" class="btn btn-xs" id="btnCheckCopyTsv">${escapeHtml(I18n.t('btnCopyTsv'))}</button>
+          <button type="button" class="btn btn-xs" id="btnCheckExportCsv">${escapeHtml(I18n.t('btnExportCsv'))}</button>
           <button type="button" class="btn btn-xs btn-primary" id="btnCheckAddCart">${escapeHtml(I18n.t('btnAddToCart'))}</button>
           ${(res.left && res.right) ? `<button type="button" class="btn btn-xs btn-ncbi" id="btnCheckPrimerBlast" title="${escapeHtml(I18n.t('ncbiBtnPrimerBlastTip'))}">${escapeHtml(I18n.t('ncbiBtnPrimerBlast'))}</button>` : ''}
         </div>
@@ -13435,6 +13635,14 @@ textarea.seq-input {
         launchPrimerBlastForPair(res.left.sequence, res.right.sequence, tpl, false);
       });
     }
+    const chkTsvBtn = host.querySelector('#btnCheckCopyTsv');
+    if (chkTsvBtn) {
+      chkTsvBtn.addEventListener('click', () => copyToClipboard(buildCheckTabular(res, '\t')));
+    }
+    const chkCsvBtn = host.querySelector('#btnCheckExportCsv');
+    if (chkCsvBtn) {
+      chkCsvBtn.addEventListener('click', () => downloadFile('PrimerCraft_check_primers.csv', '\uFEFF' + buildCheckTabular(res, ','), 'text/csv;charset=utf-8'));
+    }
     const cartBtn = host.querySelector('#btnCheckAddCart');
     if (cartBtn) {
       cartBtn.addEventListener('click', () => {
@@ -13455,6 +13663,11 @@ textarea.seq-input {
   function runMultiplexCheck() {
     const raw = $('#chkMultiplexInput').value.trim();
     const params = readParamsFromForm();
+    const invalidField = validateDesignParams(params, 'check');
+    if (invalidField) {
+      showToast(I18n.t('errInvalidParamRange', { field: invalidField }));
+      return;
+    }
     const res = Engine.analyzeMultiplex(raw, params);
     if (!res.ok) {
       showToast(res.error === 'oligo_too_long'
@@ -13462,6 +13675,7 @@ textarea.seq-input {
         : I18n.t('mxTooFewWarn'));
       return;
     }
+    res._fp = getCheckParamsFingerprint(params);
     lastMultiplexResult = res;
     mxSelectedCell = res.interactions.length ? { i: res.interactions[0].i, j: res.interactions[0].j } : { i: 0, j: 0 };
     renderMultiplexResults(res);
@@ -13489,7 +13703,11 @@ textarea.seq-input {
     html += `<div class="card">
       <div class="card-header">
         <h3 class="card-title">${escapeHtml(I18n.t('mxSummaryTitle'))}</h3>
-        <button type="button" class="btn btn-xs btn-primary" id="btnMxAddAllCart">${escapeHtml(I18n.t('btnAddToCart'))}</button>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-xs" id="btnMxCopyTsv">${escapeHtml(I18n.t('mxBtnCopyTsv'))}</button>
+          <button type="button" class="btn btn-xs" id="btnMxExportMatrixCsv">${escapeHtml(I18n.t('mxBtnExportCsv'))}</button>
+          <button type="button" class="btn btn-xs btn-primary" id="btnMxAddAllCart">${escapeHtml(I18n.t('btnAddToCart'))}</button>
+        </div>
       </div>
       <div class="card-body">
         <div class="mx-summary-grid">
@@ -13618,6 +13836,14 @@ textarea.seq-input {
       });
     });
 
+    const mxTsvBtn = host.querySelector('#btnMxCopyTsv');
+    if (mxTsvBtn) {
+      mxTsvBtn.addEventListener('click', () => copyToClipboard(buildMultiplexOligosTsv(res)));
+    }
+    const mxCsvBtn = host.querySelector('#btnMxExportMatrixCsv');
+    if (mxCsvBtn) {
+      mxCsvBtn.addEventListener('click', () => downloadFile('PrimerCraft_multiplex_matrix.csv', '\uFEFF' + buildMultiplexMatrixCsv(res), 'text/csv;charset=utf-8'));
+    }
     const addAllBtn = host.querySelector('#btnMxAddAllCart');
     if (addAllBtn) {
       addAllBtn.addEventListener('click', () => {
@@ -14148,7 +14374,7 @@ textarea.seq-input {
         if (!isEnsAligned) {
           warns.push(I18n.t('ensAlignWarn', { ensExons: ei.exons.length }));
         } else {
-          if (ei.exonsTruncated) warns.push(I18n.t('ensExonsTruncatedWarn'));
+          if (ei.exonsTruncated) warns.push(I18n.t(ei.commonSetTruncated ? 'ensAllExonsTruncatedWarn' : 'ensExonsTruncatedWarn'));
           if (ei.variantsTruncated) warns.push(I18n.t('ensVariantsTruncatedWarn', { total: Number(ei.totalExonicVariants || ei.rawVariantCount || 600).toLocaleString() }));
           if (ei.mafUnavailableForSpecies) warns.push(I18n.t('ensNonHumanMafWarn', { total: Number(ei.totalExonicVariants || ei.rawVariantCount || 0).toLocaleString() }));
         }
@@ -14223,6 +14449,7 @@ textarea.seq-input {
         else { cur.add(pos); added = true; }
         $('#pJunctionCoord').value = Array.from(cur).sort((a, b) => a - b).join(' ');
         renderNcbiAnnotationBox();
+        updateRegionStatsBadge();
         updateSeqBackdrop();
         if (added) scrollEditorToBasePosition(pos);
       });
@@ -14233,6 +14460,7 @@ textarea.seq-input {
       btnAllJ.addEventListener('click', () => {
         $('#pJunctionCoord').value = rec.junctions.map(j => j.position).join(' ');
         renderNcbiAnnotationBox();
+        updateRegionStatsBadge();
         updateSeqBackdrop();
         if (rec.junctions.length) scrollEditorToBasePosition(rec.junctions[0].position);
         showToast(I18n.t('ncbiAppliedJuncToast'));
@@ -14243,6 +14471,9 @@ textarea.seq-input {
     if (btnCds) {
       btnCds.addEventListener('click', () => {
         $('#pIncludedCoord').value = `${rec.cds.start}-${rec.cds.end}`;
+        updateRegionStatsBadge();
+        updateSeqBackdrop();
+        scrollEditorToBasePosition(rec.cds.start);
         showToast(I18n.t('ncbiAppliedCdsToast'));
       });
     }
@@ -14269,6 +14500,8 @@ textarea.seq-input {
       btnVars.addEventListener('click', () => {
         const toks = rec.variations.map(v => `${Number(v.start) || 0}-${Number(v.end) || 0}`);
         appendUniqueTokens($('#pExcludedCoord'), toks);
+        updateRegionStatsBadge();
+        updateSeqBackdrop();
         showToast(I18n.t('ncbiAppliedVarsToast'));
       });
     }
@@ -14277,6 +14510,9 @@ textarea.seq-input {
     if (mafSel) {
       mafSel.addEventListener('change', () => {
         ensemblMaf = Number(mafSel.value);
+        if (currentEnsemblInfo) {
+          handleEnsemblEnrich();
+        }
       });
     }
 
@@ -14290,6 +14526,8 @@ textarea.seq-input {
       btnApplySnps.addEventListener('click', () => {
         const toks = currentEnsemblInfo.snps.map(s => `${Number(s.cdnaPos) || 0}-${Number(s.cdnaEnd || s.cdnaPos) || 0}`);
         appendUniqueTokens($('#pExcludedCoord'), toks);
+        updateRegionStatsBadge();
+        updateSeqBackdrop();
         showToast(I18n.t('ensAppliedSnpsToast', { n: currentEnsemblInfo.snps.length }));
       });
     }
@@ -14304,6 +14542,8 @@ textarea.seq-input {
         } else {
           $('#pIncludedCoord').value = coord;
         }
+        updateRegionStatsBadge();
+        updateSeqBackdrop();
         scrollEditorToBasePosition(Number(f.start) || 1);
         showToast(`${f.label || f.key}: ${coord}`);
       });
@@ -14454,6 +14694,19 @@ textarea.seq-input {
     invalidateDesignResults();
     const parsedSeq = Engine.parseSequenceInput(p.rawSequence || '').sequence;
     currentNcbiRecord = p.ncbiRecord ? Object.assign({}, p.ncbiRecord, { sequence: p.ncbiRecord.sequence || parsedSeq }) : null;
+    if (Ncbi && currentNcbiRecord && currentNcbiRecord.organismFull) {
+      const match = Ncbi.ORGANISMS.find(o => o.taxid && o.taxid === currentNcbiRecord.taxid);
+      if (match) {
+        $('#selectNcbiOrg').value = match.value;
+        $('#ncbiCustomOrgWrap').classList.add('hidden');
+        Ncbi.saveConfig({ organism: match.value });
+      } else {
+        $('#selectNcbiOrg').value = '__custom__';
+        $('#ncbiCustomOrgWrap').classList.remove('hidden');
+        $('#inputNcbiCustomOrg').value = currentNcbiRecord.organismFull;
+        Ncbi.saveConfig({ organism: currentNcbiRecord.organismFull });
+      }
+    }
     currentEnsemblInfo = p.ensemblInfo || null;
     if (currentEnsemblInfo && currentEnsemblInfo.mafThreshold !== null && currentEnsemblInfo.mafThreshold !== '' && Number.isFinite(Number(currentEnsemblInfo.mafThreshold))) {
       ensemblMaf = Number(currentEnsemblInfo.mafThreshold);
@@ -14559,7 +14812,12 @@ textarea.seq-input {
     $('#pExcludedCoord').value = '';
     $('#pJunctionCoord').value = '';
     writeParamsToForm(Engine.PRESETS.standard_pcr);
-    $$('.preset-pill').forEach(p => p.classList.toggle('active', p.dataset.preset === 'standard_pcr'));
+    $$('.preset-pill').forEach(p => {
+      const active = p.dataset.preset === 'standard_pcr';
+      p.classList.toggle('active', active);
+      p.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    if ($('#btnPickPrimers')) $('#btnPickPrimers').disabled = false;
 
     // 3. Clear Design results & return to welcome state
     lastResult = null;
@@ -14594,16 +14852,13 @@ textarea.seq-input {
   /* ==================== EVENT WIRING ==================== */
 
   function initEvents() {
-    // Language switch & Dark Mode toggle
+    // Language switch
     $$('.lang-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         I18n.setLang(btn.dataset.lang);
         applyLanguage();
       });
     });
-    if ($('#btnThemeToggle')) {
-      $('#btnThemeToggle').addEventListener('click', toggleTheme);
-    }
 
     // One-Click Clear All (with confirmation to prevent accidental data loss)
     $('#btnClearAll').addEventListener('click', () => {
@@ -14623,6 +14878,14 @@ textarea.seq-input {
         });
         $('#viewDesign').classList.toggle('hidden', currentMode !== 'design');
         $('#viewCheck').classList.toggle('hidden', currentMode !== 'check');
+        if (currentMode === 'check') {
+          const curFp = getCheckParamsFingerprint();
+          if (checkSubMode === 'multiplex' && lastMultiplexResult && lastMultiplexResult._fp !== curFp) {
+            runMultiplexCheck();
+          } else if (checkSubMode === 'single' && lastCheckResult && lastCheckResult._fp !== curFp) {
+            runCheckPrimers();
+          }
+        }
       });
     });
 
@@ -14744,6 +15007,11 @@ textarea.seq-input {
         return line.replace(/[\[\]<>{}]/g, '');
       }).join('\n');
       $('#inputSequence').value = cleaned;
+      $('#pIncludedCoord').value = '';
+      $('#pTargetCoord').value = '';
+      $('#pExcludedCoord').value = '';
+      $('#pJunctionCoord').value = '';
+      if (currentNcbiRecord) renderNcbiAnnotationBox();
       updateSeqStats();
     });
     $('#btnFormatSeq').addEventListener('click', () => {
@@ -14769,6 +15037,10 @@ textarea.seq-input {
         : '';
       const header = nextId ? `>${nextId}\n` : '';
       $('#inputSequence').value = header + formatted;
+      if ($('#inputSeqId').dataset.userEdited && $('#inputSeqId').value.trim()) {
+        const curId = $('#inputSeqId').value.trim();
+        $('#inputSeqId').value = /_RevComp$/i.test(curId) ? curId.replace(/_RevComp$/i, '') : `${curId}_RevComp`;
+      }
       updateSeqStats();
     });
     $('#btnClearSeq').addEventListener('click', () => {
@@ -14831,20 +15103,34 @@ textarea.seq-input {
     });
 
     // Polymerase & Buffer Preset auto-fill + auto-switch to 'custom' on manual salt/conc edits
+    const applyPolymerasePreset = (polyId, showHint) => {
+      if ($('#pPolymerase')) $('#pPolymerase').value = polyId;
+      if ($('#chkPolymerase')) $('#chkPolymerase').value = polyId;
+      const prof = Engine.POLYMERASE_PROFILES[polyId];
+      if (prof && prof.saltFormula) {
+        $('#pSaltFormula').value = prof.saltFormula;
+        $('#pSaltMono').value = prof.saltMonovalent;
+        $('#pSaltDiv').value = prof.saltDivalent;
+        $('#pDntp').value = prof.dntpConc;
+        $('#pDnaConc').value = prof.dnaConc;
+        if (showHint && prof.id !== 'standard_taq') {
+          showToast(I18n.t('polyHighTmHint', { name: prof.label }));
+        }
+      }
+    };
     if ($('#pPolymerase')) {
       $('#pPolymerase').addEventListener('change', () => {
-        const prof = Engine.POLYMERASE_PROFILES[$('#pPolymerase').value];
-        if (prof && prof.saltFormula) {
-          $('#pSaltFormula').value = prof.saltFormula;
-          $('#pSaltMono').value = prof.saltMonovalent;
-          $('#pSaltDiv').value = prof.saltDivalent;
-          $('#pDntp').value = prof.dntpConc;
-          $('#pDnaConc').value = prof.dnaConc;
-          if (prof.id !== 'standard_taq') {
-            showToast(I18n.t('polyHighTmHint', { name: prof.label }));
-          }
-        }
+        applyPolymerasePreset($('#pPolymerase').value, true);
       });
+      if ($('#chkPolymerase')) {
+        $('#chkPolymerase').addEventListener('change', () => {
+          applyPolymerasePreset($('#chkPolymerase').value, false);
+          if (currentMode === 'check') {
+            if (checkSubMode === 'multiplex' && lastMultiplexResult) runMultiplexCheck();
+            else if (checkSubMode === 'single' && lastCheckResult) runCheckPrimers();
+          }
+        });
+      }
       const syncPolyCustom = () => {
         const selId = $('#pPolymerase').value;
         const prof = Engine.POLYMERASE_PROFILES[selId];
@@ -14856,7 +15142,10 @@ textarea.seq-input {
           pNum($('#pSaltDiv').value, -1) === prof.saltDivalent &&
           pNum($('#pDntp').value, -1) === prof.dntpConc &&
           pNum($('#pDnaConc').value, -1) === prof.dnaConc;
-        if (!matches) $('#pPolymerase').value = 'custom';
+        if (!matches) {
+          $('#pPolymerase').value = 'custom';
+          if ($('#chkPolymerase')) $('#chkPolymerase').value = 'custom';
+        }
       };
       ['#pSaltFormula', '#pSaltMono', '#pSaltDiv', '#pDntp', '#pDnaConc'].forEach(sel => {
         const el = $(sel);
@@ -14924,6 +15213,7 @@ textarea.seq-input {
       });
       clearRegionAndFixedInputs();
       if (currentNcbiRecord) renderNcbiAnnotationBox();
+      updateRegionStatsBadge();
       updateSeqBackdrop();
     });
 
@@ -15014,7 +15304,15 @@ textarea.seq-input {
         if (text.startsWith('{')) {
           try {
             const obj = JSON.parse(text);
-            if (obj && typeof obj === 'object' && !Array.isArray(obj)) parsed = obj;
+            if (obj && typeof obj === 'object' && !Array.isArray(obj) && !Array.isArray(obj.projects)) {
+              const filtered = {};
+              for (const k of Object.keys(obj)) {
+                if (Object.prototype.hasOwnProperty.call(Engine.DEFAULT_PARAMS, k)) {
+                  filtered[k] = obj[k];
+                }
+              }
+              if (Object.keys(filtered).length > 0) parsed = filtered;
+            }
           } catch (err) {
             parsed = null;
           }
@@ -15032,6 +15330,7 @@ textarea.seq-input {
           pill.setAttribute('aria-pressed', 'false');
         });
         if (currentNcbiRecord) renderNcbiAnnotationBox();
+        updateRegionStatsBadge();
         updateSeqBackdrop();
         showToast(I18n.t('settingsLoadedToast'));
       };
@@ -15052,10 +15351,20 @@ textarea.seq-input {
       if (e.target === $('#helpModal')) closeHelpModal();
     });
 
-    // Live-sync manual junction edits with NCBI junction chips & editor purple highlight
+    // Live-sync manual region & junction edits with NCBI junction chips, region stats & editor highlight backdrop
     $('#pJunctionCoord').addEventListener('input', () => {
       if (currentNcbiRecord) renderNcbiAnnotationBox();
+      updateRegionStatsBadge();
       updateSeqBackdrop();
+    });
+    ['#pIncludedCoord', '#pTargetCoord', '#pExcludedCoord'].forEach(sel => {
+      const el = $(sel);
+      if (el) {
+        el.addEventListener('input', () => {
+          updateRegionStatsBadge();
+          updateSeqBackdrop();
+        });
+      }
     });
 
     // NCBI Route B controls & modal
@@ -15104,9 +15413,16 @@ textarea.seq-input {
         $('#ctab-single').classList.toggle('hidden', checkSubMode !== 'single');
         $('#ctab-multiplex').classList.toggle('hidden', checkSubMode !== 'multiplex');
         $('#btnCheckDemo').classList.toggle('hidden', checkSubMode !== 'single');
-        if (checkSubMode === 'multiplex' && lastMultiplexResult) renderMultiplexResults(lastMultiplexResult);
-        else if (checkSubMode === 'single' && lastCheckResult) renderCheckResults(lastCheckResult);
-        else $('#checkResultsHost').innerHTML = '';
+        const curFp = getCheckParamsFingerprint();
+        if (checkSubMode === 'multiplex' && lastMultiplexResult) {
+          if (lastMultiplexResult._fp !== curFp) runMultiplexCheck();
+          else renderMultiplexResults(lastMultiplexResult);
+        } else if (checkSubMode === 'single' && lastCheckResult) {
+          if (lastCheckResult._fp !== curFp) runCheckPrimers();
+          else renderCheckResults(lastCheckResult);
+        } else {
+          $('#checkResultsHost').innerHTML = '';
+        }
       });
     });
 
@@ -15292,6 +15608,7 @@ textarea.seq-input {
                     : null,
                   mafThreshold: (ei.mafThreshold !== null && ei.mafThreshold !== undefined && Number.isFinite(Number(ei.mafThreshold))) ? Number(ei.mafThreshold) : 0.01,
                   exonsTruncated: !!ei.exonsTruncated,
+                  commonSetTruncated: !!ei.commonSetTruncated,
                   variantsTruncated: !!ei.variantsTruncated,
                   mafHydrationFailed: !!ei.mafHydrationFailed,
                   mafUnavailableForSpecies: !!ei.mafUnavailableForSpecies,
@@ -15302,7 +15619,37 @@ textarea.seq-input {
                 };
               }
               const safeParams = (item.params && typeof item.params === 'object' && !Array.isArray(item.params)) ? item.params : null;
-              const safeNudged = (item.nudgedCoords && typeof item.nudgedCoords === 'object' && !Array.isArray(item.nudgedCoords)) ? item.nudgedCoords : null;
+              let safeNudged = null;
+              if (item.nudgedCoords && typeof item.nudgedCoords === 'object' && !Array.isArray(item.nudgedCoords)) {
+                const cleanNudged = {};
+                const sanitizeSpan = (sp) => {
+                  if (!sp || typeof sp !== 'object') return null;
+                  const s = Number(sp.start);
+                  const e = Number(sp.end);
+                  if (!Number.isFinite(s) || !Number.isFinite(e) || s < 0 || e < s) return null;
+                  const out = { start: Math.floor(s), end: Math.floor(e) };
+                  if (sp.fixed) out.fixed = true;
+                  if (Number.isFinite(Number(sp.fixedMismatches))) out.fixedMismatches = Number(sp.fixedMismatches);
+                  if (typeof sp.sequence === 'string') out.sequence = sp.sequence;
+                  if (sp.strand === '+' || sp.strand === '-') out.strand = sp.strand;
+                  if (typeof sp.kind === 'string') out.kind = sp.kind;
+                  return out;
+                };
+                for (const nk of Object.keys(item.nudgedCoords)) {
+                  const v = item.nudgedCoords[nk];
+                  if (!v || typeof v !== 'object') continue;
+                  if (v.left && v.right) {
+                    const l = sanitizeSpan(v.left);
+                    const r = sanitizeSpan(v.right);
+                    const intr = v.internal ? sanitizeSpan(v.internal) : null;
+                    if (l && r) cleanNudged[nk] = { left: l, right: r, internal: intr };
+                  } else {
+                    const s = sanitizeSpan(v);
+                    if (s) cleanNudged[nk] = s;
+                  }
+                }
+                if (Object.keys(cleanNudged).length > 0) safeNudged = cleanNudged;
+              }
               projectHistory.push({
                 id: projId,
                 name: String(item.name || item.seqId || 'Imported').slice(0, 120),
@@ -15380,7 +15727,6 @@ textarea.seq-input {
   }
 
   // Boot
-  initTheme();
   initNcbiUI();
   initFloatingTooltip();
   loadCart();
