@@ -2627,7 +2627,7 @@ textarea.seq-input {
                 </div>
                 <div>
                   <label for="pDnaConc" data-i18n="lblDnaConc">引子濃度 (nM)</label>
-                  <input type="number" id="pDnaConc" min="0" max="5000" step="10" value="50.0" />
+                  <input type="number" id="pDnaConc" min="1" max="5000" step="10" value="50.0" />
                 </div>
               </div>
 
@@ -7080,7 +7080,7 @@ textarea.seq-input {
               continue;
             }
             endGC = count3PrimeEndGC(oligoSeq, 5);
-            if (params.maxEndGC > 0 && endGC > params.maxEndGC) {
+            if (params.maxEndGC >= 0 && endGC > params.maxEndGC) {
               explain.endGC++;
               continue;
             }
@@ -7362,6 +7362,10 @@ textarea.seq-input {
       if (targets.length) {
         if (kind === 'left') bounds.end = Math.min(incEnd, minTargetStart);
         else if (kind === 'right') bounds.start = Math.max(incStart, maxTargetEnd);
+        else if (kind === 'internal' && params.internalCoverTarget) {
+          bounds.start = Math.max(incStart, minTargetStart - params.internalMaxSize + 1);
+          bounds.end = Math.min(incEnd, maxTargetEnd + params.internalMaxSize - 1);
+        }
       }
       const res = findCandidates(seq, kind, params, bounds, excluded, kind === 'internal' ? [] : junctions, kind !== 'internal' && junctions.length > 0);
 
@@ -7380,10 +7384,13 @@ textarea.seq-input {
         return full;
       };
 
+      const requireSingleProbeTarget = kind === 'internal' && targets.length > 0 && !!params.internalCoverTarget;
+
       // Deduplicate nearby positions for diversity
       const selected = [];
       for (let cand of res.candidates) {
         if (kind !== 'internal' && junctions.length && !cand.overlapsJunction) continue;
+        if (requireSingleProbeTarget && !overlapsAny(cand.start, cand.length, targets)) continue;
         const tooClose = selected.some(s => Math.abs(s.start - cand.start) < 6);
         if (!tooClose) {
           selected.push(hydrateSingle(cand));
@@ -7395,6 +7402,7 @@ textarea.seq-input {
       if (selected.length < numReturn) {
         for (let cand of res.candidates) {
           if (kind !== 'internal' && junctions.length && !cand.overlapsJunction) continue;
+          if (requireSingleProbeTarget && !overlapsAny(cand.start, cand.length, targets)) continue;
           if (!selected.some(s => s.start === cand.start && s.length === cand.length)) {
             selected.push(hydrateSingle(cand));
             if (selected.length >= numReturn) break;
@@ -7855,10 +7863,13 @@ textarea.seq-input {
     if (pLen < 8 || tLen < pLen) return [];
 
     const pRC = reverseComplement(p);
-    const hits = [];
     const MAX_HITS_PER_STRAND = 250;
+    const tierCount = Math.max(1, maxMM + 1);
+    const plusBuckets = Array.from({ length: tierCount }, () => []);
+    const minusBuckets = Array.from({ length: tierCount }, () => []);
 
-    // Scan '+' strand (primer 5'->3' matches template)
+    // Scan '+' strand (primer 5'->3' matches template); bucket by mismatch count so
+    // upstream repetitive 2-mm hits never crowd out downstream exact (0-mm) binding sites.
     for (let i = 0; i <= tLen - pLen; i++) {
       let mm = 0;
       let mm3 = 0; // mismatches in last 5 bases at 3' end of primer
@@ -7869,8 +7880,8 @@ textarea.seq-input {
           if (mm > maxMM) break;
         }
       }
-      if (mm <= maxMM) {
-        hits.push({
+      if (mm <= maxMM && plusBuckets[mm].length < MAX_HITS_PER_STRAND) {
+        plusBuckets[mm].push({
           strand: '+',
           start0: i,
           end0: i + pLen - 1,
@@ -7878,12 +7889,11 @@ textarea.seq-input {
           mismatches: mm,
           mismatches3Prime: mm3
         });
-        if (hits.length >= MAX_HITS_PER_STRAND) break;
+        if (mm === 0 && plusBuckets[0].length >= MAX_HITS_PER_STRAND) break;
       }
     }
 
     // Scan '-' strand (reverse complement of primer matches template; primer 3' end is at index i)
-    let minusCount = 0;
     for (let i = 0; i <= tLen - pLen; i++) {
       let mm = 0;
       let mm3 = 0; // mismatches in first 5 bases of pRC (which is 3' end of primer)
@@ -7894,8 +7904,8 @@ textarea.seq-input {
           if (mm > maxMM) break;
         }
       }
-      if (mm <= maxMM) {
-        hits.push({
+      if (mm <= maxMM && minusBuckets[mm].length < MAX_HITS_PER_STRAND) {
+        minusBuckets[mm].push({
           strand: '-',
           start0: i,
           end0: i + pLen - 1,
@@ -7903,11 +7913,21 @@ textarea.seq-input {
           mismatches: mm,
           mismatches3Prime: mm3
         });
-        minusCount++;
-        if (minusCount >= MAX_HITS_PER_STRAND) break;
+        if (mm === 0 && minusBuckets[0].length >= MAX_HITS_PER_STRAND) break;
       }
     }
 
+    const collectStrand = (buckets) => {
+      const out = [];
+      for (let m = 0; m < buckets.length && out.length < MAX_HITS_PER_STRAND; m++) {
+        const b = buckets[m];
+        const take = Math.min(b.length, MAX_HITS_PER_STRAND - out.length);
+        for (let k = 0; k < take; k++) out.push(b[k]);
+      }
+      return out;
+    };
+
+    const hits = collectStrand(plusBuckets).concat(collectStrand(minusBuckets));
     hits.sort((a, b) => a.mismatches - b.mismatches || a.mismatches3Prime - b.mismatches3Prime || a.start0 - b.start0);
     return hits;
   }
@@ -8288,6 +8308,20 @@ textarea.seq-input {
       const incE = incS + reg.included[1] - 1;
       if (oligo.start < incS || oligo.end > incE) issues.push({ key: 'included', detail: '' });
     }
+    if (Array.isArray(reg.targets) && reg.targets.length) {
+      let minT = Infinity, maxT = -1;
+      for (const t of reg.targets) {
+        if (t[0] < minT) minT = t[0];
+        if (t[0] + t[1] > maxT) maxT = t[0] + t[1];
+      }
+      if (oligo.kind === 'left' && oligo.end >= minT) {
+        issues.push({ key: 'targetFlank', detail: '' });
+      } else if (oligo.kind === 'right' && oligo.start < maxT) {
+        issues.push({ key: 'targetFlank', detail: '' });
+      } else if (isInt && params.internalCoverTarget && !overlapsAny(oligo.start, oligo.length, reg.targets)) {
+        issues.push({ key: 'probeTarget', detail: '' });
+      }
+    }
     if (!isInt && Array.isArray(reg.junctions) && reg.junctions.length && !oligo.overlapsJunction) {
       issues.push({ key: 'noJunction', detail: '' });
     }
@@ -8337,7 +8371,7 @@ textarea.seq-input {
       if (oligo.selfEndTh > params.maxSelfEndTh) issues.push({ key: 'selfEnd', val: oligo.selfEndTh, limit: params.maxSelfEndTh });
       if (oligo.endStability > params.maxEndStability) issues.push({ key: 'endStab', val: oligo.endStability, limit: params.maxEndStability });
       if (params.gcClamp > 0 && oligo.gcClamp < params.gcClamp) issues.push({ key: 'gcClamp', val: oligo.gcClamp, limit: params.gcClamp });
-      if (params.maxEndGC > 0 && oligo.endGC > params.maxEndGC) issues.push({ key: 'endGC', val: oligo.endGC, limit: params.maxEndGC });
+      if (params.maxEndGC >= 0 && oligo.endGC > params.maxEndGC) issues.push({ key: 'endGC', val: oligo.endGC, limit: params.maxEndGC });
     } else {
       if (params.internalNo5PrimeG && oligo.sequence[0] === 'G') {
         issues.push({ key: 'fivePrimeG', val: 'G', limit: '≠G' });
@@ -8512,12 +8546,15 @@ textarea.seq-input {
   function parseMultiplexInput(rawText) {
     const lines = String(rawText || '').split(/\r?\n/);
     const out = [];
-    const sanitize = (s) => (s || '').toUpperCase().replace(/U/g, 'T').replace(/[^ATGCNRYKMSWBDHV]/g, '');
-    const looksLikeDna = (s) => {
+    const stripEnds = (s) => String(s || '').trim().replace(/^5'-?/i, '').replace(/-?3'$/i, '').trim();
+    const sanitize = (s) => stripEnds(s).toUpperCase().replace(/U/g, 'T').replace(/[^ATGCNRYKMSWBDHV]/g, '');
+    const looksLikeDna = (s, minLen) => {
+      const stripped = stripEnds(s);
       // Reject tokens containing digits or underscores/colons (e.g. BRCA1, STAT3, ACTB1, Primer_1)
-      if (/[0-9_:]/.test(s)) return false;
-      const cleaned = s.replace(/[\s\-]/g, '');
-      if (cleaned.length < 6 || !/^[ATGCNRYKMSWBDHVuatgcnrykmswbdhv]+$/.test(cleaned)) return false;
+      if (/[0-9_:]/.test(stripped)) return false;
+      const cleaned = stripped.replace(/[\s\-]/g, '');
+      const floor = minLen || 6;
+      if (cleaned.length < floor || !/^[ATGCNRYKMSWBDHVuatgcnrykmswbdhv]+$/.test(cleaned)) return false;
       // Require >= 70% canonical ACGTU bases so gene symbols composed of IUPAC letters (KRAS, MYCN, GATA, CCND) are never treated as DNA
       let acgt = 0;
       for (let i = 0; i < cleaned.length; i++) {
@@ -8550,23 +8587,75 @@ textarea.seq-input {
         continue;
       }
 
-      // Check Name<sep>Sequence format (tab, comma, semicolon, colon, or 1+ spaces)
-      const parts = line.split(/[\t,;]+/).map(s => s.trim()).filter(Boolean);
-      if (parts.length >= 2 && looksLikeDna(parts[1])) {
-        const seq = sanitize(parts[1]);
-        if (seq.length >= 2) out.push({ name: parts[0], sequence: seq });
-        continue;
+      // 1. Tab-separated columns first (preserves commas/semicolons/colons inside primer names like "GAPDH, exon 3")
+      if (line.includes('\t')) {
+        const tabParts = line.split('\t').map(s => s.trim()).filter(Boolean);
+        if (tabParts.length >= 2) {
+          const seqCol = tabParts.slice(1).find(tok => looksLikeDna(tok));
+          if (seqCol) {
+            const seq = sanitize(seqCol);
+            if (seq.length >= 2) out.push({ name: tabParts[0], sequence: seq });
+          } else if (looksLikeDna(tabParts[0])) {
+            const seq = sanitize(tabParts[0]);
+            if (seq.length >= 2) out.push({ name: `Primer_${out.length + 1}`, sequence: seq });
+          }
+          // Skip header rows (e.g. "Name\tSequence\tLength") that contain no DNA column
+          continue;
+        }
       }
+
+      // 2. Comma / semicolon-separated columns (CSV / SSV)
+      if (/[,;]/.test(line)) {
+        const sepParts = line.split(/[,;]+/).map(s => s.trim()).filter(Boolean);
+        if (sepParts.length >= 2) {
+          const seqCol = sepParts.slice(1).find(tok => looksLikeDna(tok));
+          if (seqCol) {
+            const seq = sanitize(seqCol);
+            if (seq.length >= 2) out.push({ name: sepParts[0], sequence: seq });
+          } else if (looksLikeDna(sepParts[0])) {
+            const seq = sanitize(sepParts[0]);
+            if (seq.length >= 2) out.push({ name: `Primer_${out.length + 1}`, sequence: seq });
+          }
+          // Skip CSV header rows (e.g. "Name,Sequence,Tm")
+          continue;
+        }
+      }
+
+      // 3. Colon-separated format ("GAPDH_F:CACCATCTTCCAGGAGCGAG" or "GAPDH_F: CACCAT... 60.0")
+      const colonIdx = line.indexOf(':');
+      if (colonIdx > 0) {
+        const left = line.slice(0, colonIdx).trim();
+        const right = line.slice(colonIdx + 1).trim();
+        const rightTok = looksLikeDna(right) ? right : right.split(/\s+/)[0];
+        if (left && rightTok && looksLikeDna(rightTok)) {
+          const seq = sanitize(rightTok);
+          if (seq.length >= 2) out.push({ name: left, sequence: seq });
+          continue;
+        }
+      }
+
+      // 4. Whitespace-separated columns ("GAPDH_F CACCAT..." or "GAPDH_F CACCAT... 60.0") or space-grouped DNA
       const wsParts = line.split(/\s+/);
-      if (wsParts.length === 2 && looksLikeDna(wsParts[1]) && (!looksLikeDna(wsParts[0]) || wsParts[0].length < 10)) {
-        const seq = sanitize(wsParts[1]);
-        if (seq.length >= 2) out.push({ name: wsParts[0].replace(/:$/, ''), sequence: seq });
+      if (wsParts.length >= 2) {
+        if (looksLikeDna(wsParts[1]) && (!looksLikeDna(wsParts[0]) || wsParts[0].length < 10)) {
+          const seq = sanitize(wsParts[1]);
+          if (seq.length >= 2) out.push({ name: wsParts[0].replace(/:$/, ''), sequence: seq });
+          continue;
+        }
+        if (looksLikeDna(line)) {
+          const seq = sanitize(line);
+          if (seq.length >= 2) out.push({ name: `Primer_${out.length + 1}`, sequence: seq });
+        }
+        // Otherwise skip non-DNA prose / whitespace-separated table header lines
         continue;
       }
-      // Plain sequence line
-      const seq = sanitize(line);
-      if (seq.length >= 2) {
-        out.push({ name: `Primer_${out.length + 1}`, sequence: seq });
+
+      // 5. Single plain sequence line (must genuinely look like DNA, preventing header words like "Sequence")
+      if (looksLikeDna(line, 2)) {
+        const seq = sanitize(line);
+        if (seq.length >= 2) {
+          out.push({ name: `Primer_${out.length + 1}`, sequence: seq });
+        }
       }
     }
     flushFasta();
@@ -8727,14 +8816,22 @@ textarea.seq-input {
 
   function formatRegionsForBoulder(str) {
     if (!str || !str.trim()) return '';
-    return str.trim().split(/[\s;]+/).map(tok => {
-      if (!tok) return '';
-      if (tok.includes(',')) return tok;
+    const normalized = str.trim().replace(/\s*,\s*/g, ',').replace(/\s*-\s*/g, '-');
+    return normalized.split(/[\s;]+/).map(tok => {
+      if (!tok || tok.startsWith('-')) return '';
+      if (tok.includes(',')) {
+        const parts = tok.split(',').map(Number);
+        if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && parts[0] >= 0 && parts[1] > 0) {
+          return `${parts[0]},${parts[1]}`;
+        }
+        return '';
+      }
       if (tok.includes('-')) {
         const parts = tok.split('-').map(Number);
-        if (Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && parts[1] >= parts[0]) {
+        if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && parts[0] >= 0 && parts[1] >= parts[0]) {
           return `${parts[0]},${parts[1] - parts[0] + 1}`;
         }
+        return '';
       }
       return tok;
     }).filter(Boolean).join(' ');
@@ -10621,7 +10718,7 @@ textarea.seq-input {
         } else if (txInfo.chromosome) {
           if (validExons.length > 24) {
             exonsTruncated = true;
-            commonSetTruncated = true;
+            if (!needMergedCommonSet || !safeWholeTx) commonSetTruncated = true;
           }
           const exonsToQuery = validExons.slice(0, 24);
           queriedExonCount = exonsToQuery.length;
@@ -11965,6 +12062,19 @@ textarea.seq-input {
     updateSeqStats();
   }
 
+  function resetSeqSearchState(clearInput) {
+    clearTimeout(seqSearchTimer);
+    seqSearchMatches = [];
+    seqSearchIdx = -1;
+    seqSearchActiveRange = null;
+    if (clearInput && $('#inputSeqSearch')) $('#inputSeqSearch').value = '';
+    const st = $('#seqSearchStatus');
+    if (st) {
+      st.classList.add('hidden');
+      st.classList.remove('no-hit');
+    }
+  }
+
   function clearRegionAndFixedInputs() {
     $('#pFixedLeftPrimer').value = '';
     $('#pFixedRightPrimer').value = '';
@@ -11979,6 +12089,7 @@ textarea.seq-input {
     if (!sample) return;
     clearExternalAnnotations();
     clearRegionAndFixedInputs();
+    resetSeqSearchState(true);
     $('#inputSeqId').dataset.userEdited = '';
     $('#inputSeqId').value = sample.id;
     $('#inputSequence').value = formatSequenceNeat(sample.sequence, 10, 50);
@@ -13495,8 +13606,8 @@ textarea.seq-input {
       endGC: 'diagEndGC', fivePrimeG: 'diagFiveG',
       quadG: 'diagQuadG', moreGThanC: 'diagMoreGThanC',
       tmDiff: 'diagTmDiff', complAny: 'diagComplAny', complEnd: 'diagComplEnd',
-      complAnyLP: 'structCrossLP', complEndLP: 'structCrossLP',
-      complAnyRP: 'structCrossRP', complEndRP: 'structCrossRP'
+      complAnyLP: 'structCrossLP', complEndLP: 'structCrossLPEnd',
+      complAnyRP: 'structCrossRP', complEndRP: 'structCrossRPEnd'
     };
     const issueText = (iss) => `${I18n.t(ISSUE_KEY_MAP[iss.key] || iss.key)} (${iss.val} / ${iss.limit})`;
     const addRow = (label, cls, o, issues) => {
@@ -13537,20 +13648,22 @@ textarea.seq-input {
       const b = res.binding;
       html += `<div class="card"><div class="card-header"><h3 class="card-title">${escapeHtml(I18n.t('checkBindingTitle'))}</h3></div><div class="card-body">`;
       if (res.left) {
-        const lBest = b.leftHits && b.leftHits[0];
+        const lBest = (b.leftHits && (b.leftHits.find(h => h.strand === '+') || b.leftHits[0])) || null;
+        const lStrandTag = b.leftStrand ? (b.leftStrand === '-' ? ` <span class="val-warn">(${b.leftStrand})</span>` : ` (${b.leftStrand})`) : '';
         const lInfo = b.leftStart
-          ? `${escapeHtml(I18n.t('checkFoundAt', { pos: b.leftStart }))} (${b.leftHits.length} hit${b.leftHits.length > 1 ? 's' : ''} ≤2mm)`
+          ? `${escapeHtml(I18n.t('checkFoundAt', { pos: b.leftStart }))}${lStrandTag} (${b.leftHits.length} hit${b.leftHits.length > 1 ? 's' : ''} ≤2mm)`
           : (lBest
-            ? `<span class="val-warn">${escapeHtml(I18n.t('checkFoundMismatchAt', { pos: lBest.start1, mm: lBest.mismatches }))} (${b.leftHits.length} hit${b.leftHits.length > 1 ? 's' : ''} ≤2mm)</span>`
+            ? `<span class="val-warn">${escapeHtml(I18n.t('checkFoundMismatchAt', { pos: lBest.start1, mm: lBest.mismatches }))} (${lBest.strand}) (${b.leftHits.length} hit${b.leftHits.length > 1 ? 's' : ''} ≤2mm)</span>`
             : `<span class="val-high">${escapeHtml(I18n.t('checkNotFound'))}</span>`);
         html += `<p style="margin:0 0 6px;"><span class="oligo-tag left">${escapeHtml(I18n.t('labelLeft'))}</span> ${lInfo}</p>`;
       }
       if (res.right) {
-        const rBest = b.rightHits && b.rightHits[0];
+        const rBest = (b.rightHits && (b.rightHits.find(h => h.strand === '-') || b.rightHits[0])) || null;
+        const rStrandTag = b.rightStrand ? (b.rightStrand === '+' ? ` <span class="val-warn">(${b.rightStrand})</span>` : ` (${b.rightStrand})`) : '';
         const rInfo = b.rightStart
-          ? `${escapeHtml(I18n.t('checkFoundAt', { pos: b.rightStart }))} (${b.rightHits.length} hit${b.rightHits.length > 1 ? 's' : ''} ≤2mm)`
+          ? `${escapeHtml(I18n.t('checkFoundAt', { pos: b.rightStart }))}${rStrandTag} (${b.rightHits.length} hit${b.rightHits.length > 1 ? 's' : ''} ≤2mm)`
           : (rBest
-            ? `<span class="val-warn">${escapeHtml(I18n.t('checkFoundMismatchAt', { pos: rBest.start1, mm: rBest.mismatches }))} (${b.rightHits.length} hit${b.rightHits.length > 1 ? 's' : ''} ≤2mm)</span>`
+            ? `<span class="val-warn">${escapeHtml(I18n.t('checkFoundMismatchAt', { pos: rBest.start1, mm: rBest.mismatches }))} (${rBest.strand}) (${b.rightHits.length} hit${b.rightHits.length > 1 ? 's' : ''} ≤2mm)</span>`
             : `<span class="val-high">${escapeHtml(I18n.t('checkNotFound'))}</span>`);
         html += `<p style="margin:0 0 6px;"><span class="oligo-tag right">${escapeHtml(I18n.t('labelRight'))}</span> ${rInfo}</p>`;
       }
@@ -13994,7 +14107,8 @@ textarea.seq-input {
   }
 
   function neutralizeFormulaCell(str) {
-    // Prevent Excel/Calc CSV formula injection when exporting UTF-8 BOM spreadsheets
+    // Prevent Excel/Calc CSV formula injection while preserving pure numeric values (e.g. negative ΔG like -5.42)
+    if (/^-?\d+(?:\.\d+)?$/.test(str)) return str;
     if (/^[=+\-@\t\r]/.test(str)) return "'" + str;
     return str;
   }
@@ -14280,6 +14394,7 @@ textarea.seq-input {
       const header = `>${rec.accession}${rec.geneSymbol ? ' ' + rec.geneSymbol : ''} ${rec.definition || ''}`.trim();
       invalidateDesignResults();
       clearRegionAndFixedInputs();
+      resetSeqSearchState(true);
       $('#inputSeqId').dataset.userEdited = '';
       $('#inputSeqId').value = rec.geneSymbol ? `${rec.geneSymbol}_${rec.accession}` : rec.accession;
       $('#inputSequence').value = formatSequenceNeat(header + '\n' + rec.sequence, 10, 50);
@@ -14712,10 +14827,7 @@ textarea.seq-input {
       ensemblMaf = Number(currentEnsemblInfo.mafThreshold);
     }
     siblingIsoforms = [];
-    seqSearchMatches = [];
-    seqSearchIdx = -1;
-    seqSearchActiveRange = null;
-    $('#seqSearchStatus').classList.add('hidden');
+    resetSeqSearchState(true);
     clearRegionAndFixedInputs();
     $('#inputSeqId').dataset.userEdited = p.seqId ? '1' : '';
     $('#inputSeqId').value = p.seqId || '';
@@ -14931,6 +15043,7 @@ textarea.seq-input {
       ncbiReqSeq++;
       invalidateDesignResults();
       clearRegionAndFixedInputs();
+      resetSeqSearchState(true);
       currentNcbiRecord = rec;
       currentEnsemblInfo = null;
       siblingIsoforms = [];
@@ -14955,7 +15068,7 @@ textarea.seq-input {
     $('#inputSequence').addEventListener('input', () => {
       const raw = $('#inputSequence').value;
       // Auto-detect GenBank flat-file pasted directly into the sequence editor
-      if (/^\s*LOCUS\s+/m.test(raw) && /^ORIGIN\b/m.test(raw) && /^\/\//m.test(raw)) {
+      if (/^\s*LOCUS\s+/m.test(raw) && /^\s*ORIGIN\b/m.test(raw) && /^\s*\/\//m.test(raw)) {
         try {
           const rec = Engine.parseGenBankFlatFile(raw);
           if (rec && rec.sequence && rec.sequence.length >= 18) {
@@ -15093,6 +15206,7 @@ textarea.seq-input {
         } else {
           clearExternalAnnotations();
           clearRegionAndFixedInputs();
+          resetSeqSearchState(true);
           $('#inputSeqId').dataset.userEdited = '';
           $('#inputSequence').value = formatSequenceNeat(text, 10, 50);
           updateSeqStats();
