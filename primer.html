@@ -8546,7 +8546,8 @@ textarea.seq-input {
   function parseMultiplexInput(rawText) {
     const lines = String(rawText || '').split(/\r?\n/);
     const out = [];
-    const stripEnds = (s) => String(s || '').trim().replace(/^5'-?/i, '').replace(/-?3'$/i, '').trim();
+    const stripQuotes = (s) => String(s || '').trim().replace(/^"(.*)"$/, '$1').replace(/""/g, '"').trim();
+    const stripEnds = (s) => stripQuotes(s).replace(/^5'-?/i, '').replace(/-?3'$/i, '').trim();
     const sanitize = (s) => stripEnds(s).toUpperCase().replace(/U/g, 'T').replace(/[^ATGCNRYKMSWBDHV]/g, '');
     const looksLikeDna = (s, minLen) => {
       const stripped = stripEnds(s);
@@ -8589,7 +8590,7 @@ textarea.seq-input {
 
       // 1. Tab-separated columns first (preserves commas/semicolons/colons inside primer names like "GAPDH, exon 3")
       if (line.includes('\t')) {
-        const tabParts = line.split('\t').map(s => s.trim()).filter(Boolean);
+        const tabParts = line.split('\t').map(stripQuotes).filter(Boolean);
         if (tabParts.length >= 2) {
           const seqCol = tabParts.slice(1).find(tok => looksLikeDna(tok));
           if (seqCol) {
@@ -8604,9 +8605,9 @@ textarea.seq-input {
         }
       }
 
-      // 2. Comma / semicolon-separated columns (CSV / SSV)
+      // 2. Comma / semicolon-separated columns (CSV / SSV, including quoted CSV fields)
       if (/[,;]/.test(line)) {
-        const sepParts = line.split(/[,;]+/).map(s => s.trim()).filter(Boolean);
+        const sepParts = line.split(/[,;]+/).map(stripQuotes).filter(Boolean);
         if (sepParts.length >= 2) {
           const seqCol = sepParts.slice(1).find(tok => looksLikeDna(tok));
           if (seqCol) {
@@ -8624,7 +8625,7 @@ textarea.seq-input {
       // 3. Colon-separated format ("GAPDH_F:CACCATCTTCCAGGAGCGAG" or "GAPDH_F: CACCAT... 60.0")
       const colonIdx = line.indexOf(':');
       if (colonIdx > 0) {
-        const left = line.slice(0, colonIdx).trim();
+        const left = stripQuotes(line.slice(0, colonIdx));
         const right = line.slice(colonIdx + 1).trim();
         const rightTok = looksLikeDna(right) ? right : right.split(/\s+/)[0];
         if (left && rightTok && looksLikeDna(rightTok)) {
@@ -8637,9 +8638,15 @@ textarea.seq-input {
       // 4. Whitespace-separated columns ("GAPDH_F CACCAT..." or "GAPDH_F CACCAT... 60.0") or space-grouped DNA
       const wsParts = line.split(/\s+/);
       if (wsParts.length >= 2) {
+        const allPureDnaChunks = wsParts.every(tok => looksLikeDna(tok, 2)) && looksLikeDna(line);
+        if (allPureDnaChunks && (wsParts.length >= 3 || wsParts[0].length >= 10)) {
+          const seq = sanitize(line);
+          if (seq.length >= 2) out.push({ name: `Primer_${out.length + 1}`, sequence: seq });
+          continue;
+        }
         if (looksLikeDna(wsParts[1]) && (!looksLikeDna(wsParts[0]) || wsParts[0].length < 10)) {
           const seq = sanitize(wsParts[1]);
-          if (seq.length >= 2) out.push({ name: wsParts[0].replace(/:$/, ''), sequence: seq });
+          if (seq.length >= 2) out.push({ name: stripQuotes(wsParts[0]).replace(/:$/, ''), sequence: seq });
           continue;
         }
         if (looksLikeDna(line)) {
