@@ -18,9 +18,9 @@
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             background-color: var(--bg-color);
             color: var(--text-color);
-            line-height: 1.6;
+            line-height: 1.48;
             margin: 0;
-            padding: 20px;
+            padding: 12px 16px;
         }
 
         .container {
@@ -31,8 +31,8 @@
         h1 {
             color: var(--primary-color);
             border-bottom: 2px solid var(--secondary-color);
-            padding-bottom: 10px;
-            margin-bottom: 20px;
+            padding-bottom: 8px;
+            margin-bottom: 14px;
         }
 
         .header-with-buttons {
@@ -40,8 +40,8 @@
             justify-content: space-between;
             align-items: center;
             border-bottom: 2px solid var(--secondary-color);
-            padding-bottom: 10px;
-            margin-bottom: 20px;
+            padding-bottom: 8px;
+            margin-bottom: 14px;
         }
 
         .header-with-buttons h1,
@@ -52,9 +52,17 @@
             border-bottom: none;
         }
 
+        .header-with-buttons h1 {
+            font-size: 1.55em;
+        }
+
+        .header-with-buttons h2 {
+            font-size: 1.25em;
+        }
+
         .header-buttons {
             display: flex;
-            gap: 10px;
+            gap: 8px;
             flex-wrap: wrap;
             align-items: center;
         }
@@ -66,9 +74,9 @@
             background-color: var(--secondary-color);
             color: #ffffff;
             text-decoration: none;
-            padding: 8px 16px;
+            padding: 6px 13px;
             border-radius: 5px;
-            font-size: 0.9em;
+            font-size: 0.88em;
             font-weight: bold;
             transition: all 0.3s ease;
             white-space: nowrap;
@@ -95,21 +103,21 @@
             background: var(--card-bg);
             border-radius: 8px;
             box-shadow: 0 4px 6px rgba(0,0,0,0.05);
-            padding: 25px;
-            margin-bottom: 30px;
+            padding: 16px 20px;
+            margin-bottom: 16px;
         }
 
         .calculator-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 30px;
+            gap: 20px;
         }
 
         .table-responsive {
             width: 100%;
             overflow-x: auto;
             -webkit-overflow-scrolling: touch;
-            margin-bottom: 20px;
+            margin-bottom: 12px;
         }
 
         @media (max-width: 600px) {
@@ -119,10 +127,10 @@
             .header-with-buttons {
                 flex-direction: column;
                 align-items: flex-start;
-                gap: 15px;
+                gap: 10px;
             }
             .header-with-buttons h1 {
-                font-size: 1.5em;
+                font-size: 1.35em;
             }
         }
 
@@ -130,26 +138,26 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 12px;
+            margin-bottom: 8px;
             flex-wrap: wrap;
-            gap: 10px;
+            gap: 8px;
             background: #fdfdfd;
-            padding: 8px 12px;
+            padding: 6px 10px;
             border-radius: 6px;
             border: 1px solid #eee;
         }
 
         .input-group label {
             font-weight: bold;
-            font-size: 1.05em;
+            font-size: 0.98em;
             color: var(--primary-color);
         }
 
         .input-group input,
         .input-group select.short-select {
-            width: 80px;
-            padding: 6px 10px;
-            font-size: 1.1em;
+            width: 78px;
+            padding: 4px 8px;
+            font-size: 1.02em;
             border: 1px solid var(--border-color);
             border-radius: 4px;
             text-align: center;
@@ -162,12 +170,12 @@
         .right-column {
             display: flex;
             flex-direction: column;
-            gap: 20px;
+            gap: 12px;
         }
 
         .result-box {
             background-color: #e8f4f8;
-            padding: 20px;
+            padding: 14px 16px;
             border-radius: 8px;
             border-left: 5px solid var(--secondary-color);
             display: flex;
@@ -177,44 +185,46 @@
         }
 
         .result-item {
-            font-size: 1.1em;
-            margin-bottom: 10px;
+            font-size: 1.05em;
+            margin-bottom: 6px;
         }
 
         .result-item span.value {
             font-weight: bold;
             color: #d35400;
-            font-size: 1.3em;
+            font-size: 1.25em;
         }
 
         .notes {
             background-color: #fffbc8;
-            padding: 15px;
+            padding: 10px 14px;
             border-radius: 6px;
             border-left: 5px solid #f1c40f;
-            margin-top: 20px;
+            margin-top: 12px;
+            font-size: 0.92em;
         }
 
         .notes ul {
-            margin: 0;
-            padding-left: 20px;
+            margin: 4px 0 0 0;
+            padding-left: 18px;
         }
 
         /* Protocol 淺紅色區塊樣式 */
         .protocol-box {
             background-color: #fde8e8;
-            padding: 15px;
+            padding: 11px 14px;
             border-radius: 6px;
             border-left: 5px solid #e74c3c;
+            font-size: 0.95em;
         }
 
         .protocol-box ul {
-            margin: 8px 0 0 0;
-            padding-left: 20px;
+            margin: 5px 0 0 0;
+            padding-left: 18px;
         }
 
         .protocol-box li {
-            margin-bottom: 5px;
+            margin-bottom: 3px;
         }
 
         .protocol-box a {
@@ -240,13 +250,13 @@
         table {
             width: 100%;
             border-collapse: collapse;
-            font-size: 0.95em;
+            font-size: 0.92em;
             min-width: 600px;
         }
 
         th, td {
             border: 1px solid var(--border-color);
-            padding: 10px;
+            padding: 6px 8px;
             text-align: center;
         }
 
@@ -267,11 +277,11 @@
         /* 頁尾標註樣式 */
 footer {
    text-align: center;
-   padding: 2rem 1rem;
+   padding: 0.85rem 1rem;
    color: #718096;
-   font-size: 0.95rem;
-   margin-top: 2rem;
-   line-height: 1.6;
+   font-size: 0.9rem;
+   margin-top: 0.5rem;
+   line-height: 1.5;
 }
 footer a, footer a:visited {
    color: #3182ce;
@@ -290,7 +300,6 @@ footer a:hover {
         <div class="header-with-buttons">
             <h1 data-i18n="titleMain">BCA Working Solution 體積計算</h1>
             <div class="header-buttons">
-                <a href="https://drive.google.com/file/d/1FOC3EQC5yBFf7P2cT1w2KCMXdTiYunvV/view?usp=sharing" target="_blank" class="btn btn-outline" data-i18n="btnOffline">離線版</a>
                 <button id="langBtn" class="btn btn-outline" onclick="toggleLanguage()">EN / 中文</button>
             </div>
         </div>
@@ -309,7 +318,7 @@ footer a:hover {
                         <option value="3">3</option>
                     </select>
                 </div>
-                <div class="input-group" style="margin-top: 20px;">
+                <div class="input-group" style="margin-top: 12px;">
                     <label for="sampleCount" data-i18n="lblSmpCount">Sample 數量</label>
                     <input type="number" id="sampleCount" min="0" value="0" oninput="calculateVolumes()">
                 </div>
@@ -322,9 +331,9 @@ footer a:hover {
                     </select>
                 </div>
 
-                <div class="input-group" style="margin-top: 20px; background-color: #f0f7ff; border-color: #cce5ff;">
+                <div class="input-group" style="margin-top: 12px; background-color: #f0f7ff; border-color: #cce5ff;">
                     <label for="calcScheme" data-i18n="lblScheme">計算方案</label>
-                    <select id="calcScheme" onchange="calculateVolumes()" style="width: auto; padding: 6px 10px; font-size: 1.05em; border-radius: 4px; border: 1px solid var(--border-color); cursor: pointer;">
+                    <select id="calcScheme" onchange="calculateVolumes()" style="width: auto; padding: 4px 8px; font-size: 0.98em; border-radius: 4px; border: 1px solid var(--border-color); cursor: pointer;">
                         <option value="A" data-i18n="optSchemeA">方案 A</option>
                         <option value="B" data-i18n="optSchemeB">方案 B</option>
                     </select>
@@ -349,7 +358,7 @@ footer a:hover {
                         Working solution = <span class="value" id="valWS">0</span> μL
                         <div style="font-size: 0.85em; color: #555;" data-i18n="hintWS">(Reagent A + B)</div>
                     </div>
-                    <hr style="border: 0; border-top: 1px solid #ccc; margin: 15px 0;">
+                    <hr style="border: 0; border-top: 1px solid #ccc; margin: 10px 0;">
                     <div class="result-item">
                         Reagent A = <span class="value" id="valA">0</span> μL
                         <div style="font-size: 0.85em; color: #555;" data-i18n="hintA">(大罐透明)</div>
@@ -381,9 +390,9 @@ footer a:hover {
             </div>
         </div>
         
-        <p><strong>Stock = 2 mg/mL BSA</strong></p>
+        <p style="margin: 0 0 8px 0;"><strong>Stock = 2 mg/mL BSA</strong></p>
         
-        <h3 style="font-size: 1.1em; margin-top: 20px;">Standard Test Tube Protocol and Microplate Procedure (<span class="highlight-red">Working Range = 0.125–2 μg/μL</span>) Modified</h3>
+        <h3 style="font-size: 1em; margin: 12px 0 8px 0;">Standard Test Tube Protocol and Microplate Procedure (<span class="highlight-red">Working Range = 0.125–2 μg/μL</span>) Modified</h3>
         <div class="table-responsive">
             <table>
                 <thead>
@@ -408,7 +417,7 @@ footer a:hover {
             </table>
         </div>
 
-        <h3 style="font-size: 1.1em; margin-top: 30px;">Standard Test Tube Protocol and Microplate Procedure (<span class="highlight-red">Working Range = 0.025–2 μg/μL</span>) Modified</h3>
+        <h3 style="font-size: 1em; margin: 16px 0 8px 0;">Standard Test Tube Protocol and Microplate Procedure (<span class="highlight-red">Working Range = 0.025–2 μg/μL</span>) Modified</h3>
         <div class="table-responsive">
             <table>
                 <thead>
@@ -433,7 +442,7 @@ footer a:hover {
             </table>
         </div>
 
-        <h3 style="font-size: 1.1em; margin-top: 30px;">Enhanced Test Tube Protocol and Microplate Procedure (<span class="highlight-red">Working Range = 0.005–0.25 μg/μL</span>) Modified</h3>
+        <h3 style="font-size: 1em; margin: 16px 0 8px 0;">Enhanced Test Tube Protocol and Microplate Procedure (<span class="highlight-red">Working Range = 0.005–0.25 μg/μL</span>) Modified</h3>
         <div class="table-responsive">
             <table>
                 <thead>
@@ -466,7 +475,6 @@ footer a:hover {
     const translations = {
         zh: {
             titleMain: "BCA Working Solution 體積計算",
-            btnOffline: "離線版",
             lblStdCount: "Standard 數量",
             lblStdReps: "Standard 重複次數",
             lblSmpCount: "Sample 數量",
@@ -493,7 +501,6 @@ footer a:hover {
         },
         en: {
             titleMain: "BCA Working Sol. Volume Calculator",
-            btnOffline: "Offline Version",
             lblStdCount: "Standard Count",
             lblStdReps: "Standard Replicates",
             lblSmpCount: "Sample Count",
