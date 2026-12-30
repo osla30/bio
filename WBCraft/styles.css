@@ -1594,13 +1594,19 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
 }
 
 .stats-protein-actions {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
+}
+
+.stats-protein-actions button {
+  white-space: nowrap;
 }
 
 .stats-protein-checks {
@@ -2323,4 +2329,47 @@ button {
 .uncropped-preview-stage svg {
   max-width: 100%;
   height: auto;
+}
+
+/* Bilingual Language Switcher */
+.lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface-alt);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.lang-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  line-height: 1.3;
+  transition: background 0.15s, color 0.15s;
+}
+
+.lang-btn:hover {
+  color: var(--text);
+}
+
+.lang-btn.is-active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.sidebar-footer .btn-ghost {
+  white-space: normal;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.topbar-meta {
+  align-items: center;
 }

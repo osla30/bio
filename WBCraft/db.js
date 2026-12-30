@@ -12,6 +12,13 @@
 (function (global) {
   "use strict";
 
+  function _t(key, fallback, params) {
+    if (global.WBCraftI18n && typeof global.WBCraftI18n.t === "function") {
+      return global.WBCraftI18n.t(key, params, fallback);
+    }
+    return fallback;
+  }
+
   const DB_NAME = "WBCraftStudioDB";
   const DB_VERSION = 2;
   const STORE_NAME = "state";
@@ -108,7 +115,7 @@
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error || new Error("讀取圖片 Blob 失敗"));
+      reader.onerror = () => reject(reader.error || new Error(_t("db.errReadBlob", "讀取圖片 Blob 失敗")));
       reader.readAsDataURL(blob);
     });
   }
@@ -117,7 +124,7 @@
     if (dbPromise) return dbPromise;
     dbPromise = new Promise((resolve, reject) => {
       if (!global.indexedDB) {
-        reject(new Error("瀏覽器不支援 IndexedDB"));
+        reject(new Error(_t("db.errNoIdb", "瀏覽器不支援 IndexedDB")));
         return;
       }
       const req = global.indexedDB.open(DB_NAME, DB_VERSION);
@@ -126,7 +133,7 @@
         if (settled) return;
         settled = true;
         dbPromise = null;
-        reject(new Error("IndexedDB 開啟逾時（可能被其他分頁鎖定或瀏覽器隱私模式阻擋）"));
+        reject(new Error(_t("db.errOpenTimeout", "IndexedDB 開啟逾時（可能被其他分頁鎖定或瀏覽器隱私模式阻擋）")));
       }, 5000);
       req.onupgradeneeded = () => {
         const db = req.result;
@@ -194,8 +201,8 @@
           };
         }
         tx.oncomplete = () => resolve({ saved: stateRes, existingKeys: keysRes });
-        tx.onerror = () => reject(tx.error || new Error("IndexedDB 讀取失敗"));
-        tx.onabort = () => reject(tx.error || new Error("IndexedDB 讀取中止"));
+        tx.onerror = () => reject(tx.error || new Error(_t("db.errReadFail", "IndexedDB 讀取失敗")));
+        tx.onabort = () => reject(tx.error || new Error(_t("db.errReadAbort", "IndexedDB 讀取中止")));
       });
 
       persistedAssetKeys = new Set(existingKeys);
@@ -250,7 +257,7 @@
 
       return saved;
     } catch (err) {
-      lastLoadError = err || new Error("IndexedDB 讀取失敗");
+      lastLoadError = err || new Error(_t("db.errReadFail", "IndexedDB 讀取失敗"));
       console.warn("IndexedDB 讀取失敗（已鎖定自動覆寫以保護舊資料）：", err);
       return null;
     }
@@ -272,8 +279,8 @@
           res = req.result;
         };
         tx.oncomplete = () => resolve(res);
-        tx.onerror = () => reject(tx.error || new Error("讀取單一資產失敗"));
-        tx.onabort = () => reject(tx.error || new Error("讀取單一資產中止"));
+        tx.onerror = () => reject(tx.error || new Error(_t("db.errAssetReadFail", "讀取單一資產失敗")));
+        tx.onabort = () => reject(tx.error || new Error(_t("db.errAssetReadAbort", "讀取單一資產中止")));
       });
       if (val === undefined || val === null) return null;
 
@@ -308,8 +315,8 @@
           const tx = db.transaction(ASSETS_STORE, "readwrite");
           tx.objectStore(ASSETS_STORE).put(val, key);
           tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error || new Error("寫入資產失敗"));
-          tx.onabort = () => reject(tx.error || new Error("寫入資產中止"));
+          tx.onerror = () => reject(tx.error || new Error(_t("db.errAssetWriteFail", "寫入資產失敗")));
+          tx.onabort = () => reject(tx.error || new Error(_t("db.errAssetWriteAbort", "寫入資產中止")));
         });
         persistedAssetKeys.add(key);
         return true;
@@ -334,8 +341,8 @@
           const store = tx.objectStore(ASSETS_STORE);
           for (const k of keys) store.delete(k);
           tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error || new Error("刪除資產失敗"));
-          tx.onabort = () => reject(tx.error || new Error("刪除資產中止"));
+          tx.onerror = () => reject(tx.error || new Error(_t("db.errAssetDelFail", "刪除資產失敗")));
+          tx.onabort = () => reject(tx.error || new Error(_t("db.errAssetDelAbort", "刪除資產中止")));
         });
         for (const k of keys) persistedAssetKeys.delete(k);
         return true;
@@ -501,10 +508,10 @@
           const stateStore = tx.objectStore(STORE_NAME);
           const assetsStore = tx.objectStore(ASSETS_STORE);
           tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error || new Error("IndexedDB 寫入失敗"));
+          tx.onerror = () => reject(tx.error || new Error(_t("db.errWriteFail", "IndexedDB 寫入失敗")));
           tx.onabort = () => {
             if (abortedByConflict) resolve();
-            else reject(tx.error || new Error("IndexedDB 寫入中止"));
+            else reject(tx.error || new Error(_t("db.errWriteAbort", "IndexedDB 寫入中止")));
           };
 
           const stateReq = stateStore.get(STATE_KEY);
@@ -604,8 +611,8 @@
         await new Promise((resolve, reject) => {
           const tx = db.transaction(stores, "readwrite");
           tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error || new Error("IndexedDB 清除失敗"));
-          tx.onabort = () => reject(tx.error || new Error("IndexedDB 清除中止"));
+          tx.onerror = () => reject(tx.error || new Error(_t("db.errClearFail", "IndexedDB 清除失敗")));
+          tx.onabort = () => reject(tx.error || new Error(_t("db.errClearAbort", "IndexedDB 清除中止")));
           tx.objectStore(STORE_NAME).delete(STATE_KEY);
           if (db.objectStoreNames.contains(ASSETS_STORE)) {
             tx.objectStore(ASSETS_STORE).clear();

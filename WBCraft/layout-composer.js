@@ -6,6 +6,13 @@
 (function (global) {
   "use strict";
 
+  function _t(key, fallback, params) {
+    if (global.WBCraftI18n && typeof global.WBCraftI18n.t === "function") {
+      return global.WBCraftI18n.t(key, params, fallback);
+    }
+    return fallback;
+  }
+
   function escapeXml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -1067,13 +1074,13 @@
             withDpi.effectiveDpi = effectiveDpi;
             resolve(withDpi);
           } else {
-            reject(new Error("PNG 產生失敗"));
+            reject(new Error(_t("err.pngGenFail", "PNG 產生失敗")));
           }
         }, "image/png");
       };
       img.onerror = () => {
         URL.revokeObjectURL(url);
-        reject(new Error("SVG 轉換 PNG 失敗"));
+        reject(new Error(_t("err.svgToPngFail", "SVG 轉換 PNG 失敗")));
       };
       img.src = url;
     });
@@ -1268,8 +1275,11 @@
   function buildUncroppedReportHtml(items, options = {}) {
     const svgObj = buildUncroppedBlotsSvg(items, { ...options, columns: 1, includeXlinkHref: true });
     const title = escapeXml(options.groupTitle || "Uncropped Original Blots");
+    const docLang = global.WBCraftI18n ? global.WBCraftI18n.getLang() : "zh-TW";
+    const descTxt = escapeXml(_t("uncropped.reportToolbarDesc", "期刊投稿未裁切原膜附圖（紅虛線標示主圖裁切區）"));
+    const printBtnTxt = escapeXml(_t("uncropped.reportPrintBtn", "列印 / 另存為 PDF"));
     return `<!doctype html>
-<html lang="zh-TW">
+<html lang="${docLang}">
 <head>
 <meta charset="utf-8">
 <title>${title} — Source Data</title>
@@ -1288,8 +1298,8 @@
 </head>
 <body>
   <div class="toolbar">
-    <div><b>${title}</b> — 期刊投稿未裁切原膜附圖（紅虛線標示主圖裁切區）</div>
-    <button class="btn" onclick="window.print()">列印 / 另存為 PDF</button>
+    <div><b>${title}</b> — ${descTxt}</div>
+    <button class="btn" onclick="window.print()">${printBtnTxt}</button>
   </div>
   <div class="sheet">${svgObj.svg}</div>
 </body>

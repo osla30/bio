@@ -14,37 +14,37 @@
         <div class="brand-mark" aria-hidden="true">WB</div>
         <div class="brand-text">
           <h1>WBCraft</h1>
-          <span>WB 灰階分析工作站</span>
+          <span data-i18n="nav.brandSub">WB 灰階分析工作站</span>
         </div>
       </div>
 
-      <nav class="nav-menu" aria-label="主要功能">
+      <nav class="nav-menu" aria-label="主要功能" data-i18n-aria-label="nav.ariaMain">
         <button type="button" class="nav-item is-active" data-view="analysis">
           <span class="nav-icon">◫</span>
-          <span>條帶分析與定量</span>
+          <span data-i18n="nav.analysis">條帶分析與定量</span>
         </button>
         <button type="button" class="nav-item" data-view="layout">
           <span class="nav-icon">⊞</span>
-          <span>條帶排版編輯</span>
+          <span data-i18n="nav.layout">條帶排版編輯</span>
         </button>
         <button type="button" class="nav-item" data-view="stats">
           <span class="nav-icon">◔</span>
-          <span>條帶統計繪圖</span>
+          <span data-i18n="nav.stats">條帶統計繪圖</span>
         </button>
       </nav>
 
       <div class="sidebar-section">
         <div class="sidebar-section-head">
-          <span>專案與批次圖組</span>
-          <button type="button" id="addGroupBtn" class="icon-btn" title="新增圖組">＋</button>
+          <span data-i18n="nav.groupsHeader">專案與批次圖組</span>
+          <button type="button" id="addGroupBtn" class="icon-btn" title="新增圖組" data-i18n-title="nav.addGroupTitle">＋</button>
         </div>
         <div id="groupList" class="group-list"></div>
       </div>
 
       <div class="sidebar-footer">
-        <button type="button" id="exportBackupBtn" class="btn-ghost sm" title="去重重複圖片並以二進位串流封裝匯出所有專案資料（支援大量高解析 TIFF）">匯出備份</button>
-        <button type="button" id="importBackupBtn" class="btn-ghost sm" title="從 .wbcraft、.wbcraft.gz 或 .json 備份檔還原專案">匯入備份</button>
-        <button type="button" id="resetAllBtn" class="btn-ghost sm danger full-col" title="清除瀏覽器內所有已儲存的圖組、圖片與設定，還原為全新狀態">重設 / 清空瀏覽器暫存資料</button>
+        <button type="button" id="exportBackupBtn" class="btn-ghost sm" title="去重重複圖片並以二進位串流封裝匯出所有專案資料（支援大量高解析 TIFF）" data-i18n="nav.exportBackup" data-i18n-title="nav.exportBackupTitle">匯出備份</button>
+        <button type="button" id="importBackupBtn" class="btn-ghost sm" title="從 .wbcraft、.wbcraft.gz 或 .json 備份檔還原專案" data-i18n="nav.importBackup" data-i18n-title="nav.importBackupTitle">匯入備份</button>
+        <button type="button" id="resetAllBtn" class="btn-ghost sm danger full-col" title="清除瀏覽器內所有已儲存的圖組、圖片與設定，還原為全新狀態" data-i18n="nav.resetAll" data-i18n-title="nav.resetAllTitle">重設 / 清空瀏覽器暫存資料</button>
         <input type="file" id="importBackupInput" accept=".wbcraft,.zip,.gz,.wbcraft.gz,.json" hidden>
         <div class="sidebar-back-link full-col">
           Back to <a href="https://osla30.github.io/bio/toolbox" target="_blank" rel="noopener noreferrer">ToolBox</a>
@@ -56,18 +56,22 @@
     <div class="main-area">
       <header class="topbar">
         <div class="topbar-title-wrap">
-          <h2 id="viewTitle">條帶分析與定量</h2>
+          <h2 id="viewTitle" data-i18n="nav.analysis">條帶分析與定量</h2>
           <div class="active-group-pill">
-            <span>目前圖組：</span>
-            <input type="text" id="activeGroupNameInput" class="inline-title-input" aria-label="目前圖組名稱">
-            <button type="button" id="duplicateGroupBtn" class="btn-ghost xs" title="複製目前圖組">複製</button>
-            <button type="button" id="deleteGroupBtn" class="btn-ghost xs danger" title="刪除目前圖組">刪除</button>
+            <span data-i18n="topbar.activeGroupLabel">目前圖組：</span>
+            <input type="text" id="activeGroupNameInput" class="inline-title-input" aria-label="目前圖組名稱" data-i18n-aria-label="topbar.activeGroupAria">
+            <button type="button" id="duplicateGroupBtn" class="btn-ghost xs" title="複製目前圖組" data-i18n="topbar.duplicate" data-i18n-title="topbar.duplicateTitle">複製</button>
+            <button type="button" id="deleteGroupBtn" class="btn-ghost xs danger" title="刪除目前圖組" data-i18n="topbar.delete" data-i18n-title="topbar.deleteTitle">刪除</button>
           </div>
         </div>
         <div class="topbar-meta">
-          <span class="privacy-note">🔒 資料儲存於您本機瀏覽器內建的 IndexedDB 資料庫，不會上傳至任何雲端，請安心使用</span>
-          <span id="saveStatusBadge" class="status-pill">已自動儲存於本機</span>
-          <button type="button" id="openHelpModalBtn" class="btn-secondary sm help-trigger-btn" title="開啟 WBCraft 使用教學">？ 使用說明</button>
+          <span class="privacy-note" data-i18n="topbar.privacyNote">🔒 資料儲存於您本機瀏覽器內，不會上傳至雲端，請安心使用</span>
+          <span id="saveStatusBadge" class="status-pill" data-i18n="topbar.savedLocal">已自動儲存於本機</span>
+          <div class="lang-switcher" role="group" aria-label="切換語言" data-i18n-aria-label="topbar.langAria">
+            <button type="button" class="lang-btn is-active" data-set-lang="zh-TW" aria-pressed="true">繁中</button>
+            <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+          </div>
+          <button type="button" id="openHelpModalBtn" class="btn-secondary sm help-trigger-btn" title="開啟 WBCraft 使用教學" data-i18n="topbar.helpBtn" data-i18n-title="topbar.helpBtnTitle">？ 使用說明</button>
         </div>
       </header>
 
@@ -81,16 +85,16 @@
           <div class="card blot-list-card">
             <div class="card-head">
               <div>
-                <h3>條帶圖片清單</h3>
-                <p class="card-sub">支援無限制上傳 PNG / JPG / WebP / TIFF</p>
+                <h3 data-i18n="analysis.blotListTitle">條帶圖片清單</h3>
+                <p class="card-sub" data-i18n="analysis.blotListSub">支援無限制上傳 PNG / JPG / WebP / TIFF</p>
               </div>
               <span id="blotCountBadge" class="count-badge">0 張</span>
             </div>
 
-            <div id="uploadDropzone" class="dropzone" tabindex="0" role="button" aria-label="點擊或拖曳上傳條帶圖片">
+            <div id="uploadDropzone" class="dropzone" tabindex="0" role="button" aria-label="點擊或拖曳上傳條帶圖片" data-i18n-aria-label="analysis.dropzoneAria">
               <div class="dropzone-icon">⬆</div>
-              <div class="dropzone-title">點擊選擇或拖曳多張圖片至此</div>
-              <div class="dropzone-hint">不限張數，可一次選取多張內參與目標蛋白原圖</div>
+              <div class="dropzone-title" data-i18n="analysis.dropzoneTitle">點擊選擇或拖曳多張圖片至此</div>
+              <div class="dropzone-hint" data-i18n="analysis.dropzoneHint">不限張數，可一次選取多張內參與目標蛋白原圖</div>
               <input type="file" id="blotFileInput" accept="image/*,.tif,.tiff" multiple hidden>
             </div>
 
@@ -101,105 +105,105 @@
           <div class="card canvas-card">
             <div class="card-head canvas-toolbar-head">
               <div class="canvas-blot-meta">
-                <input type="text" id="blotNameInput" placeholder="蛋白名稱（如 p-AKT / β-Actin）" class="input-compact">
-                <select id="blotRoleSelect" class="input-compact" aria-label="蛋白角色">
-                  <option value="target">目標蛋白</option>
-                  <option value="reference">內參蛋白（單條帶 HKP）</option>
-                  <option value="total_protein">總蛋白（Stain-Free / Ponceau S）</option>
+                <input type="text" id="blotNameInput" placeholder="蛋白名稱（如 p-AKT / β-Actin）" data-i18n-placeholder="analysis.blotNamePlaceholder" class="input-compact">
+                <select id="blotRoleSelect" class="input-compact" aria-label="蛋白角色" data-i18n-aria-label="analysis.blotRoleAria">
+                  <option value="target" data-i18n="analysis.roleOptTarget">目標蛋白</option>
+                  <option value="reference" data-i18n="analysis.roleOptRef">內參蛋白（單條帶 HKP）</option>
+                  <option value="total_protein" data-i18n="analysis.roleOptTpn">總蛋白（Stain-Free / Ponceau S）</option>
                 </select>
                 <div class="input-unit">
-                  <input type="text" id="blotMwInput" placeholder="分子量" class="input-compact mw-input">
+                  <input type="text" id="blotMwInput" placeholder="分子量" data-i18n-placeholder="analysis.mwPlaceholder" class="input-compact mw-input">
                   <span>kDa</span>
                 </div>
               </div>
               <div class="canvas-quick-actions">
-                <button type="button" id="autoAlignRoiBtn" class="btn-secondary sm" title="保持外框不變，將內部泳道分隔線恢復為等寬均分">均分分隔線</button>
-                <button type="button" id="autoDetectDividersBtn" class="btn-secondary sm" title="沿水平投影自動尋找泳道間隙谷底，智慧對齊分隔線">智慧偵測分隔線</button>
-                <button type="button" id="applyRoiAllBtn" class="btn-secondary sm" title="將目前長形框與分隔線間距套用至本圖組所有圖片">套用框選至全部</button>
-                <button type="button" id="applyBgAllBtn" class="btn-secondary sm" title="將目前圖片選擇的背景扣除方式（含滾球半徑）套用至所有圖組與全部圖片">套用背景扣除方式至全部</button>
-                <button type="button" id="clearRoiBtn" class="btn-ghost sm" title="清除目前框選，於畫布拖曳重新拉出長形框">清除選區</button>
-                <button type="button" id="resetImageAdjBtn" class="btn-ghost sm">重設影像</button>
+                <button type="button" id="autoAlignRoiBtn" class="btn-secondary sm" title="保持外框不變，將內部泳道分隔線恢復為等寬均分" data-i18n="analysis.autoAlignBtn" data-i18n-title="analysis.autoAlignTitle">均分分隔線</button>
+                <button type="button" id="autoDetectDividersBtn" class="btn-secondary sm" title="沿水平投影自動尋找泳道間隙谷底，智慧對齊分隔線" data-i18n="analysis.autoDetectBtn" data-i18n-title="analysis.autoDetectTitle">智慧偵測分隔線</button>
+                <button type="button" id="applyRoiAllBtn" class="btn-secondary sm" title="將目前長形框與分隔線間距套用至本圖組所有圖片" data-i18n="analysis.applyRoiAllBtn" data-i18n-title="analysis.applyRoiAllTitle">套用框選至全部</button>
+                <button type="button" id="applyBgAllBtn" class="btn-secondary sm" title="將目前圖片選擇的背景扣除方式（含滾球半徑）套用至所有圖組與全部圖片" data-i18n="analysis.applyBgAllBtn" data-i18n-title="analysis.applyBgAllTitle">套用背景扣除方式至全部</button>
+                <button type="button" id="clearRoiBtn" class="btn-ghost sm" title="清除目前框選，於畫布拖曳重新拉出長形框" data-i18n="analysis.clearRoiBtn" data-i18n-title="analysis.clearRoiTitle">清除選區</button>
+                <button type="button" id="resetImageAdjBtn" class="btn-ghost sm" data-i18n="analysis.resetImgBtn">重設影像</button>
               </div>
             </div>
 
             <div class="image-controls-bar">
               <label class="ctrl-item">
-                <span>縮放</span>
+                <span data-i18n="analysis.zoom">縮放</span>
                 <input type="range" id="zoomRange" min="0.5" max="4" step="0.1" value="1">
                 <span id="zoomVal" class="mono-val">1.0x</span>
               </label>
-              <button type="button" id="fitCanvasBtn" class="btn-ghost xs" title="縮放恢復為適應畫布">適應畫布</button>
+              <button type="button" id="fitCanvasBtn" class="btn-ghost xs" title="縮放恢復為適應畫布" data-i18n="analysis.fitCanvas" data-i18n-title="analysis.fitCanvasTitle">適應畫布</button>
               <label class="ctrl-item">
-                <span>總泳道數</span>
+                <span data-i18n="analysis.laneCount">總泳道數</span>
                 <input type="number" id="laneCountInput" min="1" max="30" value="6" class="num-sm">
               </label>
-              <label class="ctrl-item" title="若膜中間有 loading marker 導致泳道不連續，可設定多個框選區域，排版時將自動合併">
-                <span>框選數</span>
+              <label class="ctrl-item" title="若膜中間有 loading marker 導致泳道不連續，可設定多個框選區域，排版時將自動合併" data-i18n-title="analysis.boxCountTitle">
+                <span data-i18n="analysis.boxCount">框選數</span>
                 <input type="number" id="boxCountInput" min="1" max="10" value="1" class="num-sm num-xs">
               </label>
               <label class="ctrl-item">
-                <span>條帶極性</span>
+                <span data-i18n="analysis.polarity">條帶極性</span>
                 <select id="bandPolaritySelect" class="input-compact">
-                  <option value="dark">深色條帶（白底黑帶）</option>
-                  <option value="light">淺色條帶（黑底白帶）</option>
+                  <option value="dark" data-i18n="analysis.polarityDark">深色條帶（白底黑帶）</option>
+                  <option value="light" data-i18n="analysis.polarityLight">淺色條帶（黑底白帶）</option>
                 </select>
               </label>
-              <label class="ctrl-item" id="bitDepthModeWrap" style="display:none;" title="偵測到 16-bit 原圖（TIFF / PNG）：預設採標準 16-bit (0–65535) 無損定量；若為 12/14-bit 未移位相機原圖可手動切換對應滿量程">
-                <span>定量位元</span>
+              <label class="ctrl-item" id="bitDepthModeWrap" style="display:none;" title="偵測到 16-bit 原圖（TIFF / PNG）：預設採標準 16-bit (0–65535) 無損定量；若為 12/14-bit 未移位相機原圖可手動切換對應滿量程" data-i18n-title="analysis.bitDepthTitle">
+                <span data-i18n="analysis.bitDepth">定量位元</span>
                 <select id="bitDepthModeSelect" class="input-compact">
-                  <option value="16bit" selected>16-bit 原圖（0–65535，預設）</option>
-                  <option value="14bit">14-bit 相機原圖（0–16383）</option>
-                  <option value="12bit">12-bit 相機原圖（0–4095）</option>
-                  <option value="8bit">8-bit 灰階（固定線性縮放）</option>
+                  <option value="16bit" selected data-i18n="analysis.bit16">16-bit 原圖（0–65535，預設）</option>
+                  <option value="14bit" data-i18n="analysis.bit14">14-bit 相機原圖（0–16383）</option>
+                  <option value="12bit" data-i18n="analysis.bit12">12-bit 相機原圖（0–4095）</option>
+                  <option value="8bit" data-i18n="analysis.bit8">8-bit 灰階（固定線性縮放）</option>
                 </select>
               </label>
-              <label class="ctrl-item" id="quantChannelWrap" style="display:none;" title="偵測到彩色 / 螢光 RGB 影像：可指定單一 R / G / B 通道定量避免 Rec.601 灰階縮水或雙色通道互相干擾；綜合灰階模式亦會同步監測各通道單獨飽和過曝">
-                <span>定量通道</span>
+              <label class="ctrl-item" id="quantChannelWrap" style="display:none;" title="偵測到彩色 / 螢光 RGB 影像：可指定單一 R / G / B 通道定量避免 Rec.601 灰階縮水或雙色通道互相干擾；綜合灰階模式亦會同步監測各通道單獨飽和過曝" data-i18n-title="analysis.quantChannelTitle">
+                <span data-i18n="analysis.quantChannel">定量通道</span>
                 <select id="quantChannelSelect" class="input-compact">
-                  <option value="luma" selected>綜合灰階 (Rec.601)</option>
-                  <option value="r">R 紅通道</option>
-                  <option value="g">G 綠通道</option>
-                  <option value="b">B 藍通道</option>
+                  <option value="luma" selected data-i18n="analysis.chLuma">綜合灰階 (Rec.601)</option>
+                  <option value="r" data-i18n="analysis.chR">R 紅通道</option>
+                  <option value="g" data-i18n="analysis.chG">G 綠通道</option>
+                  <option value="b" data-i18n="analysis.chB">B 藍通道</option>
                 </select>
               </label>
               <label class="ctrl-item">
-                <span>背景扣除</span>
+                <span data-i18n="analysis.bgMode">背景扣除</span>
                 <select id="bgModeSelect" class="input-compact">
-                  <option value="profile_baseline" selected>ROI 上下緣線性基線（上下外緣 2–5px 自適應）</option>
-                  <option value="rolling_ball">1D 滑動拋物面滾球（類似 Bio-Rad 原理）</option>
-                  <option value="local_border">局部上下邊界中位數扣除</option>
-                  <option value="none">不扣除背景 (Raw IntDen)</option>
+                  <option value="profile_baseline" selected data-i18n="analysis.bgProfile">ROI 上下緣線性基線（上下外緣 2–5px 自適應）</option>
+                  <option value="rolling_ball" data-i18n="analysis.bgRolling">1D 滑動拋物面滾球（類似 Bio-Rad 原理）</option>
+                  <option value="local_border" data-i18n="analysis.bgLocal">局部上下邊界中位數扣除</option>
+                  <option value="none" data-i18n="analysis.bgNone">不扣除背景 (Raw IntDen)</option>
                 </select>
               </label>
-              <label class="ctrl-item" id="rollingRadiusWrap" style="display:none;" title="滾球半徑越大越能保留寬條帶與弱訊號線性度，預設 100px（1D 泳道剖面滾球）">
-                <span>滾球半徑</span>
+              <label class="ctrl-item" id="rollingRadiusWrap" style="display:none;" title="滾球半徑越大越能保留寬條帶與弱訊號線性度，預設 100px（1D 泳道剖面滾球）" data-i18n-title="analysis.rollingRadiusTitle">
+                <span data-i18n="analysis.rollingRadius">滾球半徑</span>
                 <input type="number" id="rollingRadiusInput" min="10" max="500" step="5" value="100" class="num-sm">
                 <span>px</span>
               </label>
-              <label class="ctrl-item" title="僅調整預覽與排版視覺，不影響原圖灰階定量">
-                <span>預覽亮度</span>
+              <label class="ctrl-item" title="僅調整預覽與排版視覺，不影響原圖灰階定量" data-i18n-title="analysis.previewOnlyTitle">
+                <span data-i18n="analysis.brightness">預覽亮度</span>
                 <input type="range" id="brightnessRange" min="-100" max="100" value="0">
               </label>
-              <label class="ctrl-item" title="僅調整預覽與排版視覺，不影響原圖灰階定量">
-                <span>預覽對比</span>
+              <label class="ctrl-item" title="僅調整預覽與排版視覺，不影響原圖灰階定量" data-i18n-title="analysis.previewOnlyTitle">
+                <span data-i18n="analysis.contrast">預覽對比</span>
                 <input type="range" id="contrastRange" min="-100" max="100" value="0">
               </label>
               <div class="ctrl-item">
-                <label for="rotateRange">旋轉</label>
+                <label for="rotateRange" data-i18n="analysis.rotate">旋轉</label>
                 <input type="range" id="rotateRange" min="-90" max="90" step="0.1" value="0">
-                <input type="number" id="rotateNumberInput" min="-90" max="90" step="0.1" value="0" class="num-sm rotate-num" aria-label="旋轉角度（度）">
+                <input type="number" id="rotateNumberInput" min="-90" max="90" step="0.1" value="0" class="num-sm rotate-num" aria-label="旋轉角度（度）" data-i18n-aria-label="analysis.rotateAria">
                 <span>°</span>
               </div>
               <label class="ctrl-check">
                 <input type="checkbox" id="invertCheck">
-                <span>反相</span>
+                <span data-i18n="analysis.invert">反相</span>
               </label>
-              <button type="button" id="rotate90Btn" class="btn-ghost xs" title="順時針旋轉 90°">↻ 90°</button>
-              <button type="button" id="flipHBtn" class="btn-ghost xs" title="水平翻轉">⇄</button>
+              <button type="button" id="rotate90Btn" class="btn-ghost xs" title="順時針旋轉 90°" data-i18n-title="analysis.rotate90Title">↻ 90°</button>
+              <button type="button" id="flipHBtn" class="btn-ghost xs" title="水平翻轉" data-i18n-title="analysis.flipHTitle">⇄</button>
             </div>
 
             <div id="boxConfigBar" class="box-config-bar" hidden>
-              <span class="box-config-title">各框泳道數：</span>
+              <span class="box-config-title" data-i18n="analysis.boxConfigTitle">各框泳道數：</span>
               <div id="boxLaneInputsWrap" class="box-lane-inputs"></div>
               <span id="boxConfigStatus" class="box-config-status"></span>
             </div>
@@ -209,13 +213,13 @@
 
             <div id="canvasStage" class="canvas-stage">
               <div id="canvasEmptyState" class="empty-state">
-                <p>尚未選擇條帶圖片</p>
-                <span>請從左側上傳一張或多張 Western Blot 圖片開始分析</span>
+                <p data-i18n="analysis.canvasEmptyTitle">尚未選擇條帶圖片</p>
+                <span data-i18n="analysis.canvasEmptySub">請從左側上傳一張或多張 Western Blot 圖片開始分析</span>
               </div>
               <canvas id="blotCanvas" hidden></canvas>
             </div>
             <div class="canvas-footer-hint">
-              <span><b style="color:#047857;">✓ 操作方式：</b>在圖片空白處拖曳即可拉出測量框並自動等分泳道（多框模式可依序拉出框框 A、B… 避開中間 marker，最多不超過設定框選數）；拖曳上方 <b>↔</b> 按鈕可微調泳道間距；拖曳右側 <b>↻</b> 把手可獨立旋轉框框（多框模式或旋轉後可於上方精確輸入角度，雙擊 <b>↻</b> 可歸零）；拖曳外框邊角可縮放或移動；誤操作可按 <b>Ctrl+Z</b> 復原（亮度/對比僅供預覽，定量永遠鎖定原圖像素）。</span>
+              <span data-i18n-html="analysis.canvasFooterHintHtml"><b style="color:#047857;">✓ 操作方式：</b>在圖片空白處拖曳即可拉出測量框並自動等分泳道（多框模式可依序拉出框框 A、B… 避開中間 marker，最多不超過設定框選數）；拖曳上方 <b>↔</b> 按鈕可微調泳道間距；拖曳右側 <b>↻</b> 把手可獨立旋轉框框（多框模式或旋轉後可於上方精確輸入角度，雙擊 <b>↻</b> 可歸零）；拖曳外框邊角可縮放或移動；誤操作可按 <b>Ctrl+Z</b> 復原（亮度/對比僅供預覽，定量永遠鎖定原圖像素）。</span>
             </div>
           </div>
 
@@ -223,43 +227,43 @@
           <div class="card profile-card" id="laneProfileCard">
             <div class="card-head">
               <div>
-                <h3>泳道輪廓曲線與波峰精細分割</h3>
-                <p class="card-sub">肉眼核對灰階波峰（黑線）、背景基線（橘線）與淨積分面積（青綠填色）；點擊任一泳道放大後，可逐道手動拖拉波峰起終點（valley-to-valley）或調整局部基線，精準處理條帶拖尾、緊貼雜帶或彎曲膠體</p>
+                <h3 data-i18n="profile.title">泳道輪廓曲線與波峰精細分割</h3>
+                <p class="card-sub" data-i18n="profile.sub">肉眼核對灰階波峰（黑線）、背景基線（橘線）與淨積分面積（青綠填色）；點擊任一泳道放大後，可逐道手動拖拉波峰起終點（valley-to-valley）或調整局部基線，精準處理條帶拖尾、緊貼雜帶或彎曲膠體</p>
               </div>
               <div class="card-actions profile-controls">
-                <div class="segmented-ctrl" role="tablist" aria-label="輪廓顯示模式">
-                  <button type="button" id="profileModeGridBtn" class="seg-btn is-active" data-profile-mode="grid">全部泳道總覽</button>
-                  <button type="button" id="profileModeDetailBtn" class="seg-btn" data-profile-mode="detail">單道放大精調</button>
+                <div class="segmented-ctrl" role="tablist" aria-label="輪廓顯示模式" data-i18n-aria-label="profile.modeAria">
+                  <button type="button" id="profileModeGridBtn" class="seg-btn is-active" data-profile-mode="grid" data-i18n="profile.modeGrid">全部泳道總覽</button>
+                  <button type="button" id="profileModeDetailBtn" class="seg-btn" data-profile-mode="detail" data-i18n="profile.modeDetail">單道放大精調</button>
                 </div>
                 <label class="ctrl-item" id="profileLaneSelectWrap" hidden>
-                  <span>檢視泳道</span>
+                  <span data-i18n="profile.viewLane">檢視泳道</span>
                   <select id="profileLaneSelect" class="input-compact"></select>
                 </label>
-                <label class="ctrl-check" id="profileSharedYWrap" title="全部泳道使用相同 Y 軸上限，方便橫向直覺比較條帶強弱">
+                <label class="ctrl-check" id="profileSharedYWrap" title="全部泳道使用相同 Y 軸上限，方便橫向直覺比較條帶強弱" data-i18n-title="profile.sharedYTitle">
                   <input type="checkbox" id="profileSharedYCheck" checked>
-                  <span>統一 Y 軸</span>
+                  <span data-i18n="profile.sharedY">統一 Y 軸</span>
                 </label>
-                <button type="button" id="toggleProfileCardBtn" class="btn-ghost xs" aria-expanded="true">收合</button>
+                <button type="button" id="toggleProfileCardBtn" class="btn-ghost xs" aria-expanded="true" data-i18n="profile.collapse">收合</button>
               </div>
             </div>
             <div id="laneProfileBody" class="profile-body">
               <div id="profileBandToolsBar" class="profile-band-tools" hidden>
                 <div class="profile-band-tools-left">
                   <div class="profile-lane-nav" id="profileLaneNavWrap" hidden>
-                    <button type="button" id="profilePrevLaneBtn" class="btn-ghost xs" title="切換至上一泳道">◀ 上一道</button>
-                    <button type="button" id="profileNextLaneBtn" class="btn-ghost xs" title="切換至下一泳道">下一道 ▶</button>
+                    <button type="button" id="profilePrevLaneBtn" class="btn-ghost xs" title="切換至上一泳道" data-i18n="profile.prevLane" data-i18n-title="profile.prevLaneTitle">◀ 上一道</button>
+                    <button type="button" id="profileNextLaneBtn" class="btn-ghost xs" title="切換至下一泳道" data-i18n="profile.nextLane" data-i18n-title="profile.nextLaneTitle">下一道 ▶</button>
                   </div>
-                  <button type="button" id="autoDetectPeakLaneBtn" class="btn-secondary xs" title="沿目前泳道 1D 灰階剖面自動尋找主條帶左右波谷（valley-to-valley）" hidden>自動偵測本道波谷</button>
-                  <button type="button" id="autoDetectPeakAllBtn" class="btn-secondary xs" title="為本張圖的所有泳道自動偵測各自條帶左右波谷（valley-to-valley）">自動偵測全部波谷</button>
-                  <label class="ctrl-item" id="peakBaselineModeWrap" hidden title="波峰分割後的局部基線計算方式">
-                    <span>局部基線</span>
+                  <button type="button" id="autoDetectPeakLaneBtn" class="btn-secondary xs" title="沿目前泳道 1D 灰階剖面自動尋找主條帶左右波谷（valley-to-valley）" data-i18n="profile.autoPeakLane" data-i18n-title="profile.autoPeakLaneTitle" hidden>自動偵測本道波谷</button>
+                  <button type="button" id="autoDetectPeakAllBtn" class="btn-secondary xs" title="為本張圖的所有泳道自動偵測各自條帶左右波谷（valley-to-valley）" data-i18n="profile.autoPeakAll" data-i18n-title="profile.autoPeakAllTitle">自動偵測全部波谷</button>
+                  <label class="ctrl-item" id="peakBaselineModeWrap" hidden title="波峰分割後的局部基線計算方式" data-i18n-title="profile.localBaselineTitle">
+                    <span data-i18n="profile.localBaseline">局部基線</span>
                     <select id="peakBaselineModeSelect" class="input-compact">
-                      <option value="local_linear">波谷連線 / 手動局部基線</option>
-                      <option value="blot_bg">沿用全圖背景扣除法</option>
+                      <option value="local_linear" data-i18n="profile.localLinear">波谷連線 / 手動局部基線</option>
+                      <option value="blot_bg" data-i18n="profile.blotBg">沿用全圖背景扣除法</option>
                     </select>
                   </label>
-                  <button type="button" id="resetPeakLaneBtn" class="btn-ghost xs" title="還原目前泳道為整排共用矩形 ROI" hidden>重設本道分割</button>
-                  <button type="button" id="resetPeakAllBtn" class="btn-ghost xs" title="清除本張圖所有泳道的波峰分割與手動局部基線" hidden>重設全部波峰分割</button>
+                  <button type="button" id="resetPeakLaneBtn" class="btn-ghost xs" title="還原目前泳道為整排共用矩形 ROI" data-i18n="profile.resetPeakLane" data-i18n-title="profile.resetPeakLaneTitle" hidden>重設本道分割</button>
+                  <button type="button" id="resetPeakAllBtn" class="btn-ghost xs" title="清除本張圖所有泳道的波峰分割與手動局部基線" data-i18n="profile.resetPeakAll" data-i18n-title="profile.resetPeakAllTitle" hidden>重設全部波峰分割</button>
                 </div>
                 <span id="profileBandStatusPill" class="profile-band-status" hidden></span>
               </div>
@@ -272,36 +276,36 @@
           <div class="card results-card">
             <div class="card-head">
               <div>
-                <h3>灰階定量結果與泳道設定</h3>
-                <p class="card-sub">即時計算各泳道積分灰階值（IntDen）、目標/內參比值與歸一化相對表達量</p>
+                <h3 data-i18n="quant.title">灰階定量結果與泳道設定</h3>
+                <p class="card-sub" data-i18n="quant.sub">即時計算各泳道積分灰階值（IntDen）、目標/內參比值與歸一化相對表達量</p>
               </div>
               <div class="card-actions">
                 <label class="ctrl-item">
-                  <span>歸一化基準</span>
+                  <span data-i18n="quant.refBase">歸一化基準</span>
                   <select id="refBlotSelect" class="input-compact"></select>
                 </label>
                 <label class="ctrl-item">
-                  <span>歸一化對照組</span>
+                  <span data-i18n="quant.ctrlGroup">歸一化對照組</span>
                   <select id="controlGroupSelect" class="input-compact"></select>
                 </label>
-                <button type="button" id="exportQuantXlsxBtn" class="btn-primary sm">匯出 Excel (.xlsx)</button>
-                <button type="button" id="exportQuantCsvBtn" class="btn-secondary sm">匯出 CSV 表格</button>
+                <button type="button" id="exportQuantXlsxBtn" class="btn-primary sm" data-i18n="quant.exportXlsx">匯出 Excel (.xlsx)</button>
+                <button type="button" id="exportQuantCsvBtn" class="btn-secondary sm" data-i18n="quant.exportCsv">匯出 CSV 表格</button>
               </div>
             </div>
 
             <div class="lane-meta-editor">
               <div class="lane-meta-top">
-                <div class="lane-meta-label">泳道樣本與分組標籤（修改後同步套用至排版與統計）：</div>
-                <label class="ctrl-check lane-pair-toggle" title="勾選後將於各泳道展開「配對編號 (Pair ID)」欄位，供單張膜或跨膜配對統計使用">
+                <div class="lane-meta-label" data-i18n="quant.laneMetaLabel">泳道樣本與分組標籤（修改後同步套用至排版與統計）：</div>
+                <label class="ctrl-check lane-pair-toggle" title="勾選後將於各泳道展開「配對編號 (Pair ID)」欄位，供單張膜或跨膜配對統計使用" data-i18n-title="quant.enablePairIdTitle">
                   <input type="checkbox" id="enablePairIdCheck">
-                  <span>啟用泳道配對編號（Pair ID）</span>
+                  <span data-i18n="quant.enablePairId">啟用泳道配對編號（Pair ID）</span>
                 </label>
-                <label class="ctrl-check lane-pair-toggle" title="勾選後可為各泳道填入「樣本編號 (Sample ID)」：同一生物樣本的技術重複泳道（如同一裂解液跑兩道）會在統計前合併為 1 個 n，避免偽重複">
+                <label class="ctrl-check lane-pair-toggle" title="勾選後可為各泳道填入「樣本編號 (Sample ID)」：同一生物樣本的技術重複泳道（如同一裂解液跑兩道）會在統計前合併為 1 個 n，避免偽重複" data-i18n-title="quant.enableSampleIdTitle">
                   <input type="checkbox" id="enableSampleIdCheck">
-                  <span>啟用樣本編號（技術重複合併）</span>
+                  <span data-i18n="quant.enableSampleId">啟用樣本編號（技術重複合併）</span>
                 </label>
               </div>
-              <div class="lane-pair-hint">
+              <div class="lane-pair-hint" data-i18n-html="quant.lanePairHintHtml">
                 💡 若同一張膜上的樣本有<strong>處理前／處理後、同隻動物或同批次配對關係</strong>且有配對統計需求，請勾選此項以展開「配對編號」欄位，並為互為一對的泳道填入相同編號（可自行輸入或點右側小箭頭從 <code>P1–P15</code> 快選）；一般獨立樣本無須勾選，欄位預設隱藏。
               </div>
               <div id="laneMetaGrid" class="lane-meta-grid"></div>
@@ -325,47 +329,47 @@
         <div class="layout-grid">
           <div class="card layout-controls-card">
             <div class="card-head">
-              <h3>排版樣式設定</h3>
+              <h3 data-i18n="layout.controlsTitle">排版樣式設定</h3>
             </div>
             <div class="form-stack">
               <label class="field-row" id="layoutStripHeightRow">
-                <span>條帶顯示高度 (px)</span>
+                <span data-i18n="layout.stripHeight">條帶顯示高度 (px)</span>
                 <input type="number" id="layoutStripHeight" min="16" max="200" value="54" class="input-compact">
               </label>
-              <label class="ctrl-check" title="鎖定條帶寬度與上下留白，自動依您框選的 ROI 實際長寬比計算高度，不拉扁也不帶入框外雜帶">
+              <label class="ctrl-check" title="鎖定條帶寬度與上下留白，自動依您框選的 ROI 實際長寬比計算高度，不拉扁也不帶入框外雜帶" data-i18n-title="layout.autoFitHeightTitle">
                 <input type="checkbox" id="layoutAutoFitHeight" checked>
-                <span>依 ROI 比例自動適配高度（不帶入框外雜帶）</span>
+                <span data-i18n="layout.autoFitHeight">依 ROI 比例自動適配高度（不帶入框外雜帶）</span>
               </label>
               <label class="field-row">
-                <span>條帶顯示寬度 (px)</span>
+                <span data-i18n="layout.stripWidth">條帶顯示寬度 (px)</span>
                 <input type="number" id="layoutStripWidth" min="180" max="1200" value="440" class="input-compact">
               </label>
               <label class="field-row">
-                <span>列間距 (px)</span>
+                <span data-i18n="layout.rowGap">列間距 (px)</span>
                 <input type="number" id="layoutRowGap" min="0" max="60" value="10" class="input-compact">
               </label>
               <label class="field-row">
-                <span>條帶裁切上下留白 (%)</span>
+                <span data-i18n="layout.padY">條帶裁切上下留白 (%)</span>
                 <input type="number" id="layoutPadY" min="0" max="100" value="5" class="input-compact">
               </label>
               <label class="field-row">
-                <span>字型大小 (px)</span>
+                <span data-i18n="layout.fontSize">字型大小 (px)</span>
                 <input type="number" id="layoutFontSize" min="10" max="28" value="14" class="input-compact">
               </label>
               <label class="field-row">
-                <span>字型</span>
+                <span data-i18n="layout.fontFamily">字型</span>
                 <select id="layoutFontFamily" class="input-compact">
-                  <option value="Arial, Helvetica, sans-serif">Arial (期刊標準)</option>
+                  <option value="Arial, Helvetica, sans-serif" data-i18n="layout.fontArial">Arial (期刊標準)</option>
                   <option value="'Times New Roman', serif">Times New Roman</option>
-                  <option value="'Segoe UI', 'Microsoft JhengHei', sans-serif">微軟正黑體 / Sans</option>
+                  <option value="'Segoe UI', 'Microsoft JhengHei', sans-serif" data-i18n="layout.fontMsjh">微軟正黑體 / Sans</option>
                 </select>
               </label>
               <label class="ctrl-check">
                 <input type="checkbox" id="layoutShowBorder" checked>
-                <span>顯示條帶外框線</span>
+                <span data-i18n="layout.showBorder">顯示條帶外框線</span>
               </label>
               <label class="field-row" id="layoutBorderWidthRow">
-                <span>外框線粗細</span>
+                <span data-i18n="layout.borderWidth">外框線粗細</span>
                 <span style="display:inline-flex;align-items:center;gap:6px;">
                   <input type="range" id="layoutBorderWidth" min="0.5" max="5" step="0.1" value="1.2" style="width:96px;accent-color:var(--primary);">
                   <span id="layoutBorderWidthVal" class="mono-val">1.2px</span>
@@ -373,34 +377,34 @@
               </label>
               <label class="ctrl-check">
                 <input type="checkbox" id="layoutShowMw" checked>
-                <span>顯示分子量 (kDa)</span>
+                <span data-i18n="layout.showMw">顯示分子量 (kDa)</span>
               </label>
               <label class="ctrl-check">
                 <input type="checkbox" id="layoutSwapLabels">
-                <span>交換蛋白 / 分子量位置（左 kDa、右蛋白）</span>
+                <span data-i18n="layout.swapLabels">交換蛋白 / 分子量位置（左 kDa、右蛋白）</span>
               </label>
               <label class="ctrl-check">
                 <input type="checkbox" id="layoutShowLaneLabels" checked>
-                <span>頂部顯示泳道樣本標籤</span>
+                <span data-i18n="layout.showLaneLabels">頂部顯示泳道樣本標籤</span>
               </label>
               <label class="ctrl-check">
                 <input type="checkbox" id="layoutShowGroupLabels" checked>
-                <span>頂部顯示組別標籤</span>
+                <span data-i18n="layout.showGroupLabels">頂部顯示組別標籤</span>
               </label>
               <label class="ctrl-check" id="layoutGroupBracketsRow" style="padding-left:20px;">
                 <input type="checkbox" id="layoutGroupBrackets" checked>
-                <span>以分組橫線彙整相同分組</span>
+                <span data-i18n="layout.groupBrackets">以分組橫線彙整相同分組</span>
               </label>
-              <label class="ctrl-check" id="layoutSpliceLineRow" hidden title="於多框合併（跳過中間 Marker）造成非連續交界處繪製分隔線，符合期刊標示非連續泳道之規範">
+              <label class="ctrl-check" id="layoutSpliceLineRow" hidden title="於多框合併（跳過中間 Marker）造成非連續交界處繪製分隔線，符合期刊標示非連續泳道之規範" data-i18n-title="layout.showSpliceLineTitle">
                 <input type="checkbox" id="layoutShowSpliceLine">
-                <span>非連續處顯示拼接分隔線</span>
+                <span data-i18n="layout.showSpliceLine">非連續處顯示拼接分隔線</span>
               </label>
               <label class="field-row" id="layoutSpliceStyleRow" hidden style="padding-left:20px;">
-                <span>拼接線樣式</span>
+                <span data-i18n="layout.spliceStyle">拼接線樣式</span>
                 <select id="layoutSpliceStyleSelect" class="input-compact">
-                  <option value="white">白色間隙</option>
-                  <option value="black_solid">黑色實線</option>
-                  <option value="black_dashed">黑色虛線</option>
+                  <option value="white" data-i18n="layout.spliceWhite">白色間隙</option>
+                  <option value="black_solid" data-i18n="layout.spliceBlackSolid">黑色實線</option>
+                  <option value="black_dashed" data-i18n="layout.spliceBlackDashed">黑色虛線</option>
                 </select>
               </label>
             </div>
@@ -408,41 +412,41 @@
             <div class="divider"></div>
             <details class="layout-collapsible" id="treatmentMatrixDetails">
               <summary class="layout-collapsible-head">
-                <span>多列 + / − 條件矩陣表頭</span>
-                <button type="button" id="addTreatmentRowBtn" class="btn-ghost xs">＋ 新增列</button>
+                <span data-i18n="layout.treatmentTitle">多列 + / − 條件矩陣表頭</span>
+                <button type="button" id="addTreatmentRowBtn" class="btn-ghost xs" data-i18n="layout.addTreatmentRow">＋ 新增列</button>
               </summary>
               <div id="treatmentMatrixList" class="treatment-matrix-list"></div>
             </details>
 
             <details class="layout-collapsible" id="layoutLaneOrderDetails">
               <summary class="layout-collapsible-head">
-                <span>泳道顯示與隱藏</span>
-                <button type="button" id="resetLayoutLaneOrderBtn" class="btn-ghost xs">全部顯示</button>
+                <span data-i18n="layout.laneVisibilityTitle">泳道顯示與隱藏</span>
+                <button type="button" id="resetLayoutLaneOrderBtn" class="btn-ghost xs" data-i18n="layout.showAllLanes">全部顯示</button>
               </summary>
               <div id="layoutLaneOrderList" class="layout-lane-order-list"></div>
             </details>
 
             <div class="divider"></div>
             <div class="card-head compact">
-              <h4>條帶排序與顯示</h4>
+              <h4 data-i18n="layout.blotOrderTitle">條帶排序與顯示</h4>
             </div>
             <div id="layoutOrderList" class="layout-order-list"></div>
 
             <div class="divider"></div>
             <div class="export-stack">
-              <button type="button" id="exportLayoutPngBtn" class="btn-primary">匯出高解析 PNG (300 DPI)</button>
-              <button type="button" id="exportLayoutSvgBtn" class="btn-secondary">匯出可編輯 SVG (AI / PPT)</button>
-              <button type="button" id="openUncroppedModalBtn" class="btn-secondary" title="一鍵生成符合 Nature / Cell / JBC 投稿規範的未裁切全膜附圖（紅虛線標示主圖裁切區）">匯出未裁切原膜附圖 (Source Data)</button>
+              <button type="button" id="exportLayoutPngBtn" class="btn-primary" data-i18n="layout.exportPng">匯出高解析 PNG (300 DPI)</button>
+              <button type="button" id="exportLayoutSvgBtn" class="btn-secondary" data-i18n="layout.exportSvg">匯出可編輯 SVG (AI / PPT)</button>
+              <button type="button" id="openUncroppedModalBtn" class="btn-secondary" title="一鍵生成符合 Nature / Cell / JBC 投稿規範的未裁切全膜附圖（紅虛線標示主圖裁切區）" data-i18n="layout.exportUncropped" data-i18n-title="layout.exportUncroppedTitle">匯出未裁切原膜附圖 (Source Data)</button>
             </div>
           </div>
 
           <div class="card layout-preview-card">
             <div class="card-head">
               <div>
-                <h3>即時排版預覽</h3>
-                <p class="card-sub">自動依各圖 ROI 裁切對齊，可直接匯出論文級 SVG 或高解析 PNG</p>
+                <h3 data-i18n="layout.previewTitle">即時排版預覽</h3>
+                <p class="card-sub" data-i18n="layout.previewSub">自動依各圖 ROI 裁切對齊，可直接匯出論文級 SVG 或高解析 PNG</p>
               </div>
-              <button type="button" id="refreshLayoutBtn" class="btn-ghost sm">重新整理預覽</button>
+              <button type="button" id="refreshLayoutBtn" class="btn-ghost sm" data-i18n="layout.refreshBtn">重新整理預覽</button>
             </div>
             <div id="layoutPreviewStage" class="layout-preview-stage"></div>
           </div>
@@ -454,8 +458,8 @@
         <div class="stats-grid">
           <div class="card stats-config-card">
             <div class="card-head">
-              <h3>納入統計的圖組</h3>
-              <button type="button" id="statsSelectAllBtn" class="btn-ghost xs">全選</button>
+              <h3 data-i18n="stats.groupsTitle">納入統計的圖組</h3>
+              <button type="button" id="statsSelectAllBtn" class="btn-ghost xs" data-i18n="stats.selectAll">全選</button>
             </div>
             <div id="statsGroupCheckboxes" class="stats-group-checks"></div>
 
@@ -463,62 +467,62 @@
             <div class="form-stack">
               <div class="field-col">
                 <div class="stats-protein-head">
-                  <span>目標蛋白（單選／多選合併）</span>
+                  <span data-i18n="stats.targetProteinLabel">目標蛋白（單選／多選合併）</span>
                   <span class="stats-protein-actions">
-                    <button type="button" id="statsProteinSelectAllBtn" class="btn-ghost xs">全選</button>
-                    <button type="button" id="statsProteinSingleBtn" class="btn-ghost xs" title="切換為單選第一個已勾選蛋白">單選</button>
+                    <button type="button" id="statsProteinSelectAllBtn" class="btn-ghost xs" data-i18n="stats.selectAll">全選</button>
+                    <button type="button" id="statsProteinSingleBtn" class="btn-ghost xs" title="切換為單選第一個已勾選蛋白" data-i18n="stats.singleSelect" data-i18n-title="stats.singleSelectTitle">單選</button>
                   </span>
                 </div>
                 <div id="statsProteinCheckboxes" class="stats-protein-checks"></div>
               </div>
               <label class="field-col">
-                <span>統計指標</span>
+                <span data-i18n="stats.metricLabel">統計指標</span>
                 <select id="statsMetricSelect" class="input-compact">
-                  <option value="ratio">目標 / 內參（或總蛋白 TPN）比值</option>
-                  <option value="raw">扣除背景原始灰階值</option>
+                  <option value="ratio" data-i18n="stats.metricRatio">目標 / 內參（或總蛋白 TPN）比值</option>
+                  <option value="raw" data-i18n="stats.metricRaw">扣除背景原始灰階值</option>
                 </select>
               </label>
               <label class="field-col">
-                <span>實驗設計模式</span>
+                <span data-i18n="stats.designLabel">實驗設計模式</span>
                 <select id="statsDesignModeSelect" class="input-compact">
-                  <option value="unpaired" selected>獨立樣本 (Unpaired)</option>
-                  <option value="paired">配對 / 重複測量 (Paired / RM-ANOVA)</option>
+                  <option value="unpaired" selected data-i18n="stats.designUnpaired">獨立樣本 (Unpaired)</option>
+                  <option value="paired" data-i18n="stats.designPaired">配對 / 重複測量 (Paired / RM-ANOVA)</option>
                 </select>
               </label>
-              <label class="ctrl-check" id="statsGgWrap" hidden title="不假設球狀性：整體 RM-ANOVA 以 ε 校正自由度，事後比較採每對配對差值獨立標準誤（同 GraphPad Prism 預設）">
+              <label class="ctrl-check" id="statsGgWrap" hidden title="不假設球狀性：整體 RM-ANOVA 以 ε 校正自由度，事後比較採每對配對差值獨立標準誤（同 GraphPad Prism 預設）" data-i18n-title="stats.ggTitle">
                 <input type="checkbox" id="statsGgCheck" checked>
-                <span>Geisser-Greenhouse 球狀性校正 (Prism 標準)</span>
+                <span data-i18n="stats.ggLabel">Geisser-Greenhouse 球狀性校正 (Prism 標準)</span>
               </label>
-              <label class="ctrl-check" id="statsWelchWrap" hidden title="不假設各組等變異數：同步計算 Welch 與 Brown-Forsythe ANOVA，事後比較採 Dunnett's T3（GraphPad Prism 小樣本推薦）">
+              <label class="ctrl-check" id="statsWelchWrap" hidden title="不假設各組等變異數：同步計算 Welch 與 Brown-Forsythe ANOVA，事後比較採 Dunnett's T3（GraphPad Prism 小樣本推薦）" data-i18n-title="stats.welchTitle">
                 <input type="checkbox" id="statsWelchCheck">
-                <span>不假設等變異數 (Welch / Brown-Forsythe + Dunnett's T3)</span>
+                <span data-i18n="stats.welchLabel">不假設等變異數 (Welch / Brown-Forsythe + Dunnett's T3)</span>
               </label>
               <label class="field-col">
-                <span>統計檢定方法</span>
+                <span data-i18n="stats.testMethodLabel">統計檢定方法</span>
                 <select id="statsTestMethodSelect" class="input-compact">
-                  <option value="anova_dunnett" selected>ANOVA + Dunnett's（3 組以上 vs 對照組）</option>
-                  <option value="anova_tukey">ANOVA + Tukey-Kramer（3 組以上兩兩比較）</option>
-                  <option value="welch">t-test（兩組比較：Welch / Paired）</option>
+                  <option value="anova_dunnett" selected data-i18n="stats.testDunnett">ANOVA + Dunnett's（3 組以上 vs 對照組）</option>
+                  <option value="anova_tukey" data-i18n="stats.testTukey">ANOVA + Tukey-Kramer（3 組以上兩兩比較）</option>
+                  <option value="welch" data-i18n="stats.testWelch">t-test（兩組比較：Welch / Paired）</option>
                 </select>
               </label>
               <label class="ctrl-check">
                 <input type="checkbox" id="statsNormalizeCheck" checked>
-                <span>依對照組均值歸一化（對照組 = 1.0）</span>
+                <span data-i18n="stats.normLabel">依對照組均值歸一化（對照組 = 1.0）</span>
               </label>
               <label class="ctrl-check" id="statsPerBatchNormWrap">
                 <input type="checkbox" id="statsPerBatchNormCheck" checked>
-                <span>跨圖組逐批次歸一化（消除跨膜誤差）</span>
+                <span data-i18n="stats.perBatchLabel">跨圖組逐批次歸一化（消除跨膜誤差）</span>
               </label>
               <label class="ctrl-check">
                 <input type="checkbox" id="statsLog2Check">
-                <span>Log2 轉換統計（圖表維持線性）</span>
+                <span data-i18n="stats.log2Label">Log2 轉換統計（圖表維持線性）</span>
               </label>
               <label class="field-col">
-                <span>對照組（用於歸一化與檢定基準）</span>
+                <span data-i18n="stats.ctrlLabel">對照組（用於歸一化與檢定基準）</span>
                 <select id="statsControlSelect" class="input-compact"></select>
               </label>
               <label class="field-col">
-                <span>誤差線類型</span>
+                <span data-i18n="stats.errorBarLabel">誤差線類型</span>
                 <select id="statsErrorBarSelect" class="input-compact">
                   <option value="sd">Mean ± SD</option>
                   <option value="sem">Mean ± SEM</option>
@@ -526,28 +530,28 @@
               </label>
               <label class="ctrl-check">
                 <input type="checkbox" id="statsShowDotsCheck">
-                <span>疊加個別樣本散點</span>
+                <span data-i18n="stats.showDotsLabel">疊加個別樣本散點</span>
               </label>
-              <label class="ctrl-check ctrl-check-sub" id="statsShowPairLinesWrap" hidden title="於各實驗分組間以折線連接同一配對個體／批次的數據點（僅配對模式顯示）">
+              <label class="ctrl-check ctrl-check-sub" id="statsShowPairLinesWrap" hidden title="於各實驗分組間以折線連接同一配對個體／批次的數據點（僅配對模式顯示）" data-i18n-title="stats.showPairLinesTitle">
                 <input type="checkbox" id="statsShowPairLinesCheck">
-                <span>加畫配對連線</span>
+                <span data-i18n="stats.showPairLinesLabel">加畫配對連線</span>
               </label>
               <label class="ctrl-check">
                 <input type="checkbox" id="statsShowSigCheck" checked>
-                <span>顯示顯著性標記</span>
+                <span data-i18n="stats.showSigLabel">顯示顯著性標記</span>
               </label>
-              <label class="ctrl-check" title="將彩色柱狀條切換為期刊論文常見的高對比黑、灰、白配色並僅繪製上誤差線，數據維持不變">
+              <label class="ctrl-check" title="將彩色柱狀條切換為期刊論文常見的高對比黑、灰、白配色並僅繪製上誤差線，數據維持不變" data-i18n-title="stats.journalBwTitle">
                 <input type="checkbox" id="statsJournalBwCheck">
-                <span>期刊式黑白柱狀圖</span>
+                <span data-i18n="stats.journalBwLabel">期刊式黑白柱狀圖</span>
               </label>
             </div>
 
             <div class="divider"></div>
             <div class="export-stack">
-              <button type="button" id="exportStatsSvgBtn" class="btn-primary">匯出統計圖 SVG</button>
-              <button type="button" id="exportStatsPngBtn" class="btn-secondary">匯出統計圖 PNG</button>
-              <button type="button" id="exportStatsXlsxBtn" class="btn-secondary">匯出統計摘要 Excel (.xlsx)</button>
-              <button type="button" id="exportStatsCsvBtn" class="btn-ghost">匯出統計摘要 CSV</button>
+              <button type="button" id="exportStatsSvgBtn" class="btn-primary" data-i18n="stats.exportSvg">匯出統計圖 SVG</button>
+              <button type="button" id="exportStatsPngBtn" class="btn-secondary" data-i18n="stats.exportPng">匯出統計圖 PNG</button>
+              <button type="button" id="exportStatsXlsxBtn" class="btn-secondary" data-i18n="stats.exportXlsx">匯出統計摘要 Excel (.xlsx)</button>
+              <button type="button" id="exportStatsCsvBtn" class="btn-ghost" data-i18n="stats.exportCsv">匯出統計摘要 CSV</button>
             </div>
           </div>
 
@@ -558,8 +562,8 @@
             <div class="card">
               <div class="card-head">
                 <div>
-                  <h3>相對表達量統計圖</h3>
-                  <p id="statsMethodSubtitle" class="card-sub">One-way ANOVA + Dunnett's 多重比較（vs 對照組）：* p&lt;0.05, ** p&lt;0.01, *** p&lt;0.001, **** p&lt;0.0001</p>
+                  <h3 data-i18n="stats.chartTitle">相對表達量統計圖</h3>
+                  <p id="statsMethodSubtitle" class="card-sub" data-i18n="stats.defaultSub">One-way ANOVA + Dunnett's 多重比較（vs 對照組）：* p&lt;0.05, ** p&lt;0.01, *** p&lt;0.001, **** p&lt;0.0001</p>
                 </div>
               </div>
               <div id="statsChartWrap" class="stats-chart-wrap"></div>
@@ -567,21 +571,21 @@
 
             <div class="card">
               <div class="card-head">
-                <h3>分組統計摘要</h3>
+                <h3 data-i18n="stats.summaryTitle">分組統計摘要</h3>
                 <span id="statsAnovaBanner" class="status-pill" hidden></span>
               </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th id="statsProteinColHead" hidden>目標蛋白</th>
-                      <th>實驗分組</th>
-                      <th>樣本數 (n)</th>
-                      <th>平均值 (Mean)</th>
-                      <th>標準差 (SD)</th>
-                      <th>標準誤 (SEM)</th>
-                      <th id="statsPValColHead">校正 p 值 (vs 對照組)</th>
-                      <th>顯著性</th>
+                      <th id="statsProteinColHead" hidden data-i18n="stats.thProtein">目標蛋白</th>
+                      <th data-i18n="stats.thGroup">實驗分組</th>
+                      <th data-i18n="stats.thN">樣本數 (n)</th>
+                      <th data-i18n="stats.thMean">平均值 (Mean)</th>
+                      <th data-i18n="stats.thSd">標準差 (SD)</th>
+                      <th data-i18n="stats.thSem">標準誤 (SEM)</th>
+                      <th id="statsPValColHead" data-i18n="stats.thPValDefault">校正 p 值 (vs 對照組)</th>
+                      <th data-i18n="stats.thSig">顯著性</th>
                     </tr>
                   </thead>
                   <tbody id="statsSummaryBody"></tbody>
@@ -592,21 +596,21 @@
             <div id="statsPairwiseCard" class="card" hidden>
               <div class="card-head">
                 <div>
-                  <h3 id="statsPairwiseTitle">Tukey-Kramer 兩兩互相比較結果</h3>
-                  <p id="statsPairwiseSub" class="card-sub">精確 Studentized Range 分布積分計算之多重比較校正 p 值</p>
+                  <h3 id="statsPairwiseTitle" data-i18n="stats.pairwiseTitleTukey">Tukey-Kramer 兩兩互相比較結果</h3>
+                  <p id="statsPairwiseSub" class="card-sub" data-i18n="stats.pairwiseSubDefault">精確 Studentized Range 分布積分計算之多重比較校正 p 值</p>
                 </div>
               </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th id="statsPairwiseProteinHead" hidden>目標蛋白</th>
-                      <th>比較組別</th>
-                      <th id="statsPairwiseDiffHead" class="num-cell">均值差 (A − B)</th>
-                      <th id="statsPairwiseStatDiffHead" class="num-cell" hidden>檢定尺度均值差</th>
-                      <th id="statsPairwiseStatHead" class="num-cell">q 值</th>
-                      <th id="statsPairwisePHead" class="num-cell">Tukey 校正 p 值</th>
-                      <th>顯著性</th>
+                      <th id="statsPairwiseProteinHead" hidden data-i18n="stats.thProtein">目標蛋白</th>
+                      <th data-i18n="stats.thPairCompare">比較組別</th>
+                      <th id="statsPairwiseDiffHead" class="num-cell" data-i18n="stats.thPairDiff">均值差 (A − B)</th>
+                      <th id="statsPairwiseStatDiffHead" class="num-cell" hidden data-i18n="stats.thPairStatDiffDefault">檢定尺度均值差</th>
+                      <th id="statsPairwiseStatHead" class="num-cell" data-i18n="stats.thPairStatQ">q 值</th>
+                      <th id="statsPairwisePHead" class="num-cell" data-i18n="stats.thPairPTukey">Tukey 校正 p 值</th>
+                      <th data-i18n="stats.thSig">顯著性</th>
                     </tr>
                   </thead>
                   <tbody id="statsPairwiseBody"></tbody>
@@ -624,23 +628,23 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <div>
-          <h3 id="helpModalTitle">WBCraft 使用說明</h3>
-          <p class="modal-sub">Western Blot 灰階分析、論文級排版與跨批次統計工作站指南</p>
+          <h3 id="helpModalTitle" data-i18n="help.title">WBCraft 使用說明</h3>
+          <p class="modal-sub" data-i18n="help.sub">Western Blot 灰階分析、論文級排版與跨批次統計工作站指南</p>
         </div>
-        <button type="button" id="closeHelpModalBtn" class="modal-close-btn" aria-label="關閉使用說明">✕</button>
+        <button type="button" id="closeHelpModalBtn" class="modal-close-btn" aria-label="關閉使用說明" data-i18n-aria-label="help.closeAria">✕</button>
       </div>
 
-      <div class="help-tabs" role="tablist" aria-label="教學章節">
-        <button type="button" class="help-tab is-active" role="tab" aria-selected="true" data-help-tab="quickstart">快速上手</button>
-        <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="analysis">1. 條帶分析與定量</button>
-        <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="layout">2. 論文排版編輯</button>
-        <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="stats">3. 統計繪圖</button>
-        <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="backup">備份與常見問題</button>
+      <div class="help-tabs" role="tablist" aria-label="教學章節" data-i18n-aria-label="help.tabsAria">
+        <button type="button" class="help-tab is-active" role="tab" aria-selected="true" data-help-tab="quickstart" data-i18n="help.tabQuickstart">快速上手</button>
+        <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="analysis" data-i18n="help.tabAnalysis">1. 條帶分析與定量</button>
+        <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="layout" data-i18n="help.tabLayout">2. 論文排版編輯</button>
+        <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="stats" data-i18n="help.tabStats">3. 統計繪圖</button>
+        <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="backup" data-i18n="help.tabBackup">備份與常見問題</button>
       </div>
 
       <div class="modal-body">
         <!-- Tab 1: 快速上手 -->
-        <div class="help-panel is-active" data-help-panel="quickstart">
+        <div class="help-panel is-active" data-help-panel="quickstart" data-i18n-html="help.panelQuickstartHtml">
           <div class="help-callout">
             <strong>🔒 本機離線運作，隱私無憂：</strong>所有專案設定與圖片皆儲存在瀏覽器本機 <b>IndexedDB</b>（採雙空間架構：圖片二進位 Blob 與 16-bit 原圖獨立存放於 <code>assets</code> 空間，修改參數僅寫入輕量設定），不會上傳至任何雲端伺服器，也不受 localStorage 5MB 容量限制。
           </div>
@@ -654,7 +658,7 @@
         </div>
 
         <!-- Tab 2: 條帶分析與定量 -->
-        <div class="help-panel" data-help-panel="analysis">
+        <div class="help-panel" data-help-panel="analysis" data-i18n-html="help.panelAnalysisHtml">
           <h4>1. 上傳圖片與自動辨識內參</h4>
           <ul class="help-list">
             <li>支援不限張數上傳 <b>PNG / JPG / WebP / 8-bit 與 16-bit TIFF（支援未壓縮、LZW、PackBits、Deflate 及水平差分 Predictor = 2）</b>。</li>
@@ -720,7 +724,7 @@
         </div>
 
         <!-- Tab 3: 論文排版編輯 -->
-        <div class="help-panel" data-help-panel="layout">
+        <div class="help-panel" data-help-panel="layout" data-i18n-html="help.panelLayoutHtml">
           <h4>自動裁切對齊與期刊版面設定</h4>
           <ul class="help-list">
             <li><b>依 ROI 自動裁切與多框合併</b>：系統會自動抓取每張蛋白圖的測量框區域；若為多框模式（如框框 A + 框框 B），排版時會自動跳過中間 Marker 並無縫合併成單一條帶，並依自訂的 <code>↔</code> 分隔線比例對齊上方泳道與分組標籤（亦可勾選「多框合併處顯示拼接分隔線」符合期刊規範）。</li>
@@ -738,7 +742,7 @@
         </div>
 
         <!-- Tab 4: 統計繪圖 -->
-        <div class="help-panel" data-help-panel="stats">
+        <div class="help-panel" data-help-panel="stats" data-i18n-html="help.panelStatsHtml">
           <h4>1. 跨圖組重複實驗整合</h4>
           <ul class="help-list">
             <li>勾選多個圖組（如 <code>Rep 1</code>～<code>Rep 3</code>），系統會自動將<b>同名目標蛋白</b>的數據跨圖組合併統計；於「目標蛋白」清單單選可顯示單蛋白柱狀圖，<b>多選 2 個以上蛋白</b>則自動合併成論文常見的<b>多蛋白分組柱狀圖</b>（支援 <code>↑</code> <code>↓</code> 調整圖例與柱狀順序，搭配「期刊式黑白柱狀圖」即呈現白→黑→淺灰→深灰高反差配色）。</li>
@@ -801,7 +805,7 @@
         </div>
 
         <!-- Tab 5: 備份與常見問題 -->
-        <div class="help-panel" data-help-panel="backup">
+        <div class="help-panel" data-help-panel="backup" data-i18n-html="help.panelBackupHtml">
           <h4>專案備份、轉移與重置</h4>
           <ul class="help-list">
             <li><b>匯出備份</b>：位於左側邊欄底部，會自動去重跨圖組重複的圖片並以二進位串流 ZIP 容器（16-bit 像素獨立 Gzip 壓縮）輸出為 <code>.wbcraft</code> 檔，避開瀏覽器單一字串長度上限，可穩定封存數十至上百張高解析 TIFF。</li>
@@ -819,8 +823,8 @@
       </div>
 
       <div class="modal-footer">
-        <span class="modal-footer-hint">提示：按 <kbd>Esc</kbd> 或點擊視窗外空白處即可關閉</span>
-        <button type="button" id="closeHelpModalFooterBtn" class="btn-primary sm">我知道了</button>
+        <span class="modal-footer-hint" data-i18n-html="help.footerHintHtml">提示：按 <kbd>Esc</kbd> 或點擊視窗外空白處即可關閉</span>
+        <button type="button" id="closeHelpModalFooterBtn" class="btn-primary sm" data-i18n="help.gotIt">我知道了</button>
       </div>
     </div>
   </div>
@@ -830,24 +834,24 @@
     <div class="modal-dialog tiff-page-dialog">
       <div class="modal-header">
         <div>
-          <h3 id="tiffPageModalTitle">多頁 TIFF 頁面選擇</h3>
-          <p id="tiffPageModalSub" class="modal-sub">請勾選要匯入分析的頁面（例如跳過第 1 頁白光 Marker，選取冷光條帶頁）</p>
+          <h3 id="tiffPageModalTitle" data-i18n="tiff.modalTitle">多頁 TIFF 頁面選擇</h3>
+          <p id="tiffPageModalSub" class="modal-sub" data-i18n="tiff.modalSub">請勾選要匯入分析的頁面（例如跳過第 1 頁白光 Marker，選取冷光條帶頁）</p>
         </div>
-        <button type="button" id="closeTiffPageModalBtn" class="modal-close-btn" aria-label="略過此檔案">✕</button>
+        <button type="button" id="closeTiffPageModalBtn" class="modal-close-btn" aria-label="略過此檔案" data-i18n-aria-label="tiff.closeAria">✕</button>
       </div>
       <div class="modal-body tiff-page-body">
         <div class="tiff-page-toolbar">
-          <button type="button" id="tiffPageSelectFirstBtn" class="btn-ghost xs">僅選第 1 頁</button>
-          <button type="button" id="tiffPageSelectAllBtn" class="btn-ghost xs">全選可用頁</button>
+          <button type="button" id="tiffPageSelectFirstBtn" class="btn-ghost xs" data-i18n="tiff.selectFirst">僅選第 1 頁</button>
+          <button type="button" id="tiffPageSelectAllBtn" class="btn-ghost xs" data-i18n="tiff.selectAll">全選可用頁</button>
           <span id="tiffPageCountHint" class="tiff-page-hint"></span>
         </div>
         <div id="tiffPageGrid" class="tiff-page-grid"></div>
       </div>
       <div class="modal-footer">
-        <span class="modal-footer-hint">可勾選一頁或多頁同時匯入；按略過則不匯入此 TIFF</span>
+        <span class="modal-footer-hint" data-i18n="tiff.footerHint">可勾選一頁或多頁同時匯入；按略過則不匯入此 TIFF</span>
         <div style="display:flex;gap:8px;">
-          <button type="button" id="skipTiffPageModalBtn" class="btn-ghost sm">略過此檔</button>
-          <button type="button" id="confirmTiffPageModalBtn" class="btn-primary sm">匯入所選頁面</button>
+          <button type="button" id="skipTiffPageModalBtn" class="btn-ghost sm" data-i18n="tiff.skipBtn">略過此檔</button>
+          <button type="button" id="confirmTiffPageModalBtn" class="btn-primary sm" data-i18n="tiff.confirmBtn">匯入所選頁面</button>
         </div>
       </div>
     </div>
@@ -858,37 +862,37 @@
     <div class="modal-dialog" style="max-width:960px;">
       <div class="modal-header">
         <div>
-          <h3 id="uncroppedModalTitle">期刊投稿用：未裁切原始全膜附圖（Source Data）</h3>
-          <p class="modal-sub">自動呈現完整原膜並以紅虛線標示主圖裁切區域，符合 Nature / Cell / JBC / eLife / PLOS / MDPI 規範</p>
+          <h3 id="uncroppedModalTitle" data-i18n="uncropped.modalTitle">期刊投稿用：未裁切原始全膜附圖（Source Data）</h3>
+          <p class="modal-sub" data-i18n="uncropped.modalSub">自動呈現完整原膜並以紅虛線標示主圖裁切區域，符合 Nature / Cell / JBC / eLife / PLOS / MDPI 規範</p>
         </div>
-        <button type="button" id="closeUncroppedModalBtn" class="modal-close-btn" aria-label="關閉">✕</button>
+        <button type="button" id="closeUncroppedModalBtn" class="modal-close-btn" aria-label="關閉" data-i18n-aria-label="common.close">✕</button>
       </div>
       <div class="modal-body">
         <div class="uncropped-toolbar">
           <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
             <label class="ctrl-item">
-              <span>原膜影像</span>
+              <span data-i18n="uncropped.modeLabel">原膜影像</span>
               <select id="uncroppedModeSelect" class="input-compact">
-                <option value="raw" selected>未調色原始原膜（期刊推薦）</option>
-                <option value="adjusted">套用目前預覽亮度／對比（圖註揭露）</option>
+                <option value="raw" selected data-i18n="uncropped.modeRaw">未調色原始原膜（期刊推薦）</option>
+                <option value="adjusted" data-i18n="uncropped.modeAdj">套用目前預覽亮度／對比（圖註揭露）</option>
               </select>
             </label>
             <label class="ctrl-item">
-              <span>版面欄數</span>
+              <span data-i18n="uncropped.colsLabel">版面欄數</span>
               <select id="uncroppedColsSelect" class="input-compact">
-                <option value="2" selected>雙欄並排</option>
-                <option value="1">單欄大圖</option>
+                <option value="2" selected data-i18n="uncropped.cols2">雙欄並排</option>
+                <option value="1" data-i18n="uncropped.cols1">單欄大圖</option>
               </select>
             </label>
-            <label class="ctrl-check" id="uncroppedIncludeHiddenWrap" hidden title="預設僅輸出主圖有顯示的條帶；勾選後可一併附帶排版頁取消勾選的條帶（改以灰虛線標示未出現在主圖）">
+            <label class="ctrl-check" id="uncroppedIncludeHiddenWrap" hidden title="預設僅輸出主圖有顯示的條帶；勾選後可一併附帶排版頁取消勾選的條帶（改以灰虛線標示未出現在主圖）" data-i18n-title="uncropped.includeHiddenTitle">
               <input type="checkbox" id="uncroppedIncludeHiddenCheck">
-              <span>包含排版隱藏條帶</span>
+              <span data-i18n="uncropped.includeHidden">包含排版隱藏條帶</span>
             </label>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" id="exportUncroppedPngBtn" class="btn-primary sm">匯出 300 DPI PNG</button>
-            <button type="button" id="exportUncroppedSvgBtn" class="btn-secondary sm">匯出可編輯 SVG</button>
-            <button type="button" id="openUncroppedPrintBtn" class="btn-secondary sm">開啟列印 / 另存 PDF</button>
+            <button type="button" id="exportUncroppedPngBtn" class="btn-primary sm" data-i18n="uncropped.exportPng">匯出 300 DPI PNG</button>
+            <button type="button" id="exportUncroppedSvgBtn" class="btn-secondary sm" data-i18n="uncropped.exportSvg">匯出可編輯 SVG</button>
+            <button type="button" id="openUncroppedPrintBtn" class="btn-secondary sm" data-i18n="uncropped.printPdf">開啟列印 / 另存 PDF</button>
           </div>
         </div>
         <div id="uncroppedPreviewStage" class="uncropped-preview-stage"></div>
@@ -903,7 +907,7 @@
   <div id="taskProgressHost" class="task-progress-host" role="status" aria-live="polite" hidden>
     <div class="task-progress-card">
       <div class="task-progress-head">
-        <span id="taskProgressLabel" class="task-progress-label">處理中...</span>
+        <span id="taskProgressLabel" class="task-progress-label" data-i18n="common.processing">處理中...</span>
         <span id="taskProgressPct" class="task-progress-pct">0%</span>
       </div>
       <div class="task-progress-track">
@@ -916,6 +920,7 @@
   <!-- 輕量通知條 -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
+  <script src="./i18n.js"></script>
   <script src="./vendor/xlsx.full.min.js"></script>
   <script src="./db.js"></script>
   <script src="./quant.js"></script>

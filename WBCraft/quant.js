@@ -15,6 +15,14 @@
 (function (global) {
   "use strict";
 
+  function _t(key, fallback, params) {
+    if (global.WBCraftI18n && typeof global.WBCraftI18n.t === "function") {
+      return global.WBCraftI18n.t(key, params, fallback);
+    }
+    if (!params) return fallback;
+    return String(fallback).replace(/\{(\w+)\}/g, (m, k) => (params[k] !== undefined ? String(params[k]) : m));
+  }
+
   function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
   }
@@ -50,7 +58,7 @@
       // n === -128 (0x80)：No-op，略過
     }
     if (outPos < expectedBytes) {
-      throw new Error("TIFF PackBits 壓縮資料區段不完整（檔案可能已截斷或損毀）");
+      throw new Error(_t("qerr.packbitsTrunc", "TIFF PackBits 壓縮資料區段不完整（檔案可能已截斷或損毀）"));
     }
     return out;
   }
@@ -61,11 +69,11 @@
    */
   function decompressLzw(src, expectedBytes) {
     if (!src || !src.length) {
-      throw new Error("TIFF LZW 壓縮資料為空或已損毀");
+      throw new Error(_t("qerr.lzwEmpty", "TIFF LZW 壓縮資料為空或已損毀"));
     }
     // 偵測極罕見的舊版 LSB-first LZW（TIFF 5.0 遺留格式）
     if (src.length >= 2 && src[0] === 0x00 && (src[1] & 0x01) === 0x01) {
-      throw new Error("不支援舊版 LSB-first LZW 壓縮 TIFF，請先轉存為標準 TIFF 6.0 或 PNG 後上傳。");
+      throw new Error(_t("qerr.lzwLsb", "不支援舊版 LSB-first LZW 壓縮 TIFF，請先轉存為標準 TIFF 6.0 或 PNG 後上傳。"));
     }
 
     const CLEAR_CODE = 256;
@@ -115,7 +123,7 @@
         while (first === CLEAR_CODE) first = readCode();
         if (first === -1 || first === EOI_CODE) break;
         if (first >= 256) {
-          throw new Error("TIFF LZW 壓縮資料格式異常（ClearCode 後出現無效字元碼）");
+          throw new Error(_t("qerr.lzwBadClear", "TIFF LZW 壓縮資料格式異常（ClearCode 後出現無效字元碼）"));
         }
         out[outPos++] = first;
         oldCode = first;
@@ -124,7 +132,7 @@
 
       if (oldCode === -1) {
         if (code >= 256) {
-          throw new Error("TIFF LZW 壓縮資料格式異常（起始碼超出位元組範圍）");
+          throw new Error(_t("qerr.lzwBadStart", "TIFF LZW 壓縮資料格式異常（起始碼超出位元組範圍）"));
         }
         out[outPos++] = code;
         oldCode = code;
@@ -137,7 +145,7 @@
         firstChar = firstByte[code];
         let cur = code;
         while (cur >= 0) {
-          if (sp >= 4096) throw new Error("TIFF LZW 壓縮資料異常（字典鏈結過長或迴圈）");
+          if (sp >= 4096) throw new Error(_t("qerr.lzwLoop", "TIFF LZW 壓縮資料異常（字典鏈結過長或迴圈）"));
           stack[sp++] = suffix[cur];
           cur = prefix[cur];
         }
@@ -146,12 +154,12 @@
         stack[sp++] = firstChar;
         let cur = oldCode;
         while (cur >= 0) {
-          if (sp >= 4096) throw new Error("TIFF LZW 壓縮資料異常（字典鏈結過長或迴圈）");
+          if (sp >= 4096) throw new Error(_t("qerr.lzwLoop", "TIFF LZW 壓縮資料異常（字典鏈結過長或迴圈）"));
           stack[sp++] = suffix[cur];
           cur = prefix[cur];
         }
       } else {
-        throw new Error(`TIFF LZW 壓縮資料損毀（無效編碼 ${code}，字典上限 ${nextCode}）`);
+        throw new Error(_t("qerr.lzwInvalidCode", "TIFF LZW 壓縮資料損毀（無效編碼 {code}，字典上限 {nextCode}）", { code, nextCode }));
       }
 
       while (sp > 0 && outPos < expectedBytes) {
@@ -172,7 +180,7 @@
     }
 
     if (outPos < expectedBytes) {
-      throw new Error("TIFF LZW 壓縮資料區段不完整（檔案可能已截斷或損毀）");
+      throw new Error(_t("qerr.lzwTrunc", "TIFF LZW 壓縮資料區段不完整（檔案可能已截斷或損毀）"));
     }
     return out;
   }
@@ -182,12 +190,12 @@
    */
   async function decompressTiffDeflate(src, expectedBytes) {
     if (typeof DecompressionStream === "undefined") {
-      throw new Error("目前瀏覽器不支援 Deflate 解壓縮，請將此 TIFF 轉存為 LZW / PackBits / 未壓縮 TIFF 或 PNG。");
+      throw new Error(_t("qerr.noDeflate", "目前瀏覽器不支援 Deflate 解壓縮，請將此 TIFF 轉存為 LZW / PackBits / 未壓縮 TIFF 或 PNG。"));
     }
     const stream = new Blob([src]).stream().pipeThrough(new DecompressionStream("deflate"));
     const buf = new Uint8Array(await new Response(stream).arrayBuffer());
     if (buf.length < expectedBytes) {
-      throw new Error("TIFF Deflate 壓縮資料區段不完整（檔案可能已截斷或損毀）");
+      throw new Error(_t("qerr.deflateTrunc", "TIFF Deflate 壓縮資料區段不完整（檔案可能已截斷或損毀）"));
     }
     return buf.length === expectedBytes ? buf : buf.subarray(0, expectedBytes);
   }
@@ -254,17 +262,17 @@
 
   function parseTiffHeaderAndIfds(arrayBuffer) {
     if (!arrayBuffer || arrayBuffer.byteLength < 8) {
-      throw new Error("TIFF 檔案內容不完整");
+      throw new Error(_t("qerr.tiffTrunc", "TIFF 檔案內容不完整"));
     }
     const view = new DataView(arrayBuffer);
     const byteOrder = view.getUint16(0, false);
     const littleEndian = byteOrder === 0x4949;
     if (!littleEndian && byteOrder !== 0x4d4d) {
-      throw new Error("非標準 TIFF 檔案標頭");
+      throw new Error(_t("qerr.tiffBadHeader", "非標準 TIFF 檔案標頭"));
     }
     const magic = view.getUint16(2, littleEndian);
-    if (magic === 43) throw new Error("不支援 BigTIFF，請先轉存為標準 TIFF 或 PNG。");
-    if (magic !== 42) throw new Error("不支援的 TIFF 格式");
+    if (magic === 43) throw new Error(_t("qerr.bigTiff", "不支援 BigTIFF，請先轉存為標準 TIFF 或 PNG。"));
+    if (magic !== 42) throw new Error(_t("qerr.tiffUnsupported", "不支援的 TIFF 格式"));
 
     const ifdOffsets = [];
     const visited = new Set();
@@ -276,7 +284,7 @@
       const nextIfdPos = offset + 2 + numEntries * 12;
       if (nextIfdPos > view.byteLength) {
         if (!ifdOffsets.length) {
-          throw new Error("TIFF 影像目錄（IFD）資料不完整或檔案已損毀");
+          throw new Error(_t("qerr.ifdBad", "TIFF 影像目錄（IFD）資料不完整或檔案已損毀"));
         }
         break;
       }
@@ -284,7 +292,7 @@
       offset = nextIfdPos + 4 <= view.byteLength ? view.getUint32(nextIfdPos, littleEndian) : 0;
     }
     if (!ifdOffsets.length) {
-      throw new Error("TIFF 影像目錄（IFD）位移異常或檔案已損毀");
+      throw new Error(_t("qerr.ifdOffset", "TIFF 影像目錄（IFD）位移異常或檔案已損毀"));
     }
     return { view, littleEndian, ifdOffsets };
   }
@@ -292,7 +300,7 @@
   function readTiffIfdMetadata(view, littleEndian, ifdOffset) {
     const numEntries = view.getUint16(ifdOffset, littleEndian);
     if (ifdOffset + 2 + numEntries * 12 > view.byteLength) {
-      throw new Error("TIFF 影像目錄（IFD）資料不完整或檔案已損毀");
+      throw new Error(_t("qerr.ifdBad", "TIFF 影像目錄（IFD）資料不完整或檔案已損毀"));
     }
 
     let width = 0;
@@ -316,7 +324,7 @@
       const totalBytes = size * count;
       const offset = totalBytes <= 4 ? valOffset : view.getUint32(valOffset, littleEndian);
       if (offset + totalBytes > view.byteLength) {
-        throw new Error("TIFF 標籤資料區段超出檔案長度（檔案可能已截斷或損毀）");
+        throw new Error(_t("qerr.tagOob", "TIFF 標籤資料區段超出檔案長度（檔案可能已截斷或損毀）"));
       }
       const out = [];
       for (let i = 0; i < count; i++) {
@@ -356,23 +364,43 @@
     const fmt = sampleFormat[0] || 1;
     let unsupportedReason = "";
     if (!supportedCompressions.includes(compression)) {
-      unsupportedReason = `不支援此 TIFF 壓縮編碼（Compression=${compression}）；目前支援未壓縮、LZW、PackBits 與 Deflate，請先轉存為支援格式或 PNG 後上傳。`;
+      unsupportedReason = _t(
+        "qerr.compUnsupported",
+        "不支援此 TIFF 壓縮編碼（Compression={comp}）；目前支援未壓縮、LZW、PackBits 與 Deflate，請先轉存為支援格式或 PNG 後上傳。",
+        { comp: compression }
+      );
     } else if (predictor !== 1 && predictor !== 2) {
-      unsupportedReason = `不支援此 TIFF 預測器（Predictor=${predictor}）；目前僅支援無預測（1）與水平差分（2）。`;
+      unsupportedReason = _t(
+        "qerr.predUnsupported",
+        "不支援此 TIFF 預測器（Predictor={pred}）；目前僅支援無預測（1）與水平差分（2）。",
+        { pred: predictor }
+      );
     } else if (tileOffsets.length && !stripOffsets.length) {
-      unsupportedReason = "不支援分塊儲存（Tiled）TIFF，請先轉存為標準條帶式 TIFF 或 PNG。";
+      unsupportedReason = _t("qerr.tiled", "不支援分塊儲存（Tiled）TIFF，請先轉存為標準條帶式 TIFF 或 PNG。");
     } else if (!width || !height || !stripOffsets.length) {
-      unsupportedReason = "TIFF 影像資訊不完整";
+      unsupportedReason = _t("qerr.infoIncomplete", "TIFF 影像資訊不完整");
     } else if (planar === 2 && samplesPerPixel > 1) {
-      unsupportedReason = "不支援分平面 (Planar) 儲存的多通道 TIFF，請先轉存為灰階或標準 TIFF / PNG。";
+      unsupportedReason = _t("qerr.planar", "不支援分平面 (Planar) 儲存的多通道 TIFF，請先轉存為灰階或標準 TIFF / PNG。");
     } else if (photometric === 3) {
-      unsupportedReason = "不支援調色盤索引色 (Palette) TIFF，請先轉存為灰階或 RGB TIFF / PNG。";
+      unsupportedReason = _t("qerr.palette", "不支援調色盤索引色 (Palette) TIFF，請先轉存為灰階或 RGB TIFF / PNG。");
     } else if (photometric !== 0 && photometric !== 1 && photometric !== 2) {
-      unsupportedReason = `不支援此 TIFF 色彩空間（PhotometricInterpretation=${photometric}，如 CMYK / YCbCr），請先轉存為灰階或 RGB TIFF / PNG。`;
+      unsupportedReason = _t(
+        "qerr.photometric",
+        "不支援此 TIFF 色彩空間（PhotometricInterpretation={photo}，如 CMYK / YCbCr），請先轉存為灰階或 RGB TIFF / PNG。",
+        { photo: photometric }
+      );
     } else if (fmt !== 1) {
-      unsupportedReason = `不支援此 TIFF 像素資料格式（SampleFormat=${fmt}，例如浮點或有號整數）；請先轉存為 8-bit 或 16-bit 無號整數 TIFF / PNG。`;
+      unsupportedReason = _t(
+        "qerr.sampleFormat",
+        "不支援此 TIFF 像素資料格式（SampleFormat={fmt}，例如浮點或有號整數）；請先轉存為 8-bit 或 16-bit 無號整數 TIFF / PNG。",
+        { fmt }
+      );
     } else if ((bps !== 8 && bps !== 16) || bitsPerSample.some((b) => b !== bps)) {
-      unsupportedReason = `不支援 ${bitsPerSample.join("/")}-bit TIFF 格式；內建解碼器僅支援 8-bit 或 16-bit 均一位元深度整數 TIFF，請先轉存後再上傳。`;
+      unsupportedReason = _t(
+        "qerr.bitDepth",
+        "不支援 {bits}-bit TIFF 格式；內建解碼器僅支援 8-bit 或 16-bit 均一位元深度整數 TIFF，請先轉存後再上傳。",
+        { bits: bitsPerSample.join("/") }
+      );
     }
 
     return {
@@ -425,7 +453,7 @@
           photometric: 0,
           orientation: 1,
           supported: false,
-          unsupportedReason: err?.message || "無法讀取此頁標頭",
+          unsupportedReason: err?.message || _t("qerr.pageHeaderFail", "無法讀取此頁標頭"),
         };
       }
     });
@@ -482,13 +510,13 @@
       const needBytes = rows * width * bytesPerPixel;
       const stripOff = stripOffsets[s];
       if (stripOff >= view.byteLength) {
-        throw new Error("TIFF 像素條帶位移超出檔案長度（檔案可能已截斷或損毀）");
+        throw new Error(_t("qerr.stripOffsetOob", "TIFF 像素條帶位移超出檔案長度（檔案可能已截斷或損毀）"));
       }
 
       let stripBytes;
       if (compression === 1) {
         if (stripOff + needBytes > view.byteLength) {
-          throw new Error("TIFF 像素資料區段不完整（檔案可能已截斷或損毀）");
+          throw new Error(_t("qerr.stripTrunc", "TIFF 像素資料區段不完整（檔案可能已截斷或損毀）"));
         }
         // 若需套用水平差分預測，先複製避免修改原 ArrayBuffer
         stripBytes =
@@ -502,7 +530,7 @@
             ? stripByteCounts[s]
             : Math.max(0, nextOff - stripOff);
         if (stripOff + compLen > view.byteLength) {
-          throw new Error("TIFF 壓縮像素資料區段不完整（檔案可能已截斷或損毀）");
+          throw new Error(_t("qerr.compStripTrunc", "TIFF 壓縮像素資料區段不完整（檔案可能已截斷或損毀）"));
         }
         const compSlice = rawFileBytes.subarray(stripOff, stripOff + compLen);
         if (compression === 32773) {
@@ -521,7 +549,7 @@
       decodedStrips.push({ startRow, rows, bytes: stripBytes });
     }
     if (coveredRows < height) {
-      throw new Error("TIFF 像素條帶（Strip）數量不足，檔案可能已截斷或損毀");
+      throw new Error(_t("qerr.stripShort", "TIFF 像素條帶（Strip）數量不足，檔案可能已截斷或損毀"));
     }
 
     // 16-bit 視覺預覽／排版統一固定對齊 65535 滿量程（後續預覽與排版再依使用者所選 bitDepthMode 同步映射），
@@ -1075,7 +1103,7 @@
       if (typeof canvas.toBlob === "function") {
         canvas.toBlob((blob) => {
           if (blob) resolve(blob);
-          else reject(new Error("影像編碼失敗"));
+          else reject(new Error(_t("qerr.encodeFail", "影像編碼失敗")));
         }, mime, quality);
         return;
       }
@@ -1214,7 +1242,7 @@
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error("圖片解碼失敗"));
+      img.onerror = () => reject(new Error(_t("qerr.decodeFail", "圖片解碼失敗")));
       img.src = srcUrl;
     });
   }
@@ -2708,7 +2736,7 @@
     const W = compact ? 196 : 700;
     const H = compact ? 96 : 234;
     if (!prof || !Array.isArray(prof.signal) || !prof.signal.length) {
-      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#ffffff"/><text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="11" fill="#94a3b8">無輪廓資料</text></svg>`;
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#ffffff"/><text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="11" fill="#94a3b8">${escapeSvgText(_t("profile.svgNoData", "無輪廓資料"))}</text></svg>`;
     }
 
     const sig = prof.signal;
@@ -2819,7 +2847,7 @@
       const sy = yOf(prof.satThreshold);
       parts.push(`<line x1="${padL}" y1="${sy.toFixed(1)}" x2="${padL + plotW}" y2="${sy.toFixed(1)}" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="4 3"/>`);
       if (!compact) {
-        parts.push(`<text x="${padL + plotW - 4}" y="${Math.max(padT + 10, sy - 4).toFixed(1)}" text-anchor="end" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" font-weight="600" fill="#dc2626">飽和門檻 (${Math.round(prof.satThreshold)})</text>`);
+        parts.push(`<text x="${padL + plotW - 4}" y="${Math.max(padT + 10, sy - 4).toFixed(1)}" text-anchor="end" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" font-weight="600" fill="#dc2626">${escapeSvgText(_t("profile.svgSatThresh", "飽和門檻 ({val})", { val: Math.round(prof.satThreshold) }))}</text>`);
       }
     }
 
@@ -2870,11 +2898,11 @@
         parts.push(`<line x1="${tx}" y1="${padT}" x2="${tx}" y2="${padT + plotH}" stroke="${bndColor}" stroke-width="${hasPeakWindow ? 2 : 1.5}" ${hasPeakWindow ? "" : 'stroke-dasharray="4 3"'}/>`);
         parts.push(`<polygon points="${(xPx - 6).toFixed(1)},${padT - 1} ${(xPx + 6).toFixed(1)},${padT - 1} ${tx},${padT + 8}" fill="${bndColor}" stroke="#ffffff" stroke-width="1"/>`);
         parts.push(`<rect x="${(xPx - 5).toFixed(1)}" y="${(padT + plotH - 7).toFixed(1)}" width="10" height="7" rx="2" fill="${bndColor}" stroke="#ffffff" stroke-width="1"/>`);
-        parts.push(`<title>${labelTxt}（左右拖曳調整波峰分割範圍）</title>`);
+        parts.push(`<title>${escapeSvgText(_t("profile.svgBoundTitle", "{label}（左右拖曳調整波峰分割範圍）", { label: labelTxt }))}</title>`);
         parts.push(`</g>`);
       };
-      drawBoundHandle("start", sx0, "波峰起點");
-      drawBoundHandle("end", sx1, "波峰終點");
+      drawBoundHandle("start", sx0, _t("profile.svgPeakStart", "波峰起點"));
+      drawBoundHandle("end", sx1, _t("profile.svgPeakEnd", "波峰終點"));
 
       // 局部基線端點拖曳圓點（當採用波谷連線／手動局部基線，或尚未進入滾球覆寫時顯示，拖曳即可自訂局部基線高度，雙擊吸附回曲線）
       const showBaseAnchors = !hasPeakWindow || !prof.useBlotBg;
@@ -2885,35 +2913,42 @@
           parts.push(`<g class="profile-drag-handle profile-base-anchor" data-peak-handle="${handleType}" style="cursor:ns-resize;">`);
           parts.push(`<circle cx="${xPx.toFixed(1)}" cy="${yPx.toFixed(1)}" r="11" fill="transparent"/>`);
           parts.push(`<circle cx="${xPx.toFixed(1)}" cy="${yPx.toFixed(1)}" r="5" fill="${isCustom ? "#ea580c" : "#ffffff"}" stroke="#ea580c" stroke-width="2.2"/>`);
-          parts.push(`<title>${labelTxt}（上下拖曳調整局部基線高度；雙擊自動貼回波谷曲線）</title>`);
+          parts.push(`<title>${escapeSvgText(_t("profile.svgBaseTitle", "{label}（上下拖曳調整局部基線高度；雙擊自動貼回波谷曲線）", { label: labelTxt }))}</title>`);
           parts.push(`</g>`);
         };
-        drawBaseAnchor("base-start", sx0, yB0, Boolean(prof.hasCustomBaseStart), "起點局部基線錨點");
-        drawBaseAnchor("base-end", sx1, yB1, Boolean(prof.hasCustomBaseEnd), "終點局部基線錨點");
+        drawBaseAnchor("base-start", sx0, yB0, Boolean(prof.hasCustomBaseStart), _t("profile.svgBaseStart", "起點局部基線錨點"));
+        drawBaseAnchor("base-end", sx1, yB1, Boolean(prof.hasCustomBaseEnd), _t("profile.svgBaseEnd", "終點局部基線錨點"));
       }
 
       const segY0 = (prof.viewTop || 0) + segStart;
       const segY1 = segY0 + segLen;
       const spanPx = sx1 - sx0;
       if (spanPx >= 130) {
-        parts.push(`<text x="${(sx0 + 6).toFixed(1)}" y="${padT + 14}" text-anchor="start" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="${hasPeakWindow ? "#b45309" : "#0f766e"}" font-weight="600">${hasPeakWindow ? "波峰起點" : "ROI 上界"} (y=${segY0})</text>`);
-        parts.push(`<text x="${(sx1 - 6).toFixed(1)}" y="${padT + 14}" text-anchor="end" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="${hasPeakWindow ? "#b45309" : "#0f766e"}" font-weight="600">${hasPeakWindow ? "波峰終點" : "ROI 下界"} (y=${segY1})</text>`);
+        const startLbl = hasPeakWindow ? _t("profile.svgPeakStart", "波峰起點") : _t("profile.svgRoiTop", "ROI 上界");
+        const endLbl = hasPeakWindow ? _t("profile.svgPeakEnd", "波峰終點") : _t("profile.svgRoiBottom", "ROI 下界");
+        parts.push(`<text x="${(sx0 + 6).toFixed(1)}" y="${padT + 14}" text-anchor="start" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="${hasPeakWindow ? "#b45309" : "#0f766e"}" font-weight="600">${escapeSvgText(startLbl)} (y=${segY0})</text>`);
+        parts.push(`<text x="${(sx1 - 6).toFixed(1)}" y="${padT + 14}" text-anchor="end" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="${hasPeakWindow ? "#b45309" : "#0f766e"}" font-weight="600">${escapeSvgText(endLbl)} (y=${segY1})</text>`);
       } else {
-        parts.push(`<text x="${((sx0 + sx1) / 2).toFixed(1)}" y="${padT + 14}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="${hasPeakWindow ? "#b45309" : "#0f766e"}" font-weight="600">${hasPeakWindow ? "波峰" : "ROI"} y=${segY0}–${segY1}</text>`);
+        const shortLbl = hasPeakWindow ? _t("profile.svgPeakShort", "波峰") : "ROI";
+        parts.push(`<text x="${((sx0 + sx1) / 2).toFixed(1)}" y="${padT + 14}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="${hasPeakWindow ? "#b45309" : "#0f766e"}" font-weight="600">${escapeSvgText(shortLbl)} y=${segY0}–${segY1}</text>`);
       }
-      parts.push(`<text x="${padL + plotW / 2}" y="${H - 9}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#64748b">泳道垂直方向（上緣 → 積分區間 ${segLen} px → 下緣，全視窗 ${n} px）</text>`);
+      parts.push(`<text x="${padL + plotW / 2}" y="${H - 9}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#64748b">${escapeSvgText(_t("profile.svgXAxis", "泳道垂直方向（上緣 → 積分區間 {segLen} px → 下緣，全視窗 {n} px）", { segLen, n }))}</text>`);
       // 標題列與圖例列分層排版
       const lx = padL + 6;
       const ly = hasDetailTitle ? 32 : 14;
+      const isEn = Boolean(global.WBCraftI18n && global.WBCraftI18n.isEn());
+      const x2 = lx + (isEn ? 72 : 84);
+      const x3 = lx + (isEn ? 176 : 166);
+      const x4 = lx + (isEn ? 316 : 318);
       if (hasDetailTitle) {
         parts.push(`<text x="${lx}" y="16" text-anchor="start" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">${escapeSvgText(options.laneTitle)}</text>`);
       }
-      parts.push(`<line x1="${lx}" y1="${ly}" x2="${lx + 14}" y2="${ly}" stroke="#0f172a" stroke-width="2"/><text x="${lx + 18}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#334155">灰階剖面</text>`);
-      parts.push(`<line x1="${lx + 84}" y1="${ly}" x2="${lx + 98}" y2="${ly}" stroke="#ea580c" stroke-width="2" ${hasPeakWindow && !prof.useBlotBg ? "" : 'stroke-dasharray="4 2"'}/><text x="${lx + 102}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#c2410c">${hasPeakWindow && !prof.useBlotBg ? "局部基線" : "扣除基線"}</text>`);
-      parts.push(`<rect x="${lx + 166}" y="${ly - 5}" width="12" height="10" fill="rgba(13, 148, 136, 0.28)" stroke="#0d9488" stroke-width="0.8"/><text x="${lx + 182}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#0f766e">淨積分面積 (Adj. Vol.)</text>`);
-      parts.push(`<polygon points="${lx + 318},${ly - 4} ${lx + 326},${ly - 4} ${lx + 322},${ly + 4}" fill="${bndColor}"/><text x="${lx + 330}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#475569">拖曳起終點 / 橘點調基線</text>`);
+      parts.push(`<line x1="${lx}" y1="${ly}" x2="${lx + 14}" y2="${ly}" stroke="#0f172a" stroke-width="2"/><text x="${lx + 18}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#334155">${escapeSvgText(_t("profile.svgLegProfile", "灰階剖面"))}</text>`);
+      parts.push(`<line x1="${x2}" y1="${ly}" x2="${x2 + 14}" y2="${ly}" stroke="#ea580c" stroke-width="2" ${hasPeakWindow && !prof.useBlotBg ? "" : 'stroke-dasharray="4 2"'}/><text x="${x2 + 18}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#c2410c">${escapeSvgText(hasPeakWindow && !prof.useBlotBg ? _t("profile.svgLegLocalBase", "局部基線") : _t("profile.svgLegSubBase", "扣除基線"))}</text>`);
+      parts.push(`<rect x="${x3}" y="${ly - 5}" width="12" height="10" fill="rgba(13, 148, 136, 0.28)" stroke="#0d9488" stroke-width="0.8"/><text x="${x3 + 16}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#0f766e">${escapeSvgText(_t("profile.svgLegNetArea", "淨積分面積 (Adj. Vol.)"))}</text>`);
+      parts.push(`<polygon points="${x4},${ly - 4} ${x4 + 8},${ly - 4} ${x4 + 4},${ly + 4}" fill="${bndColor}"/><text x="${x4 + 12}" y="${ly + 3.5}" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10.5" fill="#475569">${escapeSvgText(_t("profile.svgLegDrag", "拖曳起終點 / 橘點調基線"))}</text>`);
     } else {
-      parts.push(`<text x="${padL + plotW / 2}" y="${H - 3}" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" fill="${hasPeakWindow ? "#b45309" : "#64748b"}">${hasPeakWindow ? `✂ 波峰 ${segLen}px` : `ROI ${prof.roiLen}px`}</text>`);
+      parts.push(`<text x="${padL + plotW / 2}" y="${H - 3}" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" fill="${hasPeakWindow ? "#b45309" : "#64748b"}">${escapeSvgText(hasPeakWindow ? _t("profile.svgMiniPeak", "✂ 波峰 {len}px", { len: segLen }) : `ROI ${prof.roiLen}px`)}</text>`);
     }
 
     parts.push(`</svg>`);

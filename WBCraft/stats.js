@@ -10,6 +10,33 @@
 (function (global) {
   "use strict";
 
+  function _t(key, fallback, params) {
+    if (global.WBCraftI18n && typeof global.WBCraftI18n.t === "function") {
+      return global.WBCraftI18n.t(key, params, fallback);
+    }
+    if (!params) return fallback;
+    return String(fallback).replace(/\{(\w+)\}/g, (m, k) => (params[k] !== undefined ? String(params[k]) : m));
+  }
+
+  function _listSep() {
+    return global.WBCraftI18n && typeof global.WBCraftI18n.listSep === "function"
+      ? global.WBCraftI18n.listSep()
+      : "、";
+  }
+
+  function _dispGroup(g) {
+    if (global.WBCraftI18n && typeof global.WBCraftI18n.displayGroup === "function") {
+      return global.WBCraftI18n.displayGroup(g);
+    }
+    return g || "未分組";
+  }
+
+  function _paren(text) {
+    return global.WBCraftI18n && typeof global.WBCraftI18n.isEn === "function" && global.WBCraftI18n.isEn()
+      ? ` (${text})`
+      : `（${text}）`;
+  }
+
   function escapeXml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -304,12 +331,14 @@
 
     for (const s of stats) {
       if (s.n < 2) {
-        return { error: "Welch ANOVA 要求每組樣本數至少為 2（n ≥ 2）。" };
+        return { error: _t("stats.errWelchMinN", "Welch ANOVA 要求每組樣本數至少為 2（n ≥ 2）。") };
       }
       if (s.v <= 1e-18) {
         return {
-          error:
-            "Welch ANOVA 要求每組變異數大於 0（偵測到某組 SD = 0，無法計算倒數權重；若為跨膜單道對照組請改用配對 RM-ANOVA 模式）。",
+          error: _t(
+            "stats.errWelchZeroVar",
+            "Welch ANOVA 要求每組變異數大於 0（偵測到某組 SD = 0，無法計算倒數權重；若為跨膜單道對照組請改用配對 RM-ANOVA 模式）。"
+          ),
         };
       }
     }
@@ -360,7 +389,7 @@
 
     for (const s of stats) {
       if (s.n < 2) {
-        return { error: "Brown-Forsythe ANOVA 要求每組樣本數至少為 2（n ≥ 2）。" };
+        return { error: _t("stats.errBfMinN", "Brown-Forsythe ANOVA 要求每組樣本數至少為 2（n ≥ 2）。") };
       }
     }
 
@@ -374,7 +403,7 @@
       denom += (1 - s.n / N) * s.v;
     }
     if (denom <= 1e-18) {
-      return { error: "Brown-Forsythe ANOVA 分母變異數為 0，無法計算。" };
+      return { error: _t("stats.errBfZeroDenom", "Brown-Forsythe ANOVA 分母變異數為 0，無法計算。") };
     }
 
     let invDf2 = 0;
@@ -539,7 +568,9 @@
     const n = groupsData[0].values.length;
     if (n < 2) return null;
     for (const g of groupsData) {
-      if (g.values.length !== n) return { error: "配對模式（RM-ANOVA）要求每組樣本數必須相等。" };
+      if (g.values.length !== n) {
+        return { error: _t("stats.errRmEqualN", "配對模式（RM-ANOVA）要求每組樣本數必須相等。") };
+      }
     }
 
     const N = k * n;
@@ -726,7 +757,14 @@
       }
       if (dupNames.size) {
         notes.push(
-          `偵測到同一圖組、同一分組內有同名泳道（${[...dupNames].slice(0, 4).join("、")}${dupNames.size > 4 ? " 等" : ""}），可能是同一樣本的技術重複；目前每道泳道皆被視為獨立樣本（n 以泳道數計），恐造成偽重複使 p 值偏小。若為技術重複，請在「泳道設定」勾選「啟用樣本編號 (Sample ID)」並為同一樣本的泳道填入相同編號。`
+          _t(
+            "stats.warnPseudoRep",
+            "偵測到同一圖組、同一分組內有同名泳道（{names}{etc}），可能是同一樣本的技術重複；目前每道泳道皆被視為獨立樣本（n 以泳道數計），恐造成偽重複使 p 值偏小。若為技術重複，請在「泳道設定」勾選「啟用樣本編號 (Sample ID)」並為同一樣本的泳道填入相同編號。",
+            {
+              names: [...dupNames].slice(0, 4).join(_listSep()),
+              etc: dupNames.size > 4 ? _t("common.etc", " 等") : "",
+            }
+          )
         );
       }
       return { records, notes, pairConflicts: [], mergedLanes: 0, mergedSamples: 0 };
@@ -738,7 +776,7 @@
     for (const r of records) {
       const sid = r.sampleEnabled ? String(r.sampleId || "").trim() : "";
       if (!sid) {
-        if (r.sampleEnabled) missing.push(`${r.laneName || "泳道"}（${r.group}）`);
+        if (r.sampleEnabled) missing.push(`${r.laneName || _t("common.lane", "泳道")}${_paren(_dispGroup(r.group))}`);
         out.push({ ...r, techRepN: 1 });
         continue;
       }
@@ -771,9 +809,9 @@
         const uniqueNonEmpty = [...new Set(pairVals.filter(Boolean))];
         const hasEmpty = pairVals.some((v) => !v);
         const batchPrefix = hasMultiBatch ? `${o.first.batchName || o.first.batchId || ""} ` : "";
-        const sampleTag = `${batchPrefix}${o.first.group}/${o.sid}`;
+        const sampleTag = `${batchPrefix}${_dispGroup(o.first.group)}/${o.sid}`;
         if (uniqueNonEmpty.length > 1) {
-          pairConflicts.push(`${sampleTag}（${uniqueNonEmpty.join(" vs ")}）`);
+          pairConflicts.push(`${sampleTag}${_paren(uniqueNonEmpty.join(" vs "))}`);
           resolvedPairId = uniqueNonEmpty.join("/");
         } else if (uniqueNonEmpty.length === 1) {
           resolvedPairId = uniqueNonEmpty[0];
@@ -794,17 +832,35 @@
     });
     if (mergedSamples > 0) {
       notes.push(
-        `已依樣本編號 (Sample ID) 將 ${mergedLanes} 道技術重複泳道合併為 ${mergedSamples} 個獨立樣本（取均值）；統計 n 以獨立生物樣本計，避免偽重複。`
+        _t(
+          "stats.warnSampleMerged",
+          "已依樣本編號 (Sample ID) 將 {lanes} 道技術重複泳道合併為 {samples} 個獨立樣本（取均值）；統計 n 以獨立生物樣本計，避免偽重複。",
+          { lanes: mergedLanes, samples: mergedSamples }
+        )
       );
     }
     if (partialPairInherits.length) {
       notes.push(
-        `同一樣本編號 (Sample ID) 的技術重複泳道中，部分泳道漏填配對編號（Pair ID），已自動沿用同一樣本已填寫的編號（${partialPairInherits.slice(0, 4).join("、")}${partialPairInherits.length > 4 ? ` 等共 ${partialPairInherits.length} 組` : ""}）；建議補齊以利核對。`
+        _t(
+          "stats.warnPairInherited",
+          "同一樣本編號 (Sample ID) 的技術重複泳道中，部分泳道漏填配對編號（Pair ID），已自動沿用同一樣本已填寫的編號（{list}{etc}）；建議補齊以利核對。",
+          {
+            list: partialPairInherits.slice(0, 4).join(_listSep()),
+            etc: partialPairInherits.length > 4 ? _t("common.etcCountGroups", " 等共 {n} 組", { n: partialPairInherits.length }) : "",
+          }
+        )
       );
     }
     if (missing.length) {
       notes.push(
-        `已啟用樣本編號，但以下泳道未填編號，將視為獨立樣本：${missing.slice(0, 4).join("、")}${missing.length > 4 ? ` 等共 ${missing.length} 道` : ""}。`
+        _t(
+          "stats.warnSampleMissing",
+          "已啟用樣本編號，但以下泳道未填編號，將視為獨立樣本：{list}{etc}。",
+          {
+            list: missing.slice(0, 4).join(_listSep()),
+            etc: missing.length > 4 ? _t("common.etcCountLanes", " 等共 {n} 道", { n: missing.length }) : "",
+          }
+        )
       );
     }
     return { records: result, notes, pairConflicts, mergedLanes, mergedSamples };
@@ -938,8 +994,8 @@
 
       if (isPaired && useKeyedPairing) {
         if (pairEnabled && !rawPairId) {
-          const prefix = hasMultiBatch ? `${batchName} 的 ` : "";
-          missingPairIdNotes.push(`${prefix}${laneName || "泳道"}（${g}）`);
+          const prefix = hasMultiBatch ? _t("stats.batchPrefix", "{batch} 的 ", { batch: batchName }) : "";
+          missingPairIdNotes.push(`${prefix}${laneName || _t("common.lane", "泳道")}${_paren(_dispGroup(g))}`);
         } else {
           const pairKey = pairEnabled ? (hasMultiBatch ? `${bid}::${rawPairId}` : rawPairId) : bid;
           const pairLabel = pairEnabled ? (hasMultiBatch ? `${batchName} · ${rawPairId}` : rawPairId) : batchName;
@@ -957,10 +1013,10 @@
     }
 
     if (missingBatchCtrl) {
-      warnings.push("部分圖組缺少所選對照組（Control）或對照組灰階為 0，已改用總對照組均值替代歸一化。");
+      warnings.push(_t("stats.warnPartialCtrl", "部分圖組缺少所選對照組（Control）或對照組灰階為 0，已改用總對照組均值替代歸一化。"));
     }
     if (missingGlobalCtrl) {
-      warnings.push("所選對照組（Control）缺乏有效正值（均值 ≤ 0），無法歸一化至 1.0，圖表已維持原始尺度。");
+      warnings.push(_t("stats.warnCtrlNonPos", "所選對照組（Control）缺乏有效正值（均值 ≤ 0），無法歸一化至 1.0，圖表已維持原始尺度。"));
     }
 
     const groupNames = [...groupLinearMap.keys()];
@@ -975,14 +1031,32 @@
       pairMode = hasExplicitPair ? (hasMultiBatch ? "batch_and_pair_id" : "pair_id") : "batch";
       if (collapsedReps.pairConflicts.length) {
         const list = collapsedReps.pairConflicts;
-        pairedError = `同一樣本編號 (Sample ID) 的技術重複泳道填寫了不一致的配對編號（Pair ID）：${list.slice(0, 4).join("、")}${list.length > 4 ? ` 等共 ${list.length} 組` : ""}，無法進行配對檢定；請至「條帶分析與定量 → 泳道設定」將同一生物樣本的配對編號修正為一致。`;
+        pairedError = _t(
+          "stats.errPairConflict",
+          "同一樣本編號 (Sample ID) 的技術重複泳道填寫了不一致的配對編號（Pair ID）：{list}{etc}，無法進行配對檢定；請至「條帶分析與定量 → 泳道設定」將同一生物樣本的配對編號修正為一致。",
+          {
+            list: list.slice(0, 4).join(_listSep()),
+            etc: list.length > 4 ? _t("common.etcCountGroups", " 等共 {n} 組", { n: list.length }) : "",
+          }
+        );
       } else if (missingPairIdNotes.length) {
-        pairedError = `已啟用泳道配對編號（Pair ID），但以下泳道尚未填寫配對編號（${missingPairIdNotes.slice(0, 4).join("、")}${missingPairIdNotes.length > 4 ? ` 等共 ${missingPairIdNotes.length} 道` : ""}），無法進行配對檢定；請至「條帶分析與定量 → 泳道設定」補填編號（如 P1、P2）或取消勾選配對編號。`;
+        pairedError = _t(
+          "stats.errPairMissing",
+          "已啟用泳道配對編號（Pair ID），但以下泳道尚未填寫配對編號（{list}{etc}），無法進行配對檢定；請至「條帶分析與定量 → 泳道設定」補填編號（如 P1、P2）或取消勾選配對編號。",
+          {
+            list: missingPairIdNotes.slice(0, 4).join(_listSep()),
+            etc: missingPairIdNotes.length > 4 ? _t("common.etcCountLanes", " 等共 {n} 道", { n: missingPairIdNotes.length }) : "",
+          }
+        );
       } else {
         const missingPairGroups = [];
         const countSet = new Set();
         let hasTechReplicates = false;
-        const unitName = hasExplicitPair ? (hasMultiBatch ? "配對單位" : "配對編號") : "圖組（批次）";
+        const unitName = hasExplicitPair
+          ? hasMultiBatch
+            ? _t("stats.unitPairUnit", "配對單位")
+            : _t("stats.unitPairId", "配對編號")
+          : _t("stats.unitBatch", "圖組（批次）");
 
         for (const pKey of pairKeyList) {
           const pgMap = pairGroupRecords.get(pKey) || new Map();
@@ -990,7 +1064,13 @@
           for (const g of groupNames) {
             const list = pgMap.get(g) || [];
             if (list.length === 0) {
-              missingPairGroups.push(`${unitName} ${pLabel} 缺少「${g}」`);
+              missingPairGroups.push(
+                _t("stats.missingPairGroupItem", "{unit} {label} 缺少「{group}」", {
+                  unit: unitName,
+                  label: pLabel,
+                  group: _dispGroup(g),
+                })
+              );
             } else {
               countSet.add(list.length);
               if (list.length > 1) hasTechReplicates = true;
@@ -999,7 +1079,15 @@
         }
 
         if (missingPairGroups.length) {
-          pairedError = `配對模式要求每個${unitName}皆包含所有實驗分組，目前資料不完整（${missingPairGroups.slice(0, 3).join("、")}${missingPairGroups.length > 3 ? " 等" : ""}），無法進行配對檢定。`;
+          pairedError = _t(
+            "stats.errPairIncomplete",
+            "配對模式要求每個{unit}皆包含所有實驗分組，目前資料不完整（{list}{etc}），無法進行配對檢定。",
+            {
+              unit: unitName,
+              list: missingPairGroups.slice(0, 3).join(_listSep()),
+              etc: missingPairGroups.length > 3 ? _t("common.etc", " 等") : "",
+            }
+          );
         } else {
           // 嚴格依 pairKeyList 順序建構各組配對值（同時重排顯示值以確保散點與配對連線完全對齊）；
           // 若單一配對單位內同組有多個技術重複，先取該單位內組均值再配對以避免偽重複
@@ -1080,9 +1168,18 @@
           pairLabels = pairKeyList.map((k) => pairLabelMap.get(k) || k);
           if (hasTechReplicates) {
             pairedCollapsedTechReps = true;
-            const unevenNote = countSet.size > 1 ? `（各${unitName}／分組技術重複泳道數不盡相同，已分別取各${unitName}組均值後配對）` : "";
+            const unevenNote =
+              countSet.size > 1
+                ? _t("stats.unevenTechRepNote", "（各{unit}／分組技術重複泳道數不盡相同，已分別取各{unit}組均值後配對）", {
+                    unit: unitName,
+                  })
+                : "";
             warnings.push(
-              `配對模式下偵測到單一${unitName}內同組含多個技術重複泳道，已自動先計算各${unitName}內組均值再進行配對檢定（配對樣本數 n = ${pairKeyList.length}）${unevenNote}，以避免偽重複。`
+              _t(
+                "stats.warnPairedTechRep",
+                "配對模式下偵測到單一{unit}內同組含多個技術重複泳道，已自動先計算各{unit}內組均值再進行配對檢定（配對樣本數 n = {n}）{uneven}，以避免偽重複。",
+                { unit: unitName, n: pairKeyList.length, uneven: unevenNote }
+              )
             );
           }
         }
@@ -1093,18 +1190,30 @@
     } else if (collapsedReps.pairConflicts.length) {
       const list = collapsedReps.pairConflicts;
       warnings.push(
-        `偵測到同一樣本編號 (Sample ID) 的技術重複泳道填寫了不一致的配對編號（Pair ID）：${list.slice(0, 4).join("、")}${list.length > 4 ? ` 等共 ${list.length} 組` : ""}；目前為獨立樣本模式不影響檢定，若後續切換至配對模式請先修正為一致。`
+        _t(
+          "stats.warnPairConflictUnpaired",
+          "偵測到同一樣本編號 (Sample ID) 的技術重複泳道填寫了不一致的配對編號（Pair ID）：{list}{etc}；目前為獨立樣本模式不影響檢定，若後續切換至配對模式請先修正為一致。",
+          {
+            list: list.slice(0, 4).join(_listSep()),
+            etc: list.length > 4 ? _t("common.etcCountGroups", " 等共 {n} 組", { n: list.length }) : "",
+          }
+        )
       );
     }
     if (isPaired && !useKeyedPairing && groupNames.length >= 2) {
       pairMode = "lane_order";
       if (laneOrderIncomplete) {
-        pairedError =
-          "單一圖組（單張膜）未啟用泳道「配對編號 (Pair ID)」，且偵測到部分泳道因缺測量框（ROI）或內參為 0 被排除；為避免剩餘泳道依左右順序靜默錯配，已中止配對檢定。請先補齊缺漏框選／內參，或至「條帶分析與定量 → 泳道設定」勾選啟用配對編號。";
+        pairedError = _t(
+          "stats.errSingleBlotDropped",
+          "單一圖組（單張膜）未啟用泳道「配對編號 (Pair ID)」，且偵測到部分泳道因缺測量框（ROI）或內參為 0 被排除；為避免剩餘泳道依左右順序靜默錯配，已中止配對檢定。請先補齊缺漏框選／內參，或至「條帶分析與定量 → 泳道設定」勾選啟用配對編號。"
+        );
         warnings.push(pairedError);
       } else {
         warnings.push(
-          "單一圖組（單張膜）目前未啟用泳道「配對編號 (Pair ID)」，配對模式係依各實驗分組中泳道由左至右的順序兩兩配對；請確認各組內樣本順序完全對應，或至「條帶分析與定量 → 泳道設定」勾選啟用配對編號以嚴格指定配對關係。"
+          _t(
+            "stats.warnSingleBlotOrder",
+            "單一圖組（單張膜）目前未啟用泳道「配對編號 (Pair ID)」，配對模式係依各實驗分組中泳道由左至右的順序兩兩配對；請確認各組內樣本順序完全對應，或至「條帶分析與定量 → 泳道設定」勾選啟用配對編號以嚴格指定配對關係。"
+          )
         );
       }
     }
@@ -1112,17 +1221,21 @@
     const hasNonPositiveVal = hasNonPositiveForLog2;
     const log2Blocked = Boolean(useLog2 && hasNonPositiveVal);
     if (log2Blocked) {
-      const affectedList = [...nonPositiveLog2Groups].join("、");
+      const affectedList = [...nonPositiveLog2Groups].map(_dispGroup).join(_listSep());
       const altAdvice =
         groupNames.length >= 3
           ? isPaired
-            ? "線性尺度下的配對 RM-ANOVA（GG 校正）"
-            : "線性尺度下的「不假設等變異數（Brown-Forsythe ANOVA + Dunnett's T3）」"
+            ? _t("stats.altLinearRm", "線性尺度下的配對 RM-ANOVA（GG 校正）")
+            : _t("stats.altLinearBf", "線性尺度下的「不假設等變異數（Brown-Forsythe ANOVA + Dunnett's T3）」")
           : isPaired
-            ? "線性尺度下的配對 t 檢定"
-            : "線性尺度下的 Welch's t-test";
+            ? _t("stats.altLinearPairedT", "線性尺度下的配對 t 檢定")
+            : _t("stats.altLinearWelchT", "線性尺度下的 Welch's t-test");
       warnings.push(
-        `偵測到「${affectedList}」含有 ≤ 0 數值（例如完整 Knockout 或無表現量背景組），數學上無法執行 Log2 轉換（若強行以偽常數替代會嚴重扭曲 Knockout 組與其他組的顯著性判定），已停用本次 Log2 顯著性檢定；請取消勾選「Log2 轉換統計」，改用${altAdvice}，或確認背景扣除與 ROI 框選。`
+        _t(
+          "stats.warnLog2Blocked",
+          "偵測到「{groups}」含有 ≤ 0 數值（例如完整 Knockout 或無表現量背景組），數學上無法執行 Log2 轉換（若強行以偽常數替代會嚴重扭曲 Knockout 組與其他組的顯著性判定），已停用本次 Log2 顯著性檢定；請取消勾選「Log2 轉換統計」，改用{alt}，或確認背景扣除與 ROI 框選。",
+          { groups: affectedList, alt: altAdvice }
+        )
       );
     }
 
@@ -1150,22 +1263,32 @@
     if (isPaired && hasMultiBatch && !useLog2 && !pairedError) {
       const ratioTxt =
         batchIntensityRatio >= 1.5
-          ? `（偵測到不同批次的原始強度相差約 ${batchIntensityRatio.toFixed(1)} 倍）`
+          ? _t("stats.batchRatioTxt", "（偵測到不同批次的原始強度相差約 {ratio} 倍）", {
+              ratio: batchIntensityRatio.toFixed(1),
+            })
           : "";
       const chartScaleTxt = applyPerBatch
-        ? "，而圖表顯示逐批次歸一化倍數"
+        ? _t("stats.chartScalePerBatch", "，而圖表顯示逐批次歸一化倍數")
         : normalize
-          ? "，而圖表顯示總對照組歸一化倍數"
+          ? _t("stats.chartScaleGlobal", "，而圖表顯示總對照組歸一化倍數")
           : "";
       if (hasNonPositiveVal) {
         if (batchIntensityRatio >= 1.5) {
           warnings.push(
-            `配對模式統計使用原始線性尺度${chartScaleTxt}${ratioTxt}。因資料含有 ≤ 0 數值（如完整 Knockout 組）不適用 Log2 轉換，目前維持原始線性尺度執行配對檢定。`
+            _t(
+              "stats.warnPairedLinearNonPos",
+              "配對模式統計使用原始線性尺度{chartScale}{ratio}。因資料含有 ≤ 0 數值（如完整 Knockout 組）不適用 Log2 轉換，目前維持原始線性尺度執行配對檢定。",
+              { chartScale: chartScaleTxt, ratio: ratioTxt }
+            )
           );
         }
       } else {
         warnings.push(
-          `配對模式統計使用原始尺度${chartScaleTxt}${ratioTxt}。Western Blot 跨膜誤差多屬「乘性倍數」，直接對原始值執行配對檢定會大幅降低檢定力，強烈建議勾選「Log2 轉換統計」使配對檢定與倍率尺度一致。`
+          _t(
+            "stats.warnPairedSuggestLog2",
+            "配對模式統計使用原始尺度{chartScale}{ratio}。Western Blot 跨膜誤差多屬「乘性倍數」，直接對原始值執行配對檢定會大幅降低檢定力，強烈建議勾選「Log2 轉換統計」使配對檢定與倍率尺度一致。",
+            { chartScale: chartScaleTxt, ratio: ratioTxt }
+          )
         );
       }
     }
@@ -1179,7 +1302,11 @@
     // 3 組以上使用未校正 t-test 警告
     if (groupNames.length >= 3 && effectiveTestMethod === "welch") {
       warnings.push(
-        `目前共有 ${groupNames.length} 個實驗分組，卻選擇未進行多重比較校正的 t-test，會顯著提高假陽性率（Type I error）；3 組以上比較建議改選「ANOVA + Dunnett's」或「ANOVA + Tukey-Kramer」。`
+        _t(
+          "stats.warnMultiGroupTTest",
+          "目前共有 {k} 個實驗分組，卻選擇未進行多重比較校正的 t-test，會顯著提高假陽性率（Type I error）；3 組以上比較建議改選「ANOVA + Dunnett's」或「ANOVA + Tukey-Kramer」。",
+          { k: groupNames.length }
+        )
       );
     }
 
@@ -1205,8 +1332,14 @@
     if (!isPaired && groupNames.length === 2 && ctrlZeroVarFromBatchNorm) {
       warnings.push(
         hasNonPositiveVal
-          ? "偵測到逐批次歸一化後對照組變異數為 0（各批次皆固定為 1.0），獨立樣本 Welch's t-test 在數學上退化為線性倍數的單樣本 t 檢定；因資料含 ≤ 0 數值不適用 Log2，建議改用線性「配對模式 (Paired)」。"
-          : "偵測到逐批次歸一化後對照組變異數為 0（各批次皆固定為 1.0），獨立樣本 Welch's t-test 在數學上退化為線性倍數的單樣本 t 檢定；因 Western Blot 跨膜誤差多屬乘性倍率，建議改用「配對模式 (Paired) + Log2 轉換統計」（即 Ratio Paired t-test）。"
+          ? _t(
+              "stats.warnDegenerateTNonPos",
+              "偵測到逐批次歸一化後對照組變異數為 0（各批次皆固定為 1.0），獨立樣本 Welch's t-test 在數學上退化為線性倍數的單樣本 t 檢定；因資料含 ≤ 0 數值不適用 Log2，建議改用線性「配對模式 (Paired)」。"
+            )
+          : _t(
+              "stats.warnDegenerateT",
+              "偵測到逐批次歸一化後對照組變異數為 0（各批次皆固定為 1.0），獨立樣本 Welch's t-test 在數學上退化為線性倍數的單樣本 t 檢定；因 Western Blot 跨膜誤差多屬乘性倍率，建議改用「配對模式 (Paired) + Log2 轉換統計」（即 Ratio Paired t-test）。"
+            )
       );
     } else if (!isPaired && effectiveTestMethod === "welch" && applyPerBatch && !ctrlZeroVarFromBatchNorm) {
       let validCtrlBatches = 0;
@@ -1214,9 +1347,15 @@
         if ((batchCtrlMean.get(bid) || 0) > 0) validCtrlBatches++;
       }
       if (validCtrlBatches >= 2) {
-        const pairedHint = hasNonPositiveVal ? "「配對模式 (Paired)」" : "「配對模式 (Paired) + Log2 轉換統計」";
+        const pairedHint = hasNonPositiveVal
+          ? _t("stats.pairedHintLinear", "「配對模式 (Paired)」")
+          : _t("stats.pairedHintLog2", "「配對模式 (Paired) + Log2 轉換統計」");
         warnings.push(
-          `提示：已同時啟用「跨圖組逐批次歸一化」（${validCtrlBatches} 批次）與獨立樣本 Welch's t-test。逐批次歸一化會將各批對照組均值釘為 1.0 而壓低對照組樣本變異數，Welch's t-test 未對對照組額外扣除批次自由度，p 值可能略偏寬鬆；若各圖組屬配對重複實驗，建議優先改用${pairedHint}。`
+          _t(
+            "stats.warnPerBatchWelchT",
+            "提示：已同時啟用「跨圖組逐批次歸一化」（{batches} 批次）與獨立樣本 Welch's t-test。逐批次歸一化會將各批對照組均值釘為 1.0 而壓低對照組樣本變異數，Welch's t-test 未對對照組額外扣除批次自由度，p 值可能略偏寬鬆；若各圖組屬配對重複實驗，建議優先改用{hint}。",
+            { batches: validCtrlBatches, hint: pairedHint }
+          )
         );
       }
     }
@@ -1224,46 +1363,77 @@
     if (!isPaired && groupNames.length >= 3) {
       if (singleSampleGroupNames.length) {
         warnings.push(
-          `以下實驗分組僅有 1 個樣本（n = 1，無法估算該組內變異）：${singleSampleGroupNames.join("、")}。建議補充獨立重複實驗至每組 n ≥ 3。`
+          _t(
+            "stats.warnSingleSample",
+            "以下實驗分組僅有 1 個樣本（n = 1，無法估算該組內變異）：{groups}。建議補充獨立重複實驗至每組 n ≥ 3。",
+            { groups: singleSampleGroupNames.map(_dispGroup).join(_listSep()) }
+          )
         );
       }
       if (ctrlZeroVarFromBatchNorm) {
         const rmAdvice = hasNonPositiveVal
-          ? "「配對 / 重複測量 (RM-ANOVA) + GG」"
-          : "「配對 / 重複測量 (RM-ANOVA) + GG + Log2」";
+          ? _t("stats.rmAdviceLinear", "「配對 / 重複測量 (RM-ANOVA) + GG」")
+          : _t("stats.rmAdviceLog2", "「配對 / 重複測量 (RM-ANOVA) + GG + Log2」");
         if (effectiveTestMethod === "welch") {
           warnings.push(
-            `偵測到逐批次歸一化後對照組變異數為 0（每批次僅 1 道對照組，SD = 0），獨立樣本 Welch's t-test 退化為單樣本檢定；3 組以上請改用${rmAdvice}。`
+            _t(
+              "stats.warnDegenerateAnovaWelchT",
+              "偵測到逐批次歸一化後對照組變異數為 0（每批次僅 1 道對照組，SD = 0），獨立樣本 Welch's t-test 退化為單樣本檢定；3 組以上請改用{advice}。",
+              { advice: rmAdvice }
+            )
           );
         } else if (useWelchAnova) {
           warnings.push(
-            `偵測到對照組經逐批次歸一化後變異數為 0（每批次僅 1 道對照組，SD = 0），已停用 Welch / Brown-Forsythe 與 Dunnett's T3 以免忽略對照組變異造成失真；請改用${rmAdvice}。`
+            _t(
+              "stats.warnDegenerateAnovaHetero",
+              "偵測到對照組經逐批次歸一化後變異數為 0（每批次僅 1 道對照組，SD = 0），已停用 Welch / Brown-Forsythe 與 Dunnett's T3 以免忽略對照組變異造成失真；請改用{advice}。",
+              { advice: rmAdvice }
+            )
           );
         } else {
           warnings.push(
-            `偵測到對照組經逐批次歸一化後變異數為 0（每批次僅 1 道對照組，SD = 0），已停用傳統 One-way ANOVA 以免產生失真 p 值；請改用${rmAdvice}。`
+            _t(
+              "stats.warnDegenerateAnovaStd",
+              "偵測到對照組經逐批次歸一化後變異數為 0（每批次僅 1 道對照組，SD = 0），已停用傳統 One-way ANOVA 以免產生失真 p 值；請改用{advice}。",
+              { advice: rmAdvice }
+            )
           );
         }
       } else if (hasZeroVarGroup) {
         if (useWelchAnova) {
           warnings.push(
-            "偵測到有組別變異數為 0（例如完整 Knockout / 無訊號條帶全為 0）：Welch ANOVA 因無法計算倒數權重已略過，已自動改以 Brown-Forsythe ANOVA 與 Dunnett's T3 執行不假設等變異數檢定。"
+            _t(
+              "stats.warnZeroVarBf",
+              "偵測到有組別變異數為 0（例如完整 Knockout / 無訊號條帶全為 0）：Welch ANOVA 因無法計算倒數權重已略過，已自動改以 Brown-Forsythe ANOVA 與 Dunnett's T3 執行不假設等變異數檢定。"
+            )
           );
         } else {
           warnings.push(
-            "偵測到有組別變異數為 0（例如完整 Knockout / 無訊號條帶全為 0），可能違反傳統 One-way ANOVA 等變異假設；若各組離散程度落差大，建議勾選「不假設等變異數（Brown-Forsythe + Dunnett's T3）」作為輔助核對。"
+            _t(
+              "stats.warnZeroVarStd",
+              "偵測到有組別變異數為 0（例如完整 Knockout / 無訊號條帶全為 0），可能違反傳統 One-way ANOVA 等變異假設；若各組離散程度落差大，建議勾選「不假設等變異數（Brown-Forsythe + Dunnett's T3）」作為輔助核對。"
+            )
           );
         }
       } else if (!useLog2 && !useWelchAnova && maxVar > 0 && minVar > 1e-18 && varRatio > 4) {
-        const logAlt = hasNonPositiveVal ? "" : "或「Log2 轉換統計」";
+        const logAlt = hasNonPositiveVal ? "" : _t("stats.logAltOr", "或「Log2 轉換統計」");
         warnings.push(
-          `組間變異數差異過大（最大為最小的 ${varRatio.toFixed(1)} 倍），建議勾選「不假設等變異數 (Welch / Brown-Forsythe + Dunnett's T3)」${logAlt}。`
+          _t(
+            "stats.warnHighVarRatio",
+            "組間變異數差異過大（最大為最小的 {ratio} 倍），建議勾選「不假設等變異數 (Welch / Brown-Forsythe + Dunnett's T3)」{logAlt}。",
+            { ratio: varRatio.toFixed(1), logAlt }
+          )
         );
       }
     }
 
     if (!isPaired && hasMultiBatch && !applyPerBatch) {
-      warnings.push("偵測到跨多個圖組（多批次）合併統計，建議同時勾選「依對照組均值歸一化」與「跨圖組逐批次歸一化」以消除跨膜批次誤差。");
+      warnings.push(
+        _t(
+          "stats.warnMultiBatchNorm",
+          "偵測到跨多個圖組（多批次）合併統計，建議同時勾選「依對照組均值歸一化」與「跨圖組逐批次歸一化」以消除跨膜批次誤差。"
+        )
+      );
     }
 
     // 計算 ANOVA / RM-ANOVA / Welch & Brown-Forsythe ANOVA
@@ -1290,9 +1460,15 @@
             if ((batchCtrlMean.get(bid) || 0) > 0) validCtrlBatches++;
           }
           if (validCtrlBatches >= 2) {
-            const rmHint = hasNonPositiveVal ? "「配對 RM-ANOVA + GG」" : "「配對 RM-ANOVA + GG + Log2」";
+            const rmHint = hasNonPositiveVal
+              ? _t("stats.rmHintLinear", "「配對 RM-ANOVA + GG」")
+              : _t("stats.rmHintLog2", "「配對 RM-ANOVA + GG + Log2」");
             warnings.push(
-              `提示：已同時啟用「跨圖組逐批次歸一化」（${validCtrlBatches} 批次）與「不假設等變異數（Welch / Brown-Forsythe + Dunnett's T3）」。逐批次歸一化會將各批對照組均值釘為 1.0 而壓低對照組樣本變異數，異質變異檢定未對對照組額外扣除批次自由度，對照組相關 p 值可能略偏寬鬆；若各圖組屬配對重複實驗，建議優先改用${rmHint}。`
+              _t(
+                "stats.warnPerBatchHetero",
+                "提示：已同時啟用「跨圖組逐批次歸一化」（{batches} 批次）與「不假設等變異數（Welch / Brown-Forsythe + Dunnett's T3）」。逐批次歸一化會將各批對照組均值釘為 1.0 而壓低對照組樣本變異數，異質變異檢定未對對照組額外扣除批次自由度，對照組相關 p 值可能略偏寬鬆；若各圖組屬配對重複實驗，建議優先改用{hint}。",
+                { batches: validCtrlBatches, hint: rmHint }
+              )
             );
           }
         }
@@ -1310,7 +1486,12 @@
           anova.batchDfDeduct = batchDfDeduct;
         }
         if (!anova && batchDfDeduct > 0) {
-          warnings.push("扣除跨批次歸一化所消耗的批次自由度後，組內剩餘自由度不足，無法執行 One-way ANOVA；請增加每組重複數或改用配對 RM-ANOVA 模式。");
+          warnings.push(
+            _t(
+              "stats.warnDfExhausted",
+              "扣除跨批次歸一化所消耗的批次自由度後，組內剩餘自由度不足，無法執行 One-way ANOVA；請增加每組重複數或改用配對 RM-ANOVA 模式。"
+            )
+          );
         }
       }
       if (anova?.error) {
@@ -1327,7 +1508,12 @@
     const useT3PostHoc = Boolean(!isPaired && useWelchAnova && groupNames.length >= 3 && hasUnequalOmnibus);
 
     if (isPaired && groupNames.length >= 3 && !useGG) {
-      warnings.push("目前未啟用 Geisser-Greenhouse 球狀性校正（假設球狀性成立）；若各組重複測量間變異差異較大，建議勾選 GG 校正（GraphPad Prism 預設標準）。");
+      warnings.push(
+        _t(
+          "stats.warnNoGg",
+          "目前未啟用 Geisser-Greenhouse 球狀性校正（假設球狀性成立）；若各組重複測量間變異差異較大，建議勾選 GG 校正（GraphPad Prism 預設標準）。"
+        )
+      );
     }
 
     const ctrlIdx = groupNames.indexOf(controlGroupName);
@@ -1451,7 +1637,11 @@
           if (isPaired && pairedError) {
             pValue = null;
           } else if (isPaired && stVals.length !== ctrlStatVals.length) {
-            const msg = `配對 t 檢定要求比較組別樣本數必須相等（${group} n=${stVals.length}，${controlGroupName} n=${ctrlStatVals.length}），已略過該組配對計算。`;
+            const msg = _t(
+              "stats.warnPairedUnequalN",
+              "配對 t 檢定要求比較組別樣本數必須相等（{group} n={n1}，{ctrl} n={n2}），已略過該組配對計算。",
+              { group: _dispGroup(group), n1: stVals.length, ctrl: _dispGroup(controlGroupName), n2: ctrlStatVals.length }
+            );
             if (!pairedError) pairedError = msg;
             warnings.push(msg);
             pValue = null;
@@ -1478,7 +1668,7 @@
         postHocStat,
         postHocDf,
         postHocStatName,
-        sig: isCtrl ? "對照組" : sigStars(pValue),
+        sig: isCtrl ? _t("stats.sigCtrl", "對照組") : sigStars(pValue),
       };
     });
 
@@ -1491,57 +1681,67 @@
     const pairMetaTxt =
       isPaired && !pairedError
         ? pairMode === "pair_id"
-          ? "、單一圖組（依配對編號）"
+          ? _t("stats.metaPairSingleId", "、單一圖組（依配對編號）")
           : pairMode === "batch_and_pair_id"
-            ? `、跨 ${batchIds.length} 個圖組（依圖組 + 配對編號）`
+            ? _t("stats.metaPairBatchId", "、跨 {n} 個圖組（依圖組 + 配對編號）", { n: batchIds.length })
             : hasMultiBatch
-              ? `、跨 ${batchIds.length} 個圖組`
-              : "、單一圖組（依泳道順序）"
+              ? _t("stats.metaMultiBatch", "、跨 {n} 個圖組", { n: batchIds.length })
+              : _t("stats.metaPairSingleOrder", "、單一圖組（依泳道順序）")
         : hasMultiBatch
-          ? `、跨 ${batchIds.length} 個圖組`
-          : "、單一圖組";
-    const dataMeta = `共 ${kCount} 組、樣本數 n=${equalN ? minN : `${minN}–${maxN}`}${pairMetaTxt}${
-      log2Blocked
-        ? "、含 ≤ 0 數值（不適用 Log2）"
-        : kCount >= 2 && minN >= 2
-          ? hasZeroVarGroup
-            ? "、含變異數為 0 組別"
-            : `、組間變異數比 ${Number.isFinite(varRatio) ? `${varRatio.toFixed(1)}x` : "∞"}`
-          : ""
-    }`;
+          ? _t("stats.metaMultiBatch", "、跨 {n} 個圖組", { n: batchIds.length })
+          : _t("stats.metaSingleBatch", "、單一圖組");
+    const extraMetaTxt = log2Blocked
+      ? _t("stats.metaNonPos", "、含 ≤ 0 數值（不適用 Log2）")
+      : kCount >= 2 && minN >= 2
+        ? hasZeroVarGroup
+          ? _t("stats.metaZeroVar", "、含變異數為 0 組別")
+          : _t("stats.metaVarRatio", "、組間變異數比 {ratio}", {
+              ratio: Number.isFinite(varRatio) ? `${varRatio.toFixed(1)}x` : "∞",
+            })
+        : "";
+    const dataMeta = _t("stats.dataMeta", "共 {k} 組、樣本數 n={n}{pairMeta}{extra}", {
+      k: kCount,
+      n: equalN ? minN : `${minN}–${maxN}`,
+      pairMeta: pairMetaTxt,
+      extra: extraMetaTxt,
+    });
 
     let recommendation = { title: "", detail: "", meta: dataMeta, matched: false };
     if (pairedError) {
       recommendation = {
         meta: dataMeta,
         matched: false,
-        title: "配對資料結構不一致，請修正分組或改用獨立樣本模式",
+        title: _t("stats.recPairErrTitle", "配對資料結構不一致，請修正分組或改用獨立樣本模式"),
         detail: pairedError,
       };
     } else if (log2Blocked) {
-      const affectedList = [...nonPositiveLog2Groups].join("、");
+      const affectedList = [...nonPositiveLog2Groups].map(_dispGroup).join(_listSep());
       recommendation = {
         meta: dataMeta,
         matched: false,
         title:
           kCount >= 3 && !isPaired
-            ? "含 0 值資料不適用 Log2：建議取消勾選 Log2，改用線性「Brown-Forsythe + Dunnett's T3」"
-            : "含 0 值資料不適用 Log2：建議取消勾選「Log2 轉換統計」改用線性尺度檢定",
-        detail: `「${affectedList}」含有 ≤ 0 數值（如完整 Knockout 或無訊號條帶）。Log2 無法處理 0 值，強行以偽常數替代會扭曲顯著性；請取消勾選「Log2 轉換統計」，3 組以上獨立樣本建議搭配「不假設等變異數（Brown-Forsythe + Dunnett's T3）」。`,
+            ? _t("stats.recLog2Blk3Title", "含 0 值資料不適用 Log2：建議取消勾選 Log2，改用線性「Brown-Forsythe + Dunnett's T3」")
+            : _t("stats.recLog2Blk2Title", "含 0 值資料不適用 Log2：建議取消勾選「Log2 轉換統計」改用線性尺度檢定"),
+        detail: _t(
+          "stats.recLog2BlkDetail",
+          "「{groups}」含有 ≤ 0 數值（如完整 Knockout 或無訊號條帶）。Log2 無法處理 0 值，強行以偽常數替代會扭曲顯著性；請取消勾選「Log2 轉換統計」，3 組以上獨立樣本建議搭配「不假設等變異數（Brown-Forsythe + Dunnett's T3）」。",
+          { groups: affectedList }
+        ),
       };
     } else if (kCount < 2 || (!anova && minN < 2)) {
       recommendation = {
         meta: dataMeta,
         matched: false,
-        title: "樣本數不足，尚無法執行顯著性檢定",
-        detail: "建議每個實驗分組至少有 n ≥ 3 個獨立重複樣本（可新增多個獨立重複圖組後全選合併統計）。",
+        title: _t("stats.recLowNTitle", "樣本數不足，尚無法執行顯著性檢定"),
+        detail: _t("stats.recLowNDetail", "建議每個實驗分組至少有 n ≥ 3 個獨立重複樣本（可新增多個獨立重複圖組後全選合併統計）。"),
       };
     } else if (minN < 2) {
       recommendation = {
         meta: dataMeta,
         matched: false,
-        title: "部分分組僅有單一樣本 (n = 1)，統計檢定力偏低",
-        detail: "雖可由其他組估算共同組內變異（One-way ANOVA），但 n = 1 的組別無法評估自身變異數；建議補充獨立重複實驗至每組 n ≥ 3。",
+        title: _t("stats.recSingleNTitle", "部分分組僅有單一樣本 (n = 1)，統計檢定力偏低"),
+        detail: _t("stats.recSingleNDetail", "雖可由其他組估算共同組內變異（One-way ANOVA），但 n = 1 的組別無法評估自身變異數；建議補充獨立重複實驗至每組 n ≥ 3。"),
       };
     } else if (kCount === 2) {
       if (ctrlZeroVarFromBatchNorm) {
@@ -1549,11 +1749,17 @@
           meta: dataMeta,
           matched: false,
           title: hasNonPositiveVal
-            ? "建議改用線性「配對模式 (Paired)」（Paired t-test）"
-            : "建議改用「配對模式 (Paired) + Log2 轉換統計」（Ratio Paired t-test）",
+            ? _t("stats.rec2DegNonPosTitle", "建議改用線性「配對模式 (Paired)」（Paired t-test）")
+            : _t("stats.rec2DegLogTitle", "建議改用「配對模式 (Paired) + Log2 轉換統計」（Ratio Paired t-test）"),
           detail: hasNonPositiveVal
-            ? "每批次僅 1 道對照組並逐批次歸一化後，對照組皆固定為 1.0（SD = 0），獨立樣本 Welch's t-test 僅能對線性倍數做單樣本檢定；因資料含 ≤ 0 數值（如完整 Knockout 組）不適用 Log2，建議改選線性「配對模式」執行配對 t 檢定。"
-            : "每批次僅 1 道對照組並逐批次歸一化後，對照組皆固定為 1.0（SD = 0），獨立樣本 Welch's t-test 僅能對線性倍數做單樣本檢定；改選「配對模式」並勾選「Log2 轉換統計」（同批次多道技術重複將自動折疊為批次均值配對）等同於生醫期刊標準的 Ratio Paired t-test，可同時消除跨膜乘性誤差並維持對稱變異。",
+            ? _t(
+                "stats.rec2DegNonPosDetail",
+                "每批次僅 1 道對照組並逐批次歸一化後，對照組皆固定為 1.0（SD = 0），獨立樣本 Welch's t-test 僅能對線性倍數做單樣本檢定；因資料含 ≤ 0 數值（如完整 Knockout 組）不適用 Log2，建議改選線性「配對模式」執行配對 t 檢定。"
+              )
+            : _t(
+                "stats.rec2DegLogDetail",
+                "每批次僅 1 道對照組並逐批次歸一化後，對照組皆固定為 1.0（SD = 0），獨立樣本 Welch's t-test 僅能對線性倍數做單樣本檢定；改選「配對模式」並勾選「Log2 轉換統計」（同批次多道技術重複將自動折疊為批次均值配對）等同於生醫期刊標準的 Ratio Paired t-test，可同時消除跨膜乘性誤差並維持對稱變異。"
+              ),
         };
       } else if (equalN && hasMultiBatch) {
         const pairedOk = !isPaired || useLog2 || hasNonPositiveVal || batchIntensityRatio < 1.5;
@@ -1562,32 +1768,43 @@
           matched: isPaired ? pairedOk : true,
           title: isPaired
             ? pairedOk
-              ? `目前設定符合建議：配對 t 檢定${useLog2 ? " + Log2 轉換" : ""}`
-              : "建議於配對模式同時勾選「Log2 轉換統計」"
+              ? _t("stats.rec2MatchPairedTitle", "目前設定符合建議：配對 t 檢定{log}", {
+                  log: useLog2 ? _t("stats.recLogSuffix", " + Log2 轉換") : "",
+                })
+              : _t("stats.rec2NeedLogTitle", "建議於配對模式同時勾選「Log2 轉換統計」")
             : hasNonPositiveVal
-              ? "目前設定符合建議：獨立樣本 Welch's t-test（若屬同膜配對重複亦可改選線性配對模式）"
-              : "目前設定符合建議：獨立樣本 Welch's t-test（若屬同膜配對重複亦可改選配對模式 + Log2）",
+              ? _t("stats.rec2MatchWelchNonPosTitle", "目前設定符合建議：獨立樣本 Welch's t-test（若屬同膜配對重複亦可改選線性配對模式）")
+              : _t("stats.rec2MatchWelchTitle", "目前設定符合建議：獨立樣本 Welch's t-test（若屬同膜配對重複亦可改選配對模式 + Log2）"),
           detail: hasNonPositiveVal
-            ? "兩組比較已自動套用 t 檢定。因資料含有 ≤ 0 數值不適用 Log2 轉換，若屬同批次配對重複實驗請使用線性「配對模式」；若為完全獨立樣本則維持「獨立樣本 Welch's t-test」。"
-            : "兩組比較已自動套用 t 檢定。若每個圖組代表一次同批次配對重複實驗（如 Rep 1–3 同膜對照），選「配對模式」並勾選「Log2 轉換統計」可正確消除跨膜乘性誤差；若為完全獨立樣本則維持「獨立樣本 Welch's t-test」。",
+            ? _t(
+                "stats.rec2MultiNonPosDetail",
+                "兩組比較已自動套用 t 檢定。因資料含有 ≤ 0 數值不適用 Log2 轉換，若屬同批次配對重複實驗請使用線性「配對模式」；若為完全獨立樣本則維持「獨立樣本 Welch's t-test」。"
+              )
+            : _t(
+                "stats.rec2MultiDetail",
+                "兩組比較已自動套用 t 檢定。若每個圖組代表一次同批次配對重複實驗（如 Rep 1–3 同膜對照），選「配對模式」並勾選「Log2 轉換統計」可正確消除跨膜乘性誤差；若為完全獨立樣本則維持「獨立樣本 Welch's t-test」。"
+              ),
         };
       } else if (!equalN && isPaired) {
         recommendation = {
           meta: dataMeta,
           matched: false,
-          title: "建議切換：獨立樣本 Welch's t-test",
-          detail: "兩組樣本數不相等，無法進行配對 t 檢定；請將實驗設計模式切換為「獨立樣本 (Unpaired)」。",
+          title: _t("stats.rec2UnequalTitle", "建議切換：獨立樣本 Welch's t-test"),
+          detail: _t("stats.rec2UnequalDetail", "兩組樣本數不相等，無法進行配對 t 檢定；請將實驗設計模式切換為「獨立樣本 (Unpaired)」。"),
         };
       } else {
         recommendation = {
           meta: dataMeta,
           matched: true,
           title: isPaired
-            ? "目前設定符合建議：配對 t 檢定（Paired t-test）"
-            : "目前設定符合建議：獨立樣本 Welch's t-test",
+            ? _t("stats.rec2PairedOkTitle", "目前設定符合建議：配對 t 檢定（Paired t-test）")
+            : _t("stats.rec2WelchOkTitle", "目前設定符合建議：獨立樣本 Welch's t-test"),
           detail: equalN
-            ? "兩組比較不需使用 ANOVA；Welch's t-test 不假設兩組變異數相等，為目前最穩健的選擇（若兩組為配對樣本，亦可選配對模式）。"
-            : "兩組樣本數不相等，Welch's t-test 可直接處理不等樣本數與異質變異。",
+            ? _t(
+                "stats.rec2EqualDetail",
+                "兩組比較不需使用 ANOVA；Welch's t-test 不假設兩組變異數相等，為目前最穩健的選擇（若兩組為配對樣本，亦可選配對模式）。"
+              )
+            : _t("stats.rec2UnequalOkDetail", "兩組樣本數不相等，Welch's t-test 可直接處理不等樣本數與異質變異。"),
         };
       }
     } else {
@@ -1596,95 +1813,127 @@
       const pairedLogOk = !isPaired || !hasMultiBatch || useLog2 || hasNonPositiveVal;
       if (ctrlZeroVarFromBatchNorm) {
         const isMatched = Boolean(equalN && isPaired && useGG && isAnovaMethod && pairedLogOk);
-        const needLogNote = hasMultiBatch && !hasNonPositiveVal ? " + Log2 轉換" : "";
+        const needLogNote = hasMultiBatch && !hasNonPositiveVal ? _t("stats.recLogSuffix", " + Log2 轉換") : "";
+        const rmExtra =
+          hasMultiBatch && !hasNonPositiveVal
+            ? _t("stats.recDegRmExtraLog", "與「Log2 轉換統計」（消除跨膜乘性亮度差異）")
+            : hasNonPositiveVal
+              ? _t("stats.recDegRmExtraNonPos", "（因資料含 ≤ 0 數值不適用 Log2，維持線性尺度）")
+              : "";
         recommendation = {
           meta: dataMeta,
           matched: isMatched,
           title: isMatched
-            ? `目前設定符合建議：配對模式 RM-ANOVA + Geisser-Greenhouse 校正${needLogNote}`
+            ? _t("stats.recDegRmOkTitle", "目前設定符合建議：配對模式 RM-ANOVA + Geisser-Greenhouse 校正{log}", { log: needLogNote })
             : equalN
-              ? `強烈建議：配對模式 RM-ANOVA + Geisser-Greenhouse 校正${needLogNote}`
-              : "偵測到對照組逐批次歸一化後變異數為 0，請檢查歸一化與分組設定",
+              ? _t("stats.recDegRmStrongTitle", "強烈建議：配對模式 RM-ANOVA + Geisser-Greenhouse 校正{log}", { log: needLogNote })
+              : _t("stats.recDegCheckTitle", "偵測到對照組逐批次歸一化後變異數為 0，請檢查歸一化與分組設定"),
           detail: equalN
-            ? `每張膜僅 1 道對照組並逐批次歸一化後，對照組會全為 1.0（SD=0），不適合 Unpaired ANOVA 或 Welch ANOVA；使用「配對 / 重複測量 (RM-ANOVA)」並勾選 GG 校正${hasMultiBatch && !hasNonPositiveVal ? "與「Log2 轉換統計」（消除跨膜乘性亮度差異）" : hasNonPositiveVal ? "（因資料含 ≤ 0 數值不適用 Log2，維持線性尺度）" : ""}最為恰當。`
-            : "對照組經逐批次歸一化後數值完全相同（SD=0），建議每批增加對照組重複數或改用配對重複測量設計。",
+            ? _t(
+                "stats.recDegRmDetail",
+                "每張膜僅 1 道對照組並逐批次歸一化後，對照組會全為 1.0（SD=0），不適合 Unpaired ANOVA 或 Welch ANOVA；使用「配對 / 重複測量 (RM-ANOVA)」並勾選 GG 校正{extra}最為恰當。",
+                { extra: rmExtra }
+              )
+            : _t("stats.recDegOtherDetail", "對照組經逐批次歸一化後數值完全相同（SD=0），建議每批增加對照組重複數或改用配對重複測量設計。"),
         };
       } else if (hasZeroVarGroup) {
         const isMatched = Boolean(
           isAnovaMethod && ((!isPaired && useWelchAnova) || (isPaired && equalN && useGG && pairedLogOk))
         );
         const activeLabel = isPaired
-          ? `配對 RM-ANOVA + GG 校正${useLog2 ? " + Log2" : ""}`
+          ? _t("stats.recActiveRm", "配對 RM-ANOVA + GG 校正{log}", { log: useLog2 ? " + Log2" : "" })
           : "Brown-Forsythe ANOVA + Dunnett's T3";
         recommendation = {
           meta: dataMeta,
           matched: isMatched,
           title: isMatched
-            ? `目前設定符合建議：${activeLabel}`
-            : "建議：不假設等變異數（Brown-Forsythe ANOVA + Dunnett's T3）或配對 RM-ANOVA (GG)",
-          detail:
-            "偵測到部分組別變異數為 0（例如完整 Knockout / 無訊號條帶全為 0）。含 0 值資料不適用 Log2 轉換；獨立樣本下建議勾選「不假設等變異數」以 Brown-Forsythe ANOVA + Dunnett's T3 穩健處理，或依實驗設計選擇線性配對 RM-ANOVA (GG)。",
+            ? _t("stats.recMatchFmt", "目前設定符合建議：{label}", { label: activeLabel })
+            : _t("stats.recZeroVarTitle", "建議：不假設等變異數（Brown-Forsythe ANOVA + Dunnett's T3）或配對 RM-ANOVA (GG)"),
+          detail: _t(
+            "stats.recZeroVarDetail",
+            "偵測到部分組別變異數為 0（例如完整 Knockout / 無訊號條帶全為 0）。含 0 值資料不適用 Log2 轉換；獨立樣本下建議勾選「不假設等變異數」以 Brown-Forsythe ANOVA + Dunnett's T3 穩健處理，或依實驗設計選擇線性配對 RM-ANOVA (GG)。"
+          ),
         };
       } else if (varRatio > 4) {
         const isMatched = Boolean(
           isAnovaMethod && ((!isPaired && (useWelchAnova || useLog2)) || (isPaired && equalN && useGG && pairedLogOk))
         );
         const activeLabel = isPaired
-          ? `配對 RM-ANOVA + GG 校正${useLog2 ? " + Log2" : ""}`
+          ? _t("stats.recActiveRm", "配對 RM-ANOVA + GG 校正{log}", { log: useLog2 ? " + Log2" : "" })
           : useWelchAnova
             ? "Welch / Brown-Forsythe + Dunnett's T3"
-            : "One-way ANOVA + Log2 轉換";
-        const logOptTitle = hasNonPositiveVal ? "" : "（或勾選 Log2 轉換）";
-        const pairedLogTitle = hasNonPositiveVal ? "" : " + Log2 轉換";
+            : _t("stats.recActiveAnovaLog", "One-way ANOVA + Log2 轉換");
+        const logOptTitle = hasNonPositiveVal ? "" : _t("stats.recLogOptParen", "（或勾選 Log2 轉換）");
+        const pairedLogTitle = hasNonPositiveVal ? "" : _t("stats.recLogSuffix", " + Log2 轉換");
         recommendation = {
           meta: dataMeta,
           matched: isMatched,
           title: isMatched
-            ? `目前設定符合建議：${activeLabel}`
+            ? _t("stats.recMatchFmt", "目前設定符合建議：{label}", { label: activeLabel })
             : equalN && hasMultiBatch
-              ? `建議：配對 RM-ANOVA (GG)${pairedLogTitle}（或獨立樣本 Welch / Brown-Forsythe + Dunnett's T3）`
-              : `建議：獨立樣本 Welch / Brown-Forsythe ANOVA + Dunnett's T3${logOptTitle}`,
+              ? _t("stats.recHeteroMultiTitle", "建議：配對 RM-ANOVA (GG){log}（或獨立樣本 Welch / Brown-Forsythe + Dunnett's T3）", {
+                  log: pairedLogTitle,
+                })
+              : _t("stats.recHeteroSingleTitle", "建議：獨立樣本 Welch / Brown-Forsythe ANOVA + Dunnett's T3{logOpt}", {
+                  logOpt: logOptTitle,
+                }),
           detail: hasNonPositiveVal
-            ? "目前組間變異數差異顯著（> 4 倍），違反傳統 One-way ANOVA 等變異假設。因資料含有 ≤ 0 數值不適用 Log2 轉換，若屬多批次配對重複實驗建議線性「配對 RM-ANOVA (GG)」；若為獨立樣本，請勾選「不假設等變異數 (Welch / Brown-Forsythe + Dunnett's T3)」。"
-            : "目前組間變異數差異顯著（> 4 倍），違反傳統 One-way ANOVA 等變異假設。若屬多批次配對重複實驗，建議「配對 RM-ANOVA (GG) + Log2 轉換」；若為獨立樣本，請勾選「不假設等變異數 (Welch / Brown-Forsythe + Dunnett's T3)」或「Log2 轉換統計」。",
+            ? _t(
+                "stats.recHeteroNonPosDetail",
+                "目前組間變異數差異顯著（> 4 倍），違反傳統 One-way ANOVA 等變異假設。因資料含有 ≤ 0 數值不適用 Log2 轉換，若屬多批次配對重複實驗建議線性「配對 RM-ANOVA (GG)」；若為獨立樣本，請勾選「不假設等變異數 (Welch / Brown-Forsythe + Dunnett's T3)」。"
+              )
+            : _t(
+                "stats.recHeteroDetail",
+                "目前組間變異數差異顯著（> 4 倍），違反傳統 One-way ANOVA 等變異假設。若屬多批次配對重複實驗，建議「配對 RM-ANOVA (GG) + Log2 轉換」；若為獨立樣本，請勾選「不假設等變異數 (Welch / Brown-Forsythe + Dunnett's T3)」或「Log2 轉換統計」。"
+              ),
         };
       } else if (equalN && hasMultiBatch) {
         const isMatched = Boolean(
           isAnovaMethod && ((isPaired && useGG && pairedLogOk) || (!isPaired && applyPerBatch))
         );
         const activeLabel = isPaired
-          ? `配對 RM-ANOVA + GG 校正${useLog2 ? " + Log2" : ""}`
+          ? _t("stats.recActiveRm", "配對 RM-ANOVA + GG 校正{log}", { log: useLog2 ? " + Log2" : "" })
           : useWelchAnova
             ? "Welch / Brown-Forsythe + Dunnett's T3"
-            : "獨立樣本 One-way ANOVA + 逐批次歸一化";
-        const pairedLogTitle = hasNonPositiveVal ? "" : " + Log2 轉換";
+            : _t("stats.recActiveAnovaBatch", "獨立樣本 One-way ANOVA + 逐批次歸一化");
+        const pairedLogTitle = hasNonPositiveVal ? "" : _t("stats.recLogSuffix", " + Log2 轉換");
         recommendation = {
           meta: dataMeta,
           matched: isMatched,
           title: isMatched
-            ? `目前設定符合建議：${activeLabel}`
-            : `建議：配對 RM-ANOVA (GG)${pairedLogTitle} 或 獨立樣本 One-way ANOVA + 逐批次歸一化`,
+            ? _t("stats.recMatchFmt", "目前設定符合建議：{label}", { label: activeLabel })
+            : _t("stats.recMultiBatchTitle", "建議：配對 RM-ANOVA (GG){log} 或 獨立樣本 One-way ANOVA + 逐批次歸一化", {
+                log: pairedLogTitle,
+              }),
           detail: hasNonPositiveVal
-            ? "若各圖組為同批次配對重複（Rep 1–3），因資料含 ≤ 0 數值不適用 Log2，選線性「配對 RM-ANOVA + GG 校正」即可；若為獨立樣本，用「One-way ANOVA + Dunnett's（比對照組）或 Tukey-Kramer（兩兩互比）」搭配逐批次歸一化（若變異落差大可勾選 Brown-Forsythe + Dunnett's T3）。"
-            : "若各圖組為同批次配對重複（Rep 1–3），選「配對 RM-ANOVA + GG 校正」並勾選「Log2 轉換統計」可消除跨膜乘性誤差並維持高檢定力；若為獨立樣本，用「One-way ANOVA + Dunnett's（比對照組）或 Tukey-Kramer（兩兩互比）」搭配逐批次歸一化即可。",
+            ? _t(
+                "stats.recMultiBatchNonPosDetail",
+                "若各圖組為同批次配對重複（Rep 1–3），因資料含 ≤ 0 數值不適用 Log2，選線性「配對 RM-ANOVA + GG 校正」即可；若為獨立樣本，用「One-way ANOVA + Dunnett's（比對照組）或 Tukey-Kramer（兩兩互比）」搭配逐批次歸一化（若變異落差大可勾選 Brown-Forsythe + Dunnett's T3）。"
+              )
+            : _t(
+                "stats.recMultiBatchDetail",
+                "若各圖組為同批次配對重複（Rep 1–3），選「配對 RM-ANOVA + GG 校正」並勾選「Log2 轉換統計」可消除跨膜乘性誤差並維持高檢定力；若為獨立樣本，用「One-way ANOVA + Dunnett's（比對照組）或 Tukey-Kramer（兩兩互比）」搭配逐批次歸一化即可。"
+              ),
         };
       } else {
         const isMatched = Boolean(isAnovaMethod && (!isPaired || (equalN && useGG && pairedLogOk)));
         const activeLabel = isPaired
-          ? `配對 RM-ANOVA + GG 校正${useLog2 ? " + Log2" : ""}`
+          ? _t("stats.recActiveRm", "配對 RM-ANOVA + GG 校正{log}", { log: useLog2 ? " + Log2" : "" })
           : useWelchAnova
             ? "Welch / Brown-Forsythe + Dunnett's T3"
             : effectiveTestMethod === "anova_tukey"
-              ? "獨立樣本 One-way ANOVA + Tukey-Kramer"
-              : "獨立樣本 One-way ANOVA + Dunnett's";
+              ? _t("stats.recActiveAnovaTukey", "獨立樣本 One-way ANOVA + Tukey-Kramer")
+              : _t("stats.recActiveAnovaDunnett", "獨立樣本 One-way ANOVA + Dunnett's");
         recommendation = {
           meta: dataMeta,
           matched: isMatched,
           title: isMatched
-            ? `目前設定符合建議：${activeLabel}`
-            : "建議：獨立樣本 One-way ANOVA + Dunnett's（比對照組）或 Tukey-Kramer（兩兩互比）",
-          detail:
-            "各組變異數分佈均勻（≤ 4 倍），符合標準單因子變異數分析假設；若僅需與 Control 比較請選 Dunnett's，若需所有組別兩兩互相比較請選 Tukey-Kramer。",
+            ? _t("stats.recMatchFmt", "目前設定符合建議：{label}", { label: activeLabel })
+            : _t("stats.recStdTitle", "建議：獨立樣本 One-way ANOVA + Dunnett's（比對照組）或 Tukey-Kramer（兩兩互比）"),
+          detail: _t(
+            "stats.recStdDetail",
+            "各組變異數分佈均勻（≤ 4 倍），符合標準單因子變異數分析假設；若僅需與 Control 比較請選 Dunnett's，若需所有組別兩兩互相比較請選 Tukey-Kramer。"
+          ),
         };
       }
     }
@@ -1851,7 +2100,7 @@
 
     const palette = ["#0f766e", "#2563eb", "#d97706", "#7c3aed", "#dc2626", "#059669", "#475569"];
     const barW = 54;
-    const maxLabelW = summaries.reduce((m, s) => Math.max(m, estimateLabelWidth(s.group, 12)), 0);
+    const maxLabelW = summaries.reduce((m, s) => Math.max(m, estimateLabelWidth(_dispGroup(s.group), 12)), 0);
     const rotateXLabels = maxLabelW > 130;
     const effectiveLabelW = rotateXLabels ? Math.min(130, maxLabelW * 0.78) : maxLabelW;
     const slotW = Math.min(200, Math.max(90, Math.ceil(effectiveLabelW) + 20));
@@ -1869,7 +2118,7 @@
     const targetTop = isTukey ? maxDataVal * 1.12 : maxDataVal * 1.18;
     const { yMax, ticks } = computeCleanYAxis(targetTop);
     const maxTickW = ticks.reduce((m, tk) => Math.max(m, estimateLabelWidth(tk.label, 11)), 0);
-    const firstLabelW = summaries.length ? estimateLabelWidth(summaries[0].group, 11.5) : 0;
+    const firstLabelW = summaries.length ? estimateLabelWidth(_dispGroup(summaries[0].group), 11.5) : 0;
     const rotatedLeftOverhang = rotateXLabels
       ? Math.max(0, Math.ceil(firstLabelW * Math.cos((28 * Math.PI) / 180) - (gap + barW / 2)) + 16)
       : 0;
@@ -1919,7 +2168,15 @@
     const padT = 54 + bracketBandH;
     const contentW = summaries.length * (barW + gap) + gap;
     const minTitlePlotW = Math.ceil(estimateLabelWidth(title, 15)) + 48 - padL - padR;
-    const plotW = Math.max(300, contentW, minTitlePlotW);
+    const sigTruncNoteText =
+      omittedSigPairs > 0
+        ? _t("stats.svgSigTruncNote", "註：圖上已顯示 {shown} 組顯著配對（另有 {omitted} 組顯著比較請見下方兩兩比較表）", {
+            shown: placedSigPairs.length,
+            omitted: omittedSigPairs,
+          })
+        : "";
+    const minFooterPlotW = sigTruncNoteText ? Math.ceil(estimateLabelWidth(sigTruncNoteText, 10)) + 24 - padL - padR : 0;
+    const plotW = Math.max(300, contentW, minTitlePlotW, minFooterPlotW);
     const xStartOffset = (plotW - contentW) / 2;
     const plotH = 260;
     const totalW = padL + plotW + padR;
@@ -2027,18 +2284,19 @@
       }
 
       // X 軸標籤（長名稱自動斜排避免相鄰組名重疊）
+      const dispGroupLabel = _dispGroup(s.group);
       if (rotateXLabels) {
         const lx = cx;
         const ly = padT + plotH + 18;
         parts.push(
-          `<text x="${lx.toFixed(1)}" y="${ly}" text-anchor="end" transform="rotate(-28 ${lx.toFixed(1)} ${ly})" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="600" fill="#1e293b">${escapeXml(s.group)}</text>`
+          `<text x="${lx.toFixed(1)}" y="${ly}" text-anchor="end" transform="rotate(-28 ${lx.toFixed(1)} ${ly})" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="600" fill="#1e293b">${escapeXml(dispGroupLabel)}</text>`
         );
         parts.push(
           `<text x="${cx.toFixed(1)}" y="${padT + plotH + 18 + rotatedLabelH + 10}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" fill="#64748b">n=${s.n}</text>`
         );
       } else {
         parts.push(
-          `<text x="${cx.toFixed(1)}" y="${padT + plotH + 22}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="12" font-weight="600" fill="#1e293b">${escapeXml(s.group)}</text>`
+          `<text x="${cx.toFixed(1)}" y="${padT + plotH + 22}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="12" font-weight="600" fill="#1e293b">${escapeXml(dispGroupLabel)}</text>`
         );
         parts.push(
           `<text x="${cx.toFixed(1)}" y="${padT + plotH + 38}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" fill="#64748b">n=${s.n}</text>`
@@ -2093,7 +2351,7 @@
       });
       if (omittedSigPairs > 0) {
         parts.push(
-          `<text x="${(padL + plotW / 2).toFixed(1)}" y="${totalH - 8}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="#64748b">註：圖上已顯示 ${placedSigPairs.length} 組顯著配對（另有 ${omittedSigPairs} 組顯著比較請見下方兩兩比較表）</text>`
+          `<text x="${(totalW / 2).toFixed(1)}" y="${totalH - 8}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="#64748b">${escapeXml(sigTruncNoteText)}</text>`
         );
       }
     }
@@ -2166,7 +2424,7 @@
     }
     const clusterW = pCount * barW + Math.max(0, pCount - 1) * innerGap;
 
-    const maxLabelW = safeGroups.reduce((m, g) => Math.max(m, estimateLabelWidth(g, 12)), 0);
+    const maxLabelW = safeGroups.reduce((m, g) => Math.max(m, estimateLabelWidth(_dispGroup(g), 12)), 0);
     const rotateXLabels = maxLabelW > Math.max(110, clusterW + 18);
     const effectiveLabelW = rotateXLabels ? Math.min(130, maxLabelW * 0.78) : maxLabelW;
     const slotW = Math.max(clusterW + 28, Math.ceil(effectiveLabelW) + 20);
@@ -2191,7 +2449,7 @@
     const targetTop = isTukey ? maxDataVal * 1.12 : maxDataVal * 1.22;
     const { yMax, ticks } = computeCleanYAxis(targetTop);
     const maxTickW = ticks.reduce((m, tk) => Math.max(m, estimateLabelWidth(tk.label, 11)), 0);
-    const firstLabelW = safeGroups.length ? estimateLabelWidth(safeGroups[0], 11.5) : 0;
+    const firstLabelW = safeGroups.length ? estimateLabelWidth(_dispGroup(safeGroups[0]), 11.5) : 0;
     const rotatedLeftOverhang = rotateXLabels
       ? Math.max(0, Math.ceil(firstLabelW * Math.cos((28 * Math.PI) / 180) - (clusterGap + clusterW / 2)) + 16)
       : 0;
@@ -2205,15 +2463,23 @@
     const swatchH = 11;
     const legendItemGap = 18;
     const legendItemsMeta = safeSeries.map((ser, pIdx) => {
-      const lbl = String(ser.protein || "未命名蛋白");
+      const lbl = String(ser.protein || _t("common.untitledProtein", "未命名蛋白"));
       const width = swatchW + 6 + Math.ceil(estimateLabelWidth(lbl, 12));
       return { pIdx, label: lbl, width };
     });
     const maxSingleLegendW = legendItemsMeta.reduce((m, it) => Math.max(m, it.width), 0);
     const minLegendPlotW = maxSingleLegendW + 32 - padL - padR;
 
+    const hasTukeyFooter = Boolean(showSig && isTukey);
+    const tukeyFooterText = hasTukeyFooter
+      ? hasNonPairwiseProtein
+        ? _t("stats.svgMultiMixedNote", "註：多蛋白合併圖之顯著性請見下方分組摘要表（2 組蛋白）與兩兩比較表（3 組以上蛋白）")
+        : _t("stats.svgMultiPairNote", "註：多蛋白合併圖之兩兩比較顯著性請見下方各蛋白兩兩比較表（單選蛋白時可於圖上顯示比較括號）")
+      : "";
+    const minFooterPlotW = tukeyFooterText ? Math.ceil(estimateLabelWidth(tukeyFooterText, 10)) + 24 - padL - padR : 0;
+
     const contentW = gCount * (clusterW + clusterGap) + clusterGap;
-    const plotW = Math.max(360, contentW, minLegendPlotW);
+    const plotW = Math.max(360, contentW, minLegendPlotW, minFooterPlotW);
     const xStartOffset = (plotW - contentW) / 2;
     const plotH = 260;
 
@@ -2240,7 +2506,6 @@
     const rotatedLabelH = rotateXLabels
       ? Math.min(130, Math.ceil(maxLabelW * Math.sin((28 * Math.PI) / 180)) + 10)
       : 0;
-    const hasTukeyFooter = Boolean(showSig && isTukey);
     const extraFootH = rotatedLabelH + (hasTukeyFooter ? 18 : 0);
     const padB = (rotateXLabels ? 56 : 64) + extraFootH;
 
@@ -2386,11 +2651,12 @@
         nText = minN === maxN ? `n=${minN}` : `n=${minN}–${maxN}`;
       }
 
+      const dispGroupLabel = _dispGroup(gName);
       if (rotateXLabels) {
         const lx = clusterCx;
         const ly = padT + plotH + 18;
         parts.push(
-          `<text x="${lx.toFixed(1)}" y="${ly}" text-anchor="end" transform="rotate(-28 ${lx.toFixed(1)} ${ly})" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="600" fill="#1e293b">${escapeXml(gName)}</text>`
+          `<text x="${lx.toFixed(1)}" y="${ly}" text-anchor="end" transform="rotate(-28 ${lx.toFixed(1)} ${ly})" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="600" fill="#1e293b">${escapeXml(dispGroupLabel)}</text>`
         );
         if (nText) {
           parts.push(
@@ -2399,7 +2665,7 @@
         }
       } else {
         parts.push(
-          `<text x="${clusterCx.toFixed(1)}" y="${padT + plotH + 22}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="12" font-weight="600" fill="#1e293b">${escapeXml(gName)}</text>`
+          `<text x="${clusterCx.toFixed(1)}" y="${padT + plotH + 22}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="12" font-weight="600" fill="#1e293b">${escapeXml(dispGroupLabel)}</text>`
         );
         if (nText) {
           parts.push(
@@ -2420,11 +2686,8 @@
     }
 
     if (hasTukeyFooter) {
-      const tukeyFooterText = hasNonPairwiseProtein
-        ? "註：多蛋白合併圖之顯著性請見下方分組摘要表（2 組蛋白）與兩兩比較表（3 組以上蛋白）"
-        : "註：多蛋白合併圖之兩兩比較顯著性請見下方各蛋白兩兩比較表（單選蛋白時可於圖上顯示比較括號）";
       parts.push(
-        `<text x="${(padL + plotW / 2).toFixed(1)}" y="${totalH - 8}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="#64748b">${tukeyFooterText}</text>`
+        `<text x="${(totalW / 2).toFixed(1)}" y="${totalH - 8}" text-anchor="middle" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="10" fill="#64748b">${escapeXml(tukeyFooterText)}</text>`
       );
     }
 
