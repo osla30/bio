@@ -1,9 +1,8 @@
-<!DOCTYPE html>
-<html lang="zh-TW" data-immersive-translate-page-theme="light">
-<head>
+﻿<!DOCTYPE html>
+<html lang="zh-TW" data-immersive-translate-page-theme="light"><head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>常用化學藥品分子量查詢/計算工具 | Chemical MW Lookup & Calculator</title>
+    <title>常用化學藥品分子量查詢/計算工具 | Chemical MW Lookup &amp; Calculator</title>
     <style>
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -77,18 +76,6 @@
             transition: background-color 0.2s;
         }
         .export-btn:hover { background-color: #2ecc71; }
-        .download-btn {
-            background-color: #34495e;
-            color: white;
-            border: none;
-            padding: 10px 16px;
-            border-radius: 6px;
-            cursor: pointer;
-            font-size: 14px;
-            font-weight: 600;
-            transition: background-color 0.2s;
-        }
-        .download-btn:hover { background-color: #2c3e50; }
 
         /* 主要內容佈局：左計算、右表格 */
         .main-content {
@@ -308,7 +295,6 @@
             <h1 id="ui_title">常用化學藥品分子量查詢/計算工具</h1>
             <div class="button-group">
                 <button id="langToggleBtn" class="lang-btn">🌐 English</button>
-                <button id="downloadBtn" class="download-btn">💾 離線版</button>
                 <button id="exportBtn" class="export-btn">📥 匯出為 CSV</button>
             </div>
         </div>
@@ -321,14 +307,14 @@
                 <h2 id="ui_calcTitle">分子量計算器</h2>
                 <div class="input-group">
                     <label for="formula" id="ui_calcLabel">輸入化學式</label>
-                    <input type="text" id="formula" placeholder="例如：CuSO4.5H2O 或 (NH₄)₂SO₄" autocomplete="off">
+                    <input type="text" id="formula" placeholder="例如：CuSO4.5H2O 或 (NH₄)₂SO₄" autocomplete="off" value="">
                     <div id="error-msg" class="error"></div>
                 </div>
                 <div class="calc-actions">
                    <button class="calc-btn" id="ui_calcBtn" onclick="calculate()">計算</button>
                    <button class="clear-btn" id="ui_clearBtn" onclick="clearCalculator()">清除</button>
                 </div>
-                <div id="result-box" class="result-box">
+                <div id="result-box" class="result-box" style="display: none;">
                     <span id="ui_mwResult">分子量：</span><strong id="result-value"></strong> g/mol
                 </div>
             </div>
@@ -336,8 +322,8 @@
 
         <!-- 右側：查詢表 -->
         <div class="right-panel">
-            <input type="text" id="searchInput" class="search-box" placeholder="輸入常用簡稱、IUPAC名、化學式或 CAS 編號進行搜尋...">
-            <div class="data-count" id="dataCount">顯示 0 筆資料</div>
+            <input type="text" id="searchInput" class="search-box" placeholder="輸入常用簡稱、IUPAC名、化學式或 CAS 編號進行搜尋..." value="">
+            <div class="data-count" id="dataCount">顯示 89 筆資料</div>
             
             <div class="scrollable-table">
                 <table id="chemTable">
@@ -377,7 +363,6 @@
             clearBtn: "清除",
             mwResult: "分子量：",
             searchPlaceholder: "輸入常用簡稱、IUPAC名、化學式或 CAS 編號進行搜尋...",
-            downloadBtn: "💾 離線版",
             exportBtn: "📥 匯出為 CSV",
             thCommon: "常用簡稱",
             thIupac: "首選 IUPAC 名",
@@ -406,7 +391,6 @@
             clearBtn: "Clear",
             mwResult: "MW: ",
             searchPlaceholder: "Search by common name, IUPAC, formula, or CAS No...",
-            downloadBtn: "💾 Offline",
             exportBtn: "📥 Export to CSV",
             thCommon: "Common Name",
             thIupac: "Preferred IUPAC Name",
@@ -438,7 +422,6 @@
         document.getElementById('ui_clearBtn').innerText = t.clearBtn;
         document.getElementById('ui_mwResult').innerText = t.mwResult;
         document.getElementById('searchInput').placeholder = t.searchPlaceholder;
-        document.getElementById('downloadBtn').innerHTML = t.downloadBtn;
         document.getElementById('exportBtn').innerHTML = t.exportBtn;
         document.getElementById('th_common').innerText = t.thCommon;
         document.getElementById('th_iupac').innerText = t.thIupac;
@@ -828,32 +811,7 @@
         link.click();
         document.body.removeChild(link);
     });
-
-    const downloadBtn = document.getElementById('downloadBtn');
-    downloadBtn.addEventListener('click', function() {
-        const clonedDoc = document.documentElement.cloneNode(true);
-        // 清除計算器與搜尋狀態，避免畫面殘留
-        clonedDoc.querySelector('#tableBody').innerHTML = '';
-        clonedDoc.querySelector('#result-box').style.display = 'none';
-        clonedDoc.querySelector('#formula').setAttribute('value', '');
-        clonedDoc.querySelector('#error-msg').textContent = '';
-        clonedDoc.querySelector('#searchInput').setAttribute('value', '');
-        
-        let htmlContent = "\uFEFF<!DOCTYPE html>\n" + clonedDoc.outerHTML;
-        // 使用正則確保穩定替換當下語系變數
-        htmlContent = htmlContent.replace(/let\s+currentLang\s*=\s*['"][a-z]+['"];/, `let currentLang = '${currentLang}';`);
-        
-        const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8;' });
-        const link = document.createElement("a");
-        const url = URL.createObjectURL(blob);
-        link.setAttribute("href", url);
-        link.setAttribute("download", "Chemical_MW_Tool.html");
-        link.style.visibility = 'hidden';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-    });
 </script>
 
-</body>
-</html>
+
+</body><div id="immersive-translate-browser-popup" style="all: initial"></div></html>

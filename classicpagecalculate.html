@@ -27,63 +27,44 @@
     background-color: var(--bg-color);
     color: var(--text-main);
     max-width: 760px; 
-    margin: 40px auto; 
-    padding: 0 20px; 
-    line-height: 1.6;
+    margin: 18px auto; 
+    padding: 0 18px; 
+    line-height: 1.5;
   }
   
   .header-container {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 30px;
+    margin-bottom: 16px;
     flex-wrap: wrap;
-    gap: 15px;
+    gap: 12px;
   }
   
   h1 { 
     display: flex; 
     align-items: center; 
     margin: 0;
-    font-size: 24px;
+    font-size: 21px;
     font-weight: 600;
     color: #0f172a;
     flex-wrap: wrap;
     gap: 10px;
   }
   
-  #download-btn {
-    font-size: 13px;
-    padding: 6px 14px;
-    border-radius: 6px;
-    border: 1px solid var(--border-color);
-    background: var(--surface-color);
-    cursor: pointer;
-    text-decoration: none;
-    color: var(--text-main);
-    font-weight: 500;
-    transition: all 0.2s ease;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.05);
-  }
-  
-  #download-btn:hover {
-    background: #f1f5f9;
-    border-color: #cbd5e1;
-  }
-  
   .language-toggle {
     display: flex;
     background: #e2e8f0;
     border-radius: 8px;
-    padding: 4px;
+    padding: 3px;
   }
   
   .language-toggle button {
-    padding: 6px 16px;
+    padding: 5px 14px;
     border: none;
     background: transparent;
     cursor: pointer;
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 500;
     color: var(--text-muted);
     border-radius: 6px;
@@ -104,8 +85,8 @@
   .section { 
     background: var(--surface-color);
     border-radius: 12px;
-    padding: 24px 30px;
-    margin-bottom: 24px; 
+    padding: 16px 22px;
+    margin-bottom: 16px; 
     box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03);
     border: 1px solid var(--border-color);
   }
@@ -115,30 +96,30 @@
     justify-content: space-between;
     align-items: center;
     border-bottom: 2px solid #f1f5f9; 
-    padding-bottom: 12px; 
-    margin-bottom: 20px;
+    padding-bottom: 9px; 
+    margin-bottom: 14px;
     flex-wrap: wrap;
-    gap: 15px;
+    gap: 12px;
   }
 
   h2 { 
     margin: 0;
-    font-size: 18px;
+    font-size: 17px;
     color: #1e293b;
   }
 
   h3.result-title {
-    margin: 0 0 12px 0;
-    font-size: 16px;
+    margin: 0 0 9px 0;
+    font-size: 15px;
     color: #0369a1;
     border-bottom: 1px solid var(--result-border);
-    padding-bottom: 8px;
+    padding-bottom: 6px;
   }
 
   .input-group {
     display: flex;
     align-items: center;
-    margin-bottom: 15px;
+    margin-bottom: 10px;
     flex-wrap: wrap;
     gap: 8px;
   }
@@ -147,15 +128,15 @@
     display: inline-block; 
     width: 220px; 
     font-weight: 500;
-    font-size: 15px;
+    font-size: 14.5px;
   }
 
   input[type="number"] { 
     width: 120px; 
-    padding: 8px 12px; 
+    padding: 6px 10px; 
     border: 1px solid #94a3b8;
     border-radius: 6px;
-    font-size: 15px;
+    font-size: 14.5px;
     transition: all 0.2s ease;
     color: var(--text-main);
   }
@@ -167,9 +148,9 @@
   }
   
   .button-group {
-    margin-top: 24px;
+    margin-top: 16px;
     display: flex;
-    gap: 12px;
+    gap: 10px;
   }
 
   button.primary-btn { 
@@ -177,8 +158,8 @@
     color: white;
     border: none;
     border-radius: 6px;
-    padding: 10px 20px; 
-    font-size: 15px; 
+    padding: 8px 16px; 
+    font-size: 14px; 
     font-weight: 500;
     cursor: pointer;
     transition: background-color 0.2s ease;
@@ -193,8 +174,8 @@
     color: var(--text-main);
     border: 1px solid var(--border-color);
     border-radius: 6px;
-    padding: 10px 20px;
-    font-size: 15px;
+    padding: 8px 16px;
+    font-size: 14px;
     font-weight: 500;
     cursor: pointer;
     transition: all 0.2s ease;
@@ -208,16 +189,16 @@
   .results-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 16px;
-    margin-top: 24px;
+    gap: 12px;
+    margin-top: 16px;
   }
   
   .result { 
-    margin-top: 24px; 
+    margin-top: 16px; 
     background-color: var(--result-bg);
     border: 1px solid var(--result-border);
     border-radius: 8px;
-    padding: 16px 20px;
+    padding: 12px 16px;
   }
 
   .results-grid .result {
@@ -225,12 +206,12 @@
   }
 
   .result p {
-    margin: 8px 0;
+    margin: 5px 0;
     display: flex;
     justify-content: space-between;
-    font-size: 15px;
+    font-size: 14px;
     border-bottom: 1px dashed rgba(0,0,0,0.05);
-    padding-bottom: 4px;
+    padding-bottom: 3px;
   }
 
   .result p:last-child {
@@ -245,8 +226,8 @@
   }
   
   .total-row { 
-    margin-top: 12px !important;
-    padding-top: 12px !important;
+    margin-top: 9px !important;
+    padding-top: 9px !important;
     border-top: 2px solid var(--result-border) !important;
     font-weight: 700; 
   }
@@ -256,12 +237,12 @@
   }
 
   .protocol-note {
-    margin-top: 16px;
-    padding: 12px 16px;
+    margin-top: 12px;
+    padding: 10px 14px;
     background-color: #f8fafc;
     border-left: 4px solid var(--primary-color);
     border-radius: 4px;
-    font-size: 14px;
+    font-size: 13.5px;
     color: var(--text-muted);
   }
 
@@ -274,11 +255,11 @@
   /* 頁尾標註樣式 */
   footer {
      text-align: center;
-     padding: 2rem 1rem;
+     padding: 1rem 1rem;
      color: #718096;
-     font-size: 0.95rem;
-     margin-top: 2rem;
-     line-height: 1.6;
+     font-size: 0.9rem;
+     margin-top: 0.75rem;
+     line-height: 1.5;
   }
   footer a, footer a:visited {
      color: #3182ce;
@@ -296,10 +277,6 @@
   <h1>
     <span class="lang-zh">經典SDS-PAGE 鑄膠計算器</span>
     <span class="lang-en">Classic SDS-PAGE Gel Calculator</span>
-    <a id="download-btn" href="https://drive.google.com/file/d/1ZLQd56OE7CVXiFUrnERnXkaphBQvVx7e/view?usp=sharing" target="_blank" rel="noopener noreferrer">
-      <span class="lang-zh">下載離線版</span>
-      <span class="lang-en">Download Offline</span>
-    </a>
   </h1>
   <div class="language-toggle">
     <button id="btn-zh" class="active" onclick="switchLanguage('zh')">中文</button>
