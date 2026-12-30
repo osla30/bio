@@ -28,22 +28,22 @@
             background-color: var(--bg-color);
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             color: var(--text-color);
-            padding-bottom: 50px;
+            padding-bottom: 20px;
         }
 
         /* --- 導覽列修改區塊 Start --- */
         
-        /* 調整容器上邊距，預留更多空間給換行後的選單 (原 90px 改為 140px) */
+        /* 依螢幕寬度動態預留導覽列空間 */
         .container { 
-            margin-top: 140px !important; 
+            margin-top: 68px !important; 
         }
 
         .navbar {
             background-color: #fff;
             box-shadow: 0 2px 4px rgba(0,0,0,0.05);
             border-top: 4px solid var(--primary-color);
-            padding-top: 10px;
-            padding-bottom: 10px;
+            padding-top: 6px;
+            padding-bottom: 6px;
         }
 
         /* 確保導覽列內的容器可以自動換行 */
@@ -53,7 +53,7 @@
             align-items: center;
             justify-content: space-between; /* 標題靠左，按鈕區塊靠右 */
             width: 100%;
-            gap: 10px; /* 區塊間距 */
+            gap: 8px; /* 區塊間距 */
         }
 
         /* 按鈕群組的容器設定 */
@@ -65,14 +65,23 @@
             align-items: center;
         }
 
+        @media (max-width: 1199px) {
+            .container {
+                margin-top: 108px !important;
+            }
+        }
+
         /* 小螢幕時讓按鈕群組置中 */
         @media (max-width: 768px) {
+            .container {
+                margin-top: 140px !important;
+            }
             .nav-buttons-group {
                 justify-content: center;
                 width: 100%;
             }
             .navbar-brand {
-                margin-bottom: 5px;
+                margin-bottom: 4px;
             }
         }
 
@@ -81,14 +90,14 @@
             color: var(--primary-color) !important;
             display: flex;
             align-items: center;
-            font-size: 1.1rem;
+            font-size: 1.05rem;
         }
 
         .badge-engine {
             font-size: 0.7rem;
             background-color: var(--primary-color);
             color: white;
-            padding: 3px 8px;
+            padding: 2px 7px;
             border-radius: 10px;
             margin-left: 8px;
             font-weight: normal;
@@ -100,9 +109,9 @@
             border: 1px solid var(--primary-color);
             color: var(--primary-color);
             background: transparent;
-            padding: 5px 15px;
+            padding: 4px 12px;
             border-radius: 20px;
-            font-size: 0.9rem;
+            font-size: 0.85rem;
             transition: all 0.3s;
             white-space: nowrap;
         }
@@ -112,31 +121,13 @@
             color: white;
         }
 
-        .download-btn {
-            border: 1px solid #6c757d;
-            color: #6c757d;
-            background: transparent;
-            padding: 5px 15px;
-            border-radius: 20px;
-            font-size: 0.9rem;
-            text-decoration: none;
-            display: flex;
-            align-items: center;
-            transition: all 0.3s;
-            white-space: nowrap;
-        }
-        .download-btn:hover {
-            background-color: #6c757d;
-            color: white;
-        }
-
         .nav-action-btn {
             font-weight: 500;
             border-radius: 20px;
-            padding: 5px 20px;
-            font-size: 0.9rem;
+            padding: 4px 14px;
+            font-size: 0.85rem;
             white-space: nowrap;
-            margin: 3px !important; /* 強制按鈕上下左右都有空隙 */
+            margin: 2px !important; /* 強制按鈕上下左右都有空隙 */
         }
 
         /* --- 導覽列修改區塊 End --- */
@@ -145,7 +136,7 @@
             border: none;
             border-radius: 8px;
             box-shadow: var(--card-shadow);
-            margin-bottom: 20px;
+            margin-bottom: 14px;
             background-color: white;
         }
 
@@ -154,15 +145,23 @@
             border-bottom: 1px solid #eee;
             font-weight: bold;
             color: var(--primary-color);
-            padding: 15px 20px;
-            font-size: 1.1rem;
+            padding: 10px 16px;
+            font-size: 1rem;
             display: flex;
             justify-content: space-between;
-            align-items: flex-start; 
+            align-items: center; 
         }
 
         .card-body {
-            padding: 20px;
+            padding: 14px 16px;
+        }
+
+        .card-body hr {
+            margin: 0.65rem 0;
+        }
+
+        .card-body .mb-3 {
+            margin-bottom: 0.65rem !important;
         }
 
         .btn-primary-custom {
@@ -190,10 +189,16 @@
             background: #fff;
             border: 1px solid #dee2e6;
             border-radius: 4px;
-            padding: 15px;
-            margin-top: 5px;
+            padding: 8px 10px;
+            margin-top: 4px;
             overflow-x: auto; /* 新增：允許橫向捲動，避免表格超出邊界 */
             max-width: 100%;  /* 新增：限制最大寬度為父容器的 100% */
+        }
+
+        .bulk-input-container .jexcel > thead > tr > td,
+        .bulk-input-container .jexcel > tbody > tr > td {
+            padding: 3px 5px !important;
+            font-size: 0.85rem;
         }
 
         .bulk-textarea {
@@ -216,33 +221,39 @@
             margin-bottom: 5px;
             color: #555;
             background-color: #f8f9fa;
-            padding: 5px;
+            padding: 4px;
             border-radius: 4px;
             border: 1px solid #eee;
         }
 
         .control-row {
             background-color: #e9ecef;
-            padding: 10px;
+            padding: 7px 10px;
             border-radius: 6px;
-            margin-bottom: 10px;
-            font-size: 0.9rem;
+            margin-bottom: 7px;
+            font-size: 0.86rem;
         }
 
         .table-result th {
             background-color: #f8f9fa;
         }
+
+        .table-result th,
+        .table-result td {
+            padding: 0.38rem 0.5rem;
+            font-size: 0.9rem;
+        }
         
         .footer {
             text-align: center;
-            padding: 20px;
+            padding: 12px;
             color: #888;
             font-size: 0.85rem;
         }
 
         .chart-container-wrapper {
             position: relative;
-            height: 350px; 
+            height: 290px; 
             width: 100%;
         }
 
@@ -256,16 +267,21 @@
         }
 
         .recipe-input-group label {
-            font-size: 0.8rem;
+            font-size: 0.78rem;
             font-weight: 600;
             color: #555;
             margin-bottom: 2px;
         }
+
+        .recipe-input-group .form-control {
+            padding: 0.28rem 0.5rem;
+            font-size: 0.9rem;
+        }
         
         .alert-mini {
-            font-size: 0.85rem;
-            margin-bottom: 5px;
-            padding: 5px 10px;
+            font-size: 0.82rem;
+            margin-bottom: 4px;
+            padding: 4px 8px;
             border-radius: 4px;
         }
         
@@ -277,11 +293,11 @@
         /* 頁尾標註樣式 */
 footer {
    text-align: center;
-   padding: 2rem 1rem;
+   padding: 0.85rem 1rem;
    color: #718096;
-   font-size: 0.95rem;
-   margin-top: 2rem;
-   line-height: 1.6;
+   font-size: 0.9rem;
+   margin-top: 0.5rem;
+   line-height: 1.5;
 }
 footer a, footer a:visited {
    color: #3182ce;
@@ -316,13 +332,9 @@ footer a:hover {
                     <button class="btn btn-outline-secondary nav-action-btn" onclick="clearData()" data-i18n="clear_btn">Clear All</button>
                 </div>
 
-                <div style="width: 15px;"></div>
+                <div style="width: 10px;"></div>
 
                 <div class="d-flex flex-wrap align-items-center justify-content-center gap-2">
-                    <a href="https://drive.google.com/file/d/1HvgRn-5JxICnZJ10wXYT3qNzNu0GsoFE/view?usp=sharing" target="_blank" rel="noopener noreferrer" class="download-btn">
-                        <span class="me-1">📥</span> 
-                        <span data-i18n="download_offline">Download Offline</span>
-                    </a>
                     <div class="d-flex gap-1">
                         <button class="lang-switch-btn" onclick="setLang('en')">English</button>
                         <button class="lang-switch-btn" onclick="setLang('zh')">中文</button>
@@ -444,7 +456,7 @@ footer a:hover {
                 <div class="card">
                     <div class="card-header" data-i18n="calculation_results">Calculation Results</div>
                     <div class="card-body p-0">
-                        <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
+                        <div class="table-responsive" style="max-height: 340px; overflow-y: auto;">
                             <table class="table table-hover table-striped mb-0 table-result">
                                 <thead class="sticky-top bg-light" style="z-index: 5;">
                                     <tr>
@@ -456,7 +468,7 @@ footer a:hover {
                                 </thead>
                                 <tbody id="resultTableBody">
                                     <tr>
-                                        <td colspan="5" class="text-center text-muted p-4" data-i18n="no_result">No results yet. Click Calculate to start.</td>
+                                        <td colspan="5" class="text-center text-muted p-3" data-i18n="no_result">No results yet. Click Calculate to start.</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -464,12 +476,12 @@ footer a:hover {
                     </div>
                 </div>
 
-                <div class="card mt-4 border-success" style="border-width: 2px;">
+                <div class="card border-success" style="border-width: 2px;">
                     <div class="card-header bg-success text-white">
                         <span data-i18n="wb_title">Western Blot 樣本配製計算</span>
                     </div>
                     <div class="card-body">
-                        <div class="row g-2 mb-3 bg-light p-3 rounded">
+                        <div class="row g-2 mb-2 bg-light p-2 rounded">
                             <div class="col-md-3 recipe-input-group">
                                 <label data-i18n="target_protein">目標蛋白量 (µg)</label>
                                 <input type="number" class="form-control" id="wb_mass" value="20" min="0" oninput="if(this.value<0) this.value=0; calculateRecipe()">
@@ -556,7 +568,6 @@ footer a:hover {
                 sample_od: "OD",
                 mean_od: "Mean OD",
                 col_net_od: "Blank-subtracted OD",
-                download_offline: "Offline",
                 wb_title: "Western Blot Recipe Calculator",
                 target_protein: "Target Mass (µg)",
                 target_vol: "Target Vol (per well, µL)",
@@ -610,7 +621,6 @@ footer a:hover {
                 sample_od: "OD",
                 mean_od: "平均 OD",
                 col_net_od: "扣除 Blank 之 OD",
-                download_offline: "離線版",
                 wb_title: "Western Blot 樣本配製計算",
                 target_protein: "目標蛋白量 (µg)",
                 target_vol: "單孔目標體積 (µL)",
