@@ -495,6 +495,7 @@ const CATEGORIES = [
   /* 暫時隱藏 qPCR 區塊{ id: 'cat4', icon: '🧬', color: 'pink', tools: [
     { id: 't12', icon: '📊', url: B + 'q/qpcr', desktopOnly: true } ] },*/
   { id: 'cat5', icon: '✂️', color: 'teal', tools: [
+    { id: 't16', icon: '🧬', url: B + 'primer', kw: 'Primer qPCR TaqMan NCBI Primer-BLAST', desktopOnly: true },
     { id: 't13', icon: '🎯', url: B + 'clone/sdm', desktopOnly: true },
     { id: 't14', icon: '🧵', url: B + 'clone/seamless', desktopOnly: true } ] },
   { id: 'cat6', icon: '🐁', color: 'purple', tools: [
@@ -518,7 +519,7 @@ const translations = {
     cat2_title: '蛋白質電泳',
     cat3_title: '蛋白質分析',
     cat4_title: '核酸分析',
-    cat5_title: '分子克隆',
+    cat5_title: 'PCR設計、分子克隆',
     cat6_title: '動物實驗',
     t1_title: '科科計算器', t1_desc: '各類科學計算：莫耳濃度、稀釋、酸鹼、動物投藥、細胞計數等',
     t2_title: '分子量查詢/計算', t2_desc: '常用化學藥品分子量查詢/計算',
@@ -535,6 +536,7 @@ const translations = {
     t10_title: 'Western Blot 條帶分析工具', t10_desc: '拖曳進 WB 圖片，即可得到灰度值、條帶排版、數值標準化、統計分析等，全都一站式解決',
     t11_title: 'ELISA 數據分析工具', t11_desc: '貼上 OD 值、指定孔位配置與標準品濃度，選擇擬合模型，即可自動產生標準曲線並換算樣品濃度',
     t12_title: 'qPCR 相對定量分析工具', t12_desc: '以 2^(-ΔΔCt) 方法，進行 qPCR 相對定量分析',
+    t16_title: 'PCR 引子設計工具', t16_desc: '支援標準 PCR、qPCR / TaqMan、NCBI 基因快速匯入、既有引子檢測與二聚體／二級結構分析',
     t13_title: '定點突變引子設計 (SDM)', t13_desc: '快速設計取代、插入或缺失定點突變引子與建議退火溫度',
     t14_title: '無縫選殖引子設計 (Seamless)', t14_desc: '設計重疊序列與組裝引子，適用 Gibson Assembly 等無縫選殖',
     t15_title: '大鼠腦部立體定位修正計算器', t15_desc: '修正大鼠因體重差異所造成的腦部座標偏差'
@@ -555,7 +557,7 @@ const translations = {
     cat2_title: 'Protein Electrophoresis',
     cat3_title: 'Protein Analysis',
     cat4_title: 'Nucleic Acid Analysis',
-    cat5_title: 'Molecular Cloning',
+    cat5_title: 'PCR Design & Molecular Cloning',
     cat6_title: 'Animal Experiments',
     t1_title: 'BioCalculator', t1_desc: 'Molarity, dilution, acid-base, animal dosing, cell counting, etc.',
     t2_title: 'Chemical MW Lookup & Calculator', t2_desc: 'Chemical MW lookup & calculation',
@@ -572,6 +574,7 @@ const translations = {
     t10_title: 'Western Blot Band Analysis Tool', t10_desc: 'Drag in your WB image to get densitometry, band layout, normalization, statistics and more, all in one place',
     t11_title: 'ELISA Data Analysis Tool', t11_desc: 'Paste OD values, assign plate layout and standards, pick a fitting model to get a standard curve and sample concentrations',
     t12_title: 'qPCR Relative Quantification Tool', t12_desc: 'qPCR relative quantification using the 2^(-ΔΔCt) method',
+    t16_title: 'PCR Primer Designer', t16_desc: 'Design and check primers for standard PCR, qPCR & TaqMan with NCBI gene import, dimer and secondary structure analysis',
     t13_title: 'Site-Directed Mutagenesis Primer Design (SDM)', t13_desc: 'Quickly design primers for substitution, insertion or deletion mutations, with suggested annealing temperature',
     t14_title: 'Seamless Cloning Primer Design (Seamless)', t14_desc: 'Design overlapping sequences and assembly primers for Gibson Assembly and other seamless cloning',
     t15_title: 'Rat Brain Stereotaxic Corrector', t15_desc: 'Correct rat brain coordinate deviations caused by body weight differences'
