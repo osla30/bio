@@ -1,0 +1,1674 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bradford / BCA Protein Assay | 蛋白質定量工具</title>
+    <link href="bootstrap.min.css" rel="stylesheet">
+    
+    <script src="bootstrap.bundle.min.js"></script>
+    
+    <script src="chart.js"></script>
+
+    <script src="jsuites.min.js"></script>
+    <link rel="stylesheet" href="jsuites.min.css" type="text/css" />
+
+    <script src="index.min.js"></script>
+    <link rel="stylesheet" href="jspreadsheet.min.css" type="text/css" />
+    
+    <style>
+        :root {
+            --primary-color: #0d6efd; 
+            --bg-color: #f4f6f9;
+            --text-color: #333;
+            --card-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        body {
+            background-color: var(--bg-color);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            color: var(--text-color);
+            padding-bottom: 20px;
+        }
+
+        /* --- 導覽列修改區塊 Start --- */
+        
+        /* 依螢幕寬度動態預留導覽列空間 */
+        .container { 
+            margin-top: 68px !important; 
+        }
+
+        .navbar {
+            background-color: #fff;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            border-top: 4px solid var(--primary-color);
+            padding-top: 6px;
+            padding-bottom: 6px;
+        }
+
+        /* 確保導覽列內的容器可以自動換行 */
+        .navbar-container-flex {
+            display: flex;
+            flex-wrap: wrap; /* 關鍵：允許換行 */
+            align-items: center;
+            justify-content: space-between; /* 標題靠左，按鈕區塊靠右 */
+            width: 100%;
+            gap: 8px; /* 區塊間距 */
+        }
+
+        /* 按鈕群組的容器設定 */
+        .nav-buttons-group {
+            display: flex;
+            flex-wrap: wrap; /* 關鍵：按鈕太多時自動換行 */
+            justify-content: flex-end; /* 預設靠右 */
+            gap: 5px;
+            align-items: center;
+        }
+
+        @media (max-width: 1199px) {
+            .container {
+                margin-top: 108px !important;
+            }
+        }
+
+        /* 小螢幕時讓按鈕群組置中 */
+        @media (max-width: 768px) {
+            .container {
+                margin-top: 140px !important;
+            }
+            .nav-buttons-group {
+                justify-content: center;
+                width: 100%;
+            }
+            .navbar-brand {
+                margin-bottom: 4px;
+            }
+        }
+
+        .navbar-brand {
+            font-weight: bold;
+            color: var(--primary-color) !important;
+            display: flex;
+            align-items: center;
+            font-size: 1.05rem;
+        }
+
+        .badge-engine {
+            font-size: 0.7rem;
+            background-color: var(--primary-color);
+            color: white;
+            padding: 2px 7px;
+            border-radius: 10px;
+            margin-left: 8px;
+            font-weight: normal;
+            letter-spacing: 0.5px;
+            white-space: nowrap;
+        }
+
+        .lang-switch-btn {
+            border: 1px solid var(--primary-color);
+            color: var(--primary-color);
+            background: transparent;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            transition: all 0.3s;
+            white-space: nowrap;
+        }
+
+        .lang-switch-btn:hover, .lang-switch-btn.active {
+            background-color: var(--primary-color);
+            color: white;
+        }
+
+        .nav-action-btn {
+            font-weight: 500;
+            border-radius: 20px;
+            padding: 4px 14px;
+            font-size: 0.85rem;
+            white-space: nowrap;
+            margin: 2px !important; /* 強制按鈕上下左右都有空隙 */
+        }
+
+        /* --- 導覽列修改區塊 End --- */
+
+        .card {
+            border: none;
+            border-radius: 8px;
+            box-shadow: var(--card-shadow);
+            margin-bottom: 14px;
+            background-color: white;
+        }
+
+        .card-header {
+            background-color: white;
+            border-bottom: 1px solid #eee;
+            font-weight: bold;
+            color: var(--primary-color);
+            padding: 10px 16px;
+            font-size: 1rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center; 
+        }
+
+        .card-body {
+            padding: 14px 16px;
+        }
+
+        .card-body hr {
+            margin: 0.65rem 0;
+        }
+
+        .card-body .mb-3 {
+            margin-bottom: 0.65rem !important;
+        }
+
+        .btn-primary-custom {
+            background-color: var(--primary-color);
+            border-color: var(--primary-color);
+            color: white;
+        }
+        .btn-primary-custom:hover { background-color: #0b5ed7; border-color: #0a58ca; color: white; }
+        
+        .btn-success-custom {
+            background-color: #198754;
+            border-color: #198754;
+            color: white;
+        }
+        .btn-success-custom:hover { background-color: #157347; border-color: #146c43; color: white; }
+
+        .btn-info-custom {
+            background-color: #0dcaf0;
+            border-color: #0dcaf0;
+            color: white;
+        }
+        .btn-info-custom:hover { background-color: #31d2f2; border-color: #25cff2; color: white; }
+
+        .bulk-input-container {
+            background: #fff;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            padding: 8px 10px;
+            margin-top: 4px;
+            overflow-x: auto; /* 新增：允許橫向捲動，避免表格超出邊界 */
+            max-width: 100%;  /* 新增：限制最大寬度為父容器的 100% */
+        }
+
+        .bulk-input-container .jexcel > thead > tr > td,
+        .bulk-input-container .jexcel > tbody > tr > td {
+            padding: 3px 5px !important;
+            font-size: 0.85rem;
+        }
+
+        .bulk-textarea {
+            font-family: monospace;
+            font-size: 0.9rem;
+            white-space: pre;
+            overflow-x: auto;
+            resize: vertical;
+            border-color: #ced4da;
+        }
+        .bulk-textarea:focus {
+            background-color: #f8fbff;
+            border-color: var(--primary-color);
+        }
+
+        .column-header {
+            font-weight: 600;
+            font-size: 0.85rem;
+            text-align: center;
+            margin-bottom: 5px;
+            color: #555;
+            background-color: #f8f9fa;
+            padding: 4px;
+            border-radius: 4px;
+            border: 1px solid #eee;
+        }
+
+        .control-row {
+            background-color: #e9ecef;
+            padding: 7px 10px;
+            border-radius: 6px;
+            margin-bottom: 7px;
+            font-size: 0.86rem;
+        }
+
+        .table-result th {
+            background-color: #f8f9fa;
+        }
+
+        .table-result th,
+        .table-result td {
+            padding: 0.38rem 0.5rem;
+            font-size: 0.9rem;
+        }
+        
+        .footer {
+            text-align: center;
+            padding: 12px;
+            color: #888;
+            font-size: 0.85rem;
+        }
+
+        .chart-container-wrapper {
+            position: relative;
+            height: 290px; 
+            width: 100%;
+        }
+
+        .equation-text {
+            font-family: monospace;
+            font-size: 0.85rem;
+            color: var(--primary-color);
+            text-align: right;
+            font-weight: bold;
+            margin-top: 2px;
+        }
+
+        .recipe-input-group label {
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: #555;
+            margin-bottom: 2px;
+        }
+
+        .recipe-input-group .form-control {
+            padding: 0.28rem 0.5rem;
+            font-size: 0.9rem;
+        }
+        
+        .alert-mini {
+            font-size: 0.82rem;
+            margin-bottom: 4px;
+            padding: 4px 8px;
+            border-radius: 4px;
+        }
+        
+        .text-danger-bold {
+            color: #dc3545;
+            font-weight: bold;
+        }
+
+        /* 頁尾標註樣式 */
+footer {
+   text-align: center;
+   padding: 0.85rem 1rem;
+   color: #718096;
+   font-size: 0.9rem;
+   margin-top: 0.5rem;
+   line-height: 1.5;
+}
+footer a, footer a:visited {
+   color: #3182ce;
+   text-decoration: none;
+   font-weight: bold;
+}
+footer a:hover {
+   text-decoration: underline;
+}
+    </style>
+</head>
+<body>
+
+    <nav class="navbar navbar-light fixed-top">
+        <div class="container-fluid px-4 navbar-container-flex">
+            
+            <a class="navbar-brand me-3" href="#" style="font-weight: bold; color: var(--primary-color); display: flex; align-items: center;">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2"><path d="M2 12h5l3-9 4 18 4-9h4"></path></svg>
+                <span data-i18n="title">Bradford / BCA Protein Assay</span>
+                <span class="badge-engine d-none d-sm-inline-block">For Western Blot</span>
+            </a>
+
+            <div class="nav-buttons-group flex-grow-1">
+                
+                <div class="d-flex flex-wrap justify-content-center gap-1">
+                    <button class="btn btn-primary-custom nav-action-btn" onclick="calculate()" data-i18n="calculate_btn">Calculate Analysis</button>
+                    <button class="btn btn-success-custom nav-action-btn" onclick="exportExcel()" data-i18n="export_btn">Export CSV</button>
+                    <!-- 新增：匯入 CSV 用的隱藏輸入框與按鈕 -->
+                    <input type="file" id="csvFileInput" accept=".csv" style="display: none;" onchange="importCSV(event)">
+                    <button class="btn btn-warning nav-action-btn text-dark" onclick="document.getElementById('csvFileInput').click()" data-i18n="import_btn">匯入 CSV (Excel)</button>
+                    <button class="btn btn-info-custom nav-action-btn" onclick="downloadChart()" data-i18n="download_chart_btn">Download Chart</button>
+                    <button class="btn btn-outline-secondary nav-action-btn" onclick="clearData()" data-i18n="clear_btn">Clear All</button>
+                </div>
+
+                <div style="width: 10px;"></div>
+
+                <div class="d-flex flex-wrap align-items-center justify-content-center gap-2">
+                    <div class="d-flex gap-1">
+                        <button class="lang-switch-btn" onclick="setLang('en')">English</button>
+                        <button class="lang-switch-btn" onclick="setLang('zh')">中文</button>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-5">
+                <div class="card">
+                    <div class="card-header" data-i18n="settings_input">Settings & Input</div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label class="form-label fw-bold" data-i18n="regression_model">Regression Model:</label>
+                            <div class="p-2 bg-light border rounded text-primary fw-bold">
+                                Linear Regression (y = ax + b)
+                            </div>
+                            <div class="form-text text-muted mt-2" style="font-size: 0.85rem;" data-i18n="model_hint">
+                                Bradford：595nm / BCA：562nm
+                            </div>
+                        </div>
+
+                        <hr>
+
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <label class="form-label fw-bold mb-0" data-i18n="standard_data">Standard Curve Data:</label>
+                                <button class="btn btn-sm btn-link p-0 text-decoration-none" onclick="loadDemoData()" data-i18n="load_demo">Load Demo</button>
+                            </div>
+                            
+                            <!-- 新增：自帶標準品濃度下拉選單 -->
+                            <div class="mb-2">
+                                <!-- 加入 style="color: red; font-weight: bold;" 讓預設字體變紅色且明顯 -->
+                                <select class="form-select form-select-sm" id="autoStdConc" onchange="fillStandardConc()" style="color: #dc3545; font-weight: bold;">
+                                    <option value="" data-i18n="select_std_conc">→ 下拉選擇內建標準品濃度 or 自行輸入</option>
+                                    
+                                    <!-- 使用 Unicode 符號 📌 或是括號來凸顯 0.75 與 0.025 -->
+                                    <option value="2,1.5,1,0.75,0.5,0.25,0.125,0" style="color: #333; font-weight: normal;">【8-1 ↘】：2、1.5、1、(0.75)、0.5、0.25、0.125、0</option>
+                                    <option value="0,0.125,0.25,0.5,0.75,1,1.5,2" style="color: #333; font-weight: normal;">【8-1 ↗】：0、0.125、0.25、0.5、(0.75)、1、1.5、2</option>
+                                    
+                                    <option value="2,1.5,1,0.5,0.25,0.125,0.025,0" style="color: #333; font-weight: normal;">【8-2 ↘】：2、1.5、1、0.5、0.25、0.125、(0.025)、0</option>
+                                    <option value="0,0.025,0.125,0.25,0.5,1,1.5,2" style="color: #333; font-weight: normal;">【8-2 ↗】：0、(0.025)、0.125、0.25、0.5、1、1.5、2</option>
+                                    
+                                    <option value="2,1.5,1,0.75,0.5,0.25,0.125,0.025,0" style="color: #333; font-weight: normal;">【9 ↘】：2、1.5、1、(0.75)、0.5、0.25、0.125、(0.025)、0</option>
+                                    <option value="0,0.025,0.125,0.25,0.5,0.75,1,1.5,2" style="color: #333; font-weight: normal;">【9 ↗】：0、(0.025)、0.125、0.25、0.5、(0.75)、1、1.5、2</option>
+                                    
+                                    <option value="0.25,0.125,0.05,0.025,0.005,0" style="color: #333; font-weight: normal;">【6 ↘】：0.25、0.125、0.05、0.025、0.005、0</option>
+                                    <option value="0,0.005,0.025,0.05,0.125,0.25" style="color: #333; font-weight: normal;">【6 ↗】：0、0.005、0.025、0.05、0.125、0.25</option>
+                                </select>
+                            </div>
+                            
+                            <div class="control-row row g-2">
+                                <div class="col-12">
+                                    <label class="form-label mb-1 small" data-i18n="replicates">OD Replicates</label>
+                                    <select class="form-select form-select-sm" id="stdReplicates" onchange="saveAndRenderAllInputs()">
+                                        <option value="1">1</option>
+                                        <option value="2">2</option>
+                                        <option value="3">3</option>
+                                    </select>
+                                </div>
+                            </div>
+                            
+                            <div class="alert alert-info alert-mini" data-i18n="input_hint">Tip: Ensure no empty lines to prevent misalignment.</div>
+                            <div class="alert alert-warning alert-mini" data-i18n="blank_hint">Important: Please include 0 conc and its OD.</div>
+                            
+                            <div id="stdDataContainer" class="bulk-input-container">
+                            </div>
+                        </div>
+
+                        <hr>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold" data-i18n="sample_data">Sample Data (Name & ODs):</label>
+                            
+                            <div class="control-row row g-2">
+                                <div class="col-12">
+                                    <label class="form-label mb-1 small" data-i18n="replicates">OD Replicates</label>
+                                    <select class="form-select form-select-sm" id="sampleReplicates" onchange="saveAndRenderAllInputs()">
+                                        <option value="1">1</option>
+                                        <option value="2">2</option>
+                                        <option value="3">3</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="alert alert-info alert-mini" data-i18n="input_hint">Tip: Ensure no empty lines to prevent misalignment.</div>
+                            <div id="sampleDataContainer" class="bulk-input-container">
+                            </div>
+                        </div>
+
+                        <div class="mb-2">
+                            <label class="form-label fw-bold" data-i18n="dilution_factor">Dilution Factor:</label>
+                            <input type="number" class="form-control" id="dilutionFactor" value="1" min="1" step="any" onchange="calculate()">
+                            <div class="form-text text-muted" data-i18n="dilution_hint">Result concentration will be multiplied by this factor.</div>
+                        </div>
+
+                    </div>
+                </div>
+            </div> 
+            
+            <div class="col-lg-7">
+                <div class="card">
+                    <div class="card-header">
+                        <span data-i18n="standard_curve">Standard Curve</span>
+                        <div id="r2_score" class="equation-text"></div>
+                    </div>
+                    <div class="card-body">
+                        <div id="r2_warning_box" class="alert alert-warning py-1 px-2 mb-2" style="display:none; font-size:0.85rem;"></div>
+                        <div class="chart-container-wrapper">
+                            <canvas id="elisaChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header" data-i18n="calculation_results">Calculation Results</div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive" style="max-height: 340px; overflow-y: auto;">
+                            <table class="table table-hover table-striped mb-0 table-result">
+                                <thead class="sticky-top bg-light" style="z-index: 5;">
+                                    <tr>
+                                        <th data-i18n="sample_name_col">Sample Name</th>
+                                        <th data-i18n="mean_od">Mean OD</th>
+                                        <th data-i18n="col_net_od">Net OD</th> <th data-i18n="calc_conc">Concentration</th>
+                                        <th data-i18n="status">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="resultTableBody">
+                                    <tr>
+                                        <td colspan="5" class="text-center text-muted p-3" data-i18n="no_result">No results yet. Click Calculate to start.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card border-success" style="border-width: 2px;">
+                    <div class="card-header bg-success text-white">
+                        <span data-i18n="wb_title">Western Blot 樣本配製計算</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-2 mb-2 bg-light p-2 rounded">
+                            <div class="col-md-3 recipe-input-group">
+                                <label data-i18n="target_protein">目標蛋白量 (µg)</label>
+                                <input type="number" class="form-control" id="wb_mass" value="20" min="0" oninput="if(this.value<0) this.value=0; calculateRecipe()">
+                            </div>
+                            <div class="col-md-3 recipe-input-group">
+                                <label data-i18n="target_vol">單孔目標體積 (µL)</label>
+                                <input type="number" class="form-control" id="wb_vol" value="20" min="0" oninput="if(this.value<0) this.value=0; calculateRecipe()">
+                            </div>
+                            <div class="col-md-3 recipe-input-group">
+                                <label data-i18n="buffer_x">Sample Buffer 倍數 (X)</label>
+                                <input type="number" class="form-control" id="wb_buffer" value="4" oninput="calculateRecipe()">
+                            </div>
+                            <div class="col-md-3 recipe-input-group">
+                                <label data-i18n="prep_n">配製份數 (n)</label>
+                                <input type="number" class="form-control" id="wb_n" value="2" min="0" oninput="if(this.value<0) this.value=0; calculateRecipe()">
+                            </div>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-sm text-center align-middle">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th data-i18n="sample_name_col">樣本名稱</th>
+                                        <th data-i18n="col_prot_vol">蛋白體積 (µL)</th>
+                                        <th data-i18n="col_water_vol">稀釋液 (µL)</th>
+                                        <th data-i18n="col_buff_vol">Buffer (µL)</th>
+                                        <th data-i18n="col_total_vol">總體積 (µL)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="recipeTableBody">
+                                    <tr>
+                                        <td colspan="5" class="text-muted py-3" data-i18n="no_result">
+                                            請先進行上方計算
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+            </div> 
+        </div> 
+    </div> 
+<footer>
+ Back to <a href="https://osla30.github.io/bio/toolbox" target="_blank">ToolBox</a>
+</footer>
+    
+    <script>
+        let globalAppliedDilution = 1;
+        const i18n = {
+            en: {
+                title: "Bradford / BCA Protein Assay",
+                settings_input: "Settings & Input",
+                select_std_conc: "→ Select Built-in Standard Conc. or Input Manually",
+                regression_model: "Regression Model:",
+                standard_data: "Standard Curve Data:",
+                load_demo: "Load Demo",
+                sample_data: "Sample Data (Name & ODs):",
+                input_hint: "Tip: Ensure no empty lines between data to prevent misalignment.",
+                blank_hint: "Ensure you include <span class='text-danger-bold'>Concentration 0</span> and its <span class='text-danger-bold'>corresponding OD</span> (for Blank).",
+                replicates: "Replicates",
+                dilution_factor: "Dilution Factor:",
+                dilution_hint: "Result concentration will be multiplied by this factor. (Calculated based on standard)",
+                calculate_btn: "Calculate",
+                export_btn: "Export CSV (Excel)",
+                import_btn: "Import CSV",
+                import_success: "Data imported successfully!",
+                download_chart_btn: "Download Curve",
+                clear_btn: "Clear All",
+                standard_curve: "Standard Curve",
+                calculation_results: "Results",
+                calc_conc: "Conc. (μg/μL)",
+                status: "Note",
+                no_result: "No results yet. Click Calculate to start.",
+                model_hint: "Bradford: 595nm / BCA: 562nm",
+                conc_lbl: "Conc (μg/μL)",
+                od_lbl: "OD",
+                od_net_lbl: "Blank-subtracted OD",
+                ph_col: "Paste column...",
+                no_calc_alert: "Please calculate first.",
+                sample_name_input: "Sample Name",
+                sample_name_col: "Sample Name",
+                sample_od: "OD",
+                mean_od: "Mean OD",
+                col_net_od: "Blank-subtracted OD",
+                wb_title: "Western Blot Recipe Calculator",
+                target_protein: "Target Mass (µg)",
+                target_vol: "Target Vol (per well, µL)",
+                buffer_x: "Sample Buffer Conc. (X)",
+                prep_n: "Replicates (n)",
+                col_prot_vol: "Protein Vol (µL)",
+                col_water_vol: "Diluent Vol (µL)",
+                col_buff_vol: "Buffer Vol (µL)",
+                col_total_vol: "Total Vol (µL)",
+                r2_warning: "Warning: R² < 0.98. The linearity is poor, results may be inaccurate.",
+                note_high: "Above Std Range",
+                note_low: "Below Std Range",
+                note_neg: "Noise / Neg", 
+                err_buff_x: "Error: Buffer X ≤ 1", 
+                err_no_blank: "Error: No 'Concentration 0' point found!\n\nThe system requires a 0-concentration point to calculate the baseline (Blank).\nIf your instrument has already auto-subtracted the background, please manually add a row with '0' Concentration and '0' OD in the Standard Data.",
+                chart_std_data: "Std Data (Blank-subtracted OD)",
+                chart_linear_fit: "Linear Fit"
+            },
+            zh: {
+                title: "Bradford / BCA 蛋白質定量工具",
+                settings_input: "設定與輸入",
+                select_std_conc: "→ 下拉選擇內建標準品濃度 or 自行輸入",
+                regression_model: "回歸模型:",
+                standard_data: "標準品數據 (Standard):",
+                load_demo: "載入範例",
+                sample_data: "樣本數據 (Sample):",
+                input_hint: "提示：請確保數據間無空行，以免名稱與數值錯位。",
+                blank_hint: "請確保數值當中有<span class='text-danger-bold'>濃度為0的濃度</span>以及<span class='text-danger-bold'>相對應的OD值</span> (當作 Blank 扣除)。",
+                replicates: "OD重複數",
+                dilution_factor: "樣本稀釋倍數:",
+                dilution_hint: "計算出的濃度將會乘以輸入的倍數 (基於標準品回歸)。",
+                calculate_btn: "開始計算",
+                export_btn: "匯出 CSV (Excel)",
+                import_btn: "匯入 CSV (Excel)",
+                import_success: "CSV 資料匯入成功！",
+                download_chart_btn: "下載曲線圖",
+                clear_btn: "清除全部",
+                standard_curve: "標準曲線圖",
+                calculation_results: "計算結果",
+                calc_conc: "推算濃度 (μg/μL)",
+                status: "備註",
+                no_result: "尚無結果，請輸入數據後點擊計算。",
+                model_hint: "Bradford：595nm / BCA： 562nm",
+                conc_lbl: "濃度 (μg/μL)",
+                od_lbl: "OD",
+                od_net_lbl: "扣除 Blank 之 OD",
+                ph_col: "請貼上整欄數據...",
+                no_calc_alert: "請先進行計算後再匯出。",
+                sample_name_input: "樣本名稱",
+                sample_name_col: "樣本名稱",
+                sample_od: "OD",
+                mean_od: "平均 OD",
+                col_net_od: "扣除 Blank 之 OD",
+                wb_title: "Western Blot 樣本配製計算",
+                target_protein: "目標蛋白量 (µg)",
+                target_vol: "單孔目標體積 (µL)",
+                buffer_x: "Sample Buffer 倍數 (X)",
+                prep_n: "配製份數 (n)",
+                col_prot_vol: "蛋白體積 (µL)",
+                col_water_vol: "稀釋液體積 (µL)",
+                col_buff_vol: "Buffer體積 (µL)",
+                col_total_vol: "總體積 (µL)",
+                r2_warning: "警告：R² < 0.98，線性擬合度不佳，結果可能不準確。",
+                note_high: "高於標準曲線",
+                note_low: "低於標準曲線",
+                note_neg: "數值異常/雜訊", 
+                err_buff_x: "錯誤：Buffer倍數 ≤ 1", 
+                err_no_blank: "錯誤：未找到「濃度 0」的數據點！\n\n本工具需要 0 濃度的數據來計算背景值 (Blank)。\n若您的機器測量時已自動扣除背景 (Auto-zero)，請務必在標準品清單中手動加入一行「濃度 0」與「OD 0」的數據，以便程式運作。",
+                chart_std_data: "標準品數據 (已扣除 Blank)",
+                chart_linear_fit: "線性擬合線"
+            }
+        };
+
+        let stdSpreadsheet = null;
+        let sampleSpreadsheet = null;
+        let currentLang = 'zh';
+        let globalStdData = [];
+        let globalSampleResults = [];
+        let globalFitResult = null;
+        let myChart = null;
+        let globalBlankOD = 0; 
+        // 透過指數平移進行精準四捨五入，消除 JS 浮點誤差
+        // 使用 toFixed 強制數值收斂，避免極小值觸發原生科學記號轉型的 NaN Bug
+        const fixFloat = (num, decimals = 8) => Number(num.toFixed(decimals));
+        // 將特殊符號轉換為 HTML 實體，避免表格渲染崩潰
+        const escapeHTML = (str) => {
+            if (typeof str !== 'string') return str;
+            return str.replace(/[&<>'"]/g, tag => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+            }[tag]));
+        };
+
+        function setLang(lang) {
+            currentLang = lang;
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const key = el.getAttribute('data-i18n');
+                if (i18n[lang][key]) el.innerHTML = i18n[lang][key];
+            });
+            document.querySelectorAll('.lang-switch-btn').forEach(btn => {
+                btn.classList.remove('active');
+                if (btn.textContent.includes(lang === 'en' ? 'English' : '中文')) btn.classList.add('active');
+            });
+            saveAndRenderAllInputs();
+            if(globalFitResult !== null) calculate(); 
+        }
+
+        document.addEventListener('DOMContentLoaded', () => { setLang('zh'); });
+
+        // 全域狀態暫存
+let cachedInputData = { stdConc: [], stdOds: [[], [], []], sampleName: [], sampleOds: [[], [], []] };
+
+function saveAndRenderAllInputs() {
+    // 【補強】強制關閉 Jspreadsheet 正在編輯的單元格，確保切換重複數時，最後一筆輸入的數值能被正確寫入快取
+    if (stdSpreadsheet && stdSpreadsheet.edition) { try { stdSpreadsheet.closeEditor(stdSpreadsheet.edition[0], true); } catch(e){} }
+    if (sampleSpreadsheet && sampleSpreadsheet.edition) { try { sampleSpreadsheet.closeEditor(sampleSpreadsheet.edition[0], true); } catch(e){} }
+
+    // 確保輸入框失焦，捕捉正在打字尚未 Enter 的內容
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur(); 
+    }
+    // 1. 若表格已存在，抓取當下 Jspreadsheet 數據存入快取
+    if (stdSpreadsheet) {
+        let data = stdSpreadsheet.getData();
+        let concs = [], ods = [[], [], []];
+        data.forEach(row => {
+            concs.push(row[0] !== null ? row[0] : '');
+            for(let c=1; c<row.length; c++) {
+                if(c-1 < 3) ods[c-1].push(row[c] !== null ? row[c] : '');
+            }
+        });
+        cachedInputData.stdConc = [...concs];
+        // 標準品區塊替換
+let activeStdCols = stdSpreadsheet.options.columns.length - 1;
+for(let r=0; r<activeStdCols && r<3; r++) cachedInputData.stdOds[r] = [...ods[r]];
+    }
+    
+    if (sampleSpreadsheet) {
+        let data = sampleSpreadsheet.getData();
+        let names = [], ods = [[], [], []];
+        data.forEach(row => {
+            names.push(row[0] !== null ? row[0] : '');
+            for(let c=1; c<row.length; c++) {
+                if(c-1 < 3) ods[c-1].push(row[c] !== null ? row[c] : '');
+            }
+        });
+        cachedInputData.sampleName = [...names];
+        // 樣本區塊替換
+let activeSampleCols = sampleSpreadsheet.options.columns.length - 1;
+for(let r=0; r<activeSampleCols && r<3; r++) cachedInputData.sampleOds[r] = [...ods[r]];
+    }
+
+    // 2. 重新渲染 HTML (重新初始化表格)
+    renderStandardInputs();
+    renderSampleInputs();
+}
+
+function renderStandardInputs() {
+    const reps = parseInt(document.getElementById('stdReplicates').value);
+    const container = document.getElementById('stdDataContainer');
+    
+    // 【修復】正確銷毀舊的 Jspreadsheet 實例，釋放全域事件監聽器
+    if (stdSpreadsheet) {
+        stdSpreadsheet.destroy();
+        stdSpreadsheet = null;
+    }
+    container.innerHTML = ''; // 清空容器
+    
+    // 設定 Jspreadsheet 欄位 (無字元限制)
+    let columns = [
+        { type: 'text', title: i18n[currentLang].conc_lbl, width: 100, align: 'center' }
+    ];
+    for(let r=1; r<=reps; r++) {
+        columns.push({ type: 'text', title: `${i18n[currentLang].od_lbl} #${r}`, width: 75, align: 'center' });
+    }
+
+    // 將快取資料轉為 Jspreadsheet 格式
+    let initialData = [];
+    let concs = cachedInputData.stdConc || [];
+    let ods = [];
+    for (let r=0; r<reps; r++) ods.push(cachedInputData.stdOds[r] || []);
+    
+    // 【修復】動態比對所有 OD 陣列的長度，避免更換濃度時造成較長的 OD 數據被截斷
+    let maxOdLen = 0;
+    for (let r = 0; r < reps; r++) {
+        if (ods[r].length > maxOdLen) maxOdLen = ods[r].length;
+    }
+    let rowsCount = Math.max(9, concs.length, maxOdLen);
+    
+    for (let i = 0; i < rowsCount; i++) {
+        let row = [concs[i] !== undefined ? concs[i] : ''];
+        for (let r = 0; r < reps; r++) {
+            row.push(ods[r][i] !== undefined ? ods[r][i] : '');
+        }
+        initialData.push(row);
+    }
+
+    stdSpreadsheet = jspreadsheet(container, {
+        data: initialData,
+        columns: columns,
+        allowInsertRow: true,
+        allowManualInsertRow: true,
+        allowDeleteRow: true,  // 新增：允許刪除行
+        allowInsertColumn: false,
+        allowDeleteColumn: false,
+        minSpareRows: 1,       // 新增：底部永遠自動保留一行空白 (打字會無限往下增生)
+        wordWrap: true
+    });
+}
+
+function renderSampleInputs() {
+    const reps = parseInt(document.getElementById('sampleReplicates').value);
+    const container = document.getElementById('sampleDataContainer');
+    
+    // 【修復】正確銷毀舊的 Jspreadsheet 實例
+    if (sampleSpreadsheet) {
+        sampleSpreadsheet.destroy();
+        sampleSpreadsheet = null;
+    }
+    container.innerHTML = '';
+    
+    let columns = [
+        { type: 'text', title: i18n[currentLang].sample_name_col, width: 120, align: 'center' }
+    ];
+    for(let r=1; r<=reps; r++) {
+        columns.push({ type: 'text', title: `${i18n[currentLang].sample_od} #${r}`, width: 75, align: 'center' });
+    }
+
+    let initialData = [];
+    let names = cachedInputData.sampleName || [];
+    let ods = [];
+    for (let r=0; r<reps; r++) ods.push(cachedInputData.sampleOds[r] || []);
+    
+    // 【修復】動態比對所有 OD 陣列的長度，避免漏填名稱時導致複製的 OD 數據被截斷
+    let maxOdLen = 0;
+    for (let r = 0; r < reps; r++) {
+        if (ods[r].length > maxOdLen) maxOdLen = ods[r].length;
+    }
+    let rowsCount = Math.max(10, names.length, maxOdLen);
+    
+    for (let i = 0; i < rowsCount; i++) {
+        let row = [names[i] !== undefined ? names[i] : ''];
+        for (let r = 0; r < reps; r++) {
+            row.push(ods[r][i] !== undefined ? ods[r][i] : '');
+        }
+        initialData.push(row);
+    }
+
+    sampleSpreadsheet = jspreadsheet(container, {
+        data: initialData,
+        columns: columns,
+        allowInsertRow: true,
+        allowManualInsertRow: true,
+        allowDeleteRow: true,  // 新增：允許刪除行
+        allowInsertColumn: false,
+        allowDeleteColumn: false,
+        minSpareRows: 1,       // 新增：底部永遠自動保留一行空白 (打字會無限往下增生)
+        wordWrap: true
+    });
+}
+
+    function getStandardData() {
+    const reps = parseInt(document.getElementById('stdReplicates').value);
+    if (stdSpreadsheet && stdSpreadsheet.edition) {
+        try { stdSpreadsheet.closeEditor(stdSpreadsheet.edition[0], true); } catch(e){}
+    }
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur(); 
+    } 
+    let rawData = stdSpreadsheet.getData();
+    let data = [];
+let missingOds = []; // 新增：紀錄有濃度卻無有效 OD 的點
+
+for(let i=0; i<rawData.length; i++) {
+    let row = rawData[i];
+    let concStr = (row[0] !== null && row[0] !== undefined && row[0] !== '') ? String(row[0]).trim() : '';
+    let conc = concStr === '' ? NaN : Number(concStr.replace(/,/g, ''));
+    if (!Number.isFinite(conc)) continue;
+    
+    let rawOdsToStore = [];
+    let validOdsForAvg = [];
+    for(let r=0; r<reps; r++) {
+        let odStr = (row[r+1] !== null && row[r+1] !== undefined && row[r+1] !== '') ? String(row[r+1]).trim() : '';
+        let odVal = odStr === '' ? null : Number(odStr.replace(/,/g, ''));
+        if (odVal !== null && !Number.isFinite(odVal)) odVal = null;
+        rawOdsToStore.push(odVal);
+        if (odVal !== null) validOdsForAvg.push(odVal);
+    }
+    
+    if (validOdsForAvg.length > 0) {
+        let avgOd = fixFloat(validOdsForAvg.reduce((a,b) => a + b, 0) / validOdsForAvg.length);
+        data.push({ x: conc, y: avgOd, rawOds: rawOdsToStore });
+    } else if (Number.isFinite(conc)) {
+        // 新增判斷：若有輸入濃度，但 OD 完全沒有輸入
+        missingOds.push(conc);
+    }
+}
+
+// 迴圈結束後，若有遺漏點則跳出提示
+if (missingOds.length > 0) {
+    let msg = currentLang === 'zh' 
+        ? `提醒：標準品濃度 [${missingOds.join(', ')}] 缺乏對應的 OD 值，已自動略過不計入標準曲線。` 
+        : `Note: Standard concentration(s) [${missingOds.join(', ')}] have no OD values and were skipped.`;
+    alert(msg);
+}
+
+return data;
+}
+
+function getSampleData() {
+    const reps = parseInt(document.getElementById('sampleReplicates').value);
+    if (sampleSpreadsheet && sampleSpreadsheet.edition) { 
+        try { sampleSpreadsheet.closeEditor(sampleSpreadsheet.edition[0], true); } catch(e){}
+    }
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur(); 
+    } 
+    let rawData = sampleSpreadsheet.getData();
+    let results = [];
+    
+    for(let i=0; i<rawData.length; i++) {
+        let row = rawData[i];
+        let sName = (row[0] !== null && row[0] !== undefined && row[0] !== '') ? String(row[0]).trim() : '';
+        
+        let rawOdsToStore = [];
+        let validOdsForAvg = [];
+        for(let r=0; r<reps; r++) {
+            let odStr = (row[r+1] !== null && row[r+1] !== undefined && row[r+1] !== '') ? String(row[r+1]).trim() : '';
+            let odVal = odStr === '' ? null : Number(odStr.replace(/,/g, ''));
+            if (odVal !== null && !Number.isFinite(odVal)) odVal = null;
+            rawOdsToStore.push(odVal);
+            if (odVal !== null) validOdsForAvg.push(odVal);
+        }
+        
+        // 若整列都是空的則跳過
+        if (sName === '' && validOdsForAvg.length === 0) continue;
+        if (sName === "") sName = `S${i+1}`;
+
+        if(validOdsForAvg.length > 0) {
+            let avgOd = fixFloat(validOdsForAvg.reduce((a,b) => a + b, 0) / validOdsForAvg.length);
+            results.push({ id: i+1, name: sName, od: avgOd, rawOds: rawOdsToStore });
+        } else {
+            results.push({ id: i+1, name: sName, od: NaN, rawOds: rawOdsToStore });
+        }
+    }
+    return results;
+}
+
+        function fitLinear(data) {
+            if (!Array.isArray(data) || data.length < 2) {
+                throw new Error("At least 2 standard points are required.");
+            }
+            if (data.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
+                throw new Error("Standard curve contains invalid numeric values.");
+            }
+            const uniqueX = new Set(data.map(p => p.x));
+            if (uniqueX.size < 2) {
+                throw new Error("Standard Curve requires at least 2 different concentration values.");
+            }
+
+            let n = data.length, sX = 0, sY = 0, sXY = 0, sXX = 0;
+            data.forEach(p => { sX += p.x; sY += p.y; sXY += p.x * p.y; sXX += p.x * p.x; });
+            
+            const denominator = n * sXX - sX * sX;
+            if (!Number.isFinite(denominator) || Math.abs(denominator) < 1e-12) {
+                throw new Error("Standard Curve concentrations do not provide enough variation.");
+            }
+            
+            const slope = (n * sXY - sX * sY) / denominator;
+            if (!Number.isFinite(slope) || Math.abs(slope) < 1e-12) {
+                throw new Error("Standard Curve slope is zero or invalid.");
+            }
+            
+            const intercept = (sY - slope * sX) / n;
+            if (!Number.isFinite(intercept)) {
+                throw new Error("Standard Curve intercept is invalid.");
+            }
+
+            let ssRes = 0, ssTot = 0, mY = sY / n;
+            data.forEach(p => { 
+                ssRes += Math.pow(p.y - (slope * p.x + intercept), 2); 
+                ssTot += Math.pow(p.y - mY, 2); 
+            });
+
+            if (!Number.isFinite(ssTot) || ssTot < 1e-15) {
+                throw new Error("Standard Curve OD values have no variation. R² cannot be calculated.");
+            }
+
+            const r2 = 1 - (ssRes / ssTot);
+            if (!Number.isFinite(r2)) {
+                throw new Error("R² calculation failed.");
+            }
+
+            const sign = intercept >= 0 ? "+" : "-";
+            const absB = Math.abs(intercept);
+            const equationStr = `y = ${slope.toFixed(5)}x ${sign} ${absB.toFixed(5)}`;
+
+            return { 
+                predict: x => slope * x + intercept, 
+                solve: y => (y - intercept) / slope, 
+                equation: equationStr, 
+                r2: r2, 
+                params: {slope, intercept} 
+            };
+        }
+
+        function getWBValues(conc, targetMass, targetVol, bufferX, prepN) {
+            if (typeof conc !== 'number' || isNaN(conc) || conc <= 0) {
+                return { valid: false, reason: "Invalid Conc", vals: null };
+            }
+            if (bufferX <= 1) {
+                return { valid: false, reason: "BuffX <= 1", vals: null };
+            }
+            let v_prot = (targetMass / conc) * prepN;
+            let v_buff = (targetVol / bufferX) * prepN;
+            let v_total = targetVol * prepN;
+            let v_water = fixFloat(v_total - v_prot - v_buff);
+            return { 
+                valid: true, 
+                reason: "OK", 
+                vals: { v_prot, v_water, v_buff, v_total }
+            };
+        }
+
+        function calculateRecipe() {
+            let targetMass = parseFloat(document.getElementById('wb_mass').value) || 0;
+            let targetVol = parseFloat(document.getElementById('wb_vol').value) || 0;
+            let bufferX = parseFloat(document.getElementById('wb_buffer').value) || 1;
+            let prepNRaw = parseFloat(document.getElementById('wb_n').value);
+            let prepN = isNaN(prepNRaw) ? 1 : prepNRaw;
+
+            let tbody = document.getElementById('recipeTableBody');
+            tbody.innerHTML = '';
+
+            if (globalSampleResults.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="text-muted py-3">${i18n[currentLang].no_result}</td></tr>`;
+                return;
+            }
+
+            // 宣告一個變數用來暫存 HTML 字串
+            let recipeHtml = '';
+
+            globalSampleResults.forEach(res => {
+                let wbData = getWBValues(res.conc, targetMass, targetVol, bufferX, prepN);
+                let rowHtml = `<td>${escapeHTML(res.name)}</td>`;
+                if (wbData.valid) {
+                    let v = wbData.vals;
+                    let waterClass = (v.v_water < 0) ? "text-danger fw-bold" : "";
+                    rowHtml += `
+                        <td>${v.v_prot.toFixed(2)}</td>
+                        <td class="${waterClass}">${v.v_water.toFixed(2)}</td>
+                        <td>${v.v_buff.toFixed(2)}</td>
+                        <td>${v.v_total.toFixed(2)}</td>
+                    `;
+                } else {
+                    let msg = "---";
+                    if(wbData.reason === "BuffX <= 1") msg = `<span class="text-danger">${i18n[currentLang].err_buff_x}</span>`;
+                    rowHtml += `<td colspan="4" class="text-muted text-center align-middle">${msg}</td>`;
+                }
+                // 【修改重點】：把資料加到字串變數中，而不是直接修改 DOM
+                recipeHtml += `<tr>${rowHtml}</tr>`;
+            });
+            
+            // 迴圈結束後，一次性把組合好的字串渲染到畫面上
+            tbody.innerHTML = recipeHtml;
+        }
+
+        function calculate() {
+    globalStdData = getStandardData();
+    
+    // 若表格未輸入任何有效標準品，防呆擋下
+    if (globalStdData.length < 2) { 
+        alert(currentLang === 'zh' ? "計算失敗：需要至少 2 個有效的標準品數據點才能繪製標準曲線。" : "Calculation Failed: At least 2 standard points are required."); 
+        forceClearOutputs();
+        return; 
+    }
+    
+            let rawDilution = parseFloat(document.getElementById('dilutionFactor').value);
+            // 若輸入為空、非數值，或是小於 1，皆強制設定為 1
+            let dilution = (isNaN(rawDilution) || rawDilution < 1) ? 1 : rawDilution;
+
+            // 同步將修正後的數值寫回畫面輸入框，避免畫面顯示負數但背後用 1 計算
+            document.getElementById('dilutionFactor').value = dilution;
+            globalAppliedDilution = dilution;
+
+let blankPoint = globalStdData.find(d => d.x === 0);
+
+if (!blankPoint) {
+    alert(i18n[currentLang].err_no_blank);
+    forceClearOutputs();
+    return;
+}
+
+// 建立一個內部函式來統一清除輸出狀態，避免程式碼重複
+function forceClearOutputs() {
+    document.getElementById('resultTableBody').innerHTML = `<tr><td colspan="5" class="text-center text-muted p-4" data-i18n="no_result">${i18n[currentLang].no_result}</td></tr>`;
+    document.getElementById('recipeTableBody').innerHTML = `<tr><td colspan="5" class="text-muted py-3" data-i18n="no_result">${i18n[currentLang].no_result}</td></tr>`;
+    document.getElementById('r2_score').textContent = '';
+    document.getElementById('r2_warning_box').style.display = 'none';
+    if(myChart) { myChart.destroy(); myChart = null; }
+    globalFitResult = null; 
+    globalSampleResults = [];
+}
+
+            globalBlankOD = blankPoint.y; 
+
+            let processedStdData = globalStdData.map(d => ({
+                x: d.x,
+                y: fixFloat(d.y - globalBlankOD), 
+                rawY: d.y,             
+                rawOds: d.rawOds
+            }));
+
+            let maxStdNetOD = Math.max(...processedStdData.map(d => d.y));
+            let nonZeroODs = processedStdData.filter(d => d.x > 0).map(d => d.y);
+            let minStdNetOD = Math.min(...nonZeroODs);
+
+            let fitModel;
+            try {
+                fitModel = fitLinear(processedStdData);
+            } 
+            catch(e) {
+                console.error(e);
+                let errMsg = currentLang === 'zh' ? "計算失敗：" : "Calculation Failed: ";
+                let msg = e.message;
+        
+                if (currentLang === 'zh') {
+                    if (msg.includes("At least 2")) msg = "至少需要 2 個不同的標準品數據點。";
+                    else if (msg.includes("invalid numeric")) msg = "標準曲線包含無效的數值。";
+                    else if (msg.includes("enough variation")) msg = "標準品濃度缺乏變化，無法進行線性擬合。";
+                    else if (msg.includes("slope is zero")) msg = "標準曲線斜率為零或無效，請檢查數據。";
+                    else if (msg.includes("intercept is invalid")) msg = "標準曲線截距計算無效。";
+                    else if (msg.includes("no variation")) msg = "標準品 OD 值完全相同，無法計算 R²。";
+                    else if (msg.includes("R² calculation failed")) msg = "R² 計算過程發生錯誤。";
+                }
+                alert(errMsg + msg); 
+                
+                // 阻斷狀態污染：強制清空舊結果與圖表 (維持原本的程式碼)
+                forceClearOutputs();
+                return;
+            }
+
+            globalFitResult = fitModel;
+            let r2Class = fitModel.r2 >= 0.98 ? 'bg-success' : (fitModel.r2 >= 0.9 ? 'bg-warning text-dark' : 'bg-danger');
+            document.getElementById('r2_score').innerHTML = `${fitModel.equation} <br> <span class="badge ${r2Class}" style="float:right;">R² = ${fitModel.r2.toFixed(5)}</span>`;
+
+            let warningBox = document.getElementById('r2_warning_box');
+            if(fitModel.r2 < 0.98) {
+                warningBox.textContent = i18n[currentLang].r2_warning;
+                warningBox.style.display = 'block';
+            } else {
+                warningBox.style.display = 'none';
+            }
+
+            let sampleList = getSampleData();
+            let results = [];
+            sampleList.forEach(item => {
+            // 新增 NaN 攔截，若無 OD 數據則直接標記錯誤，跳過後續迴歸運算
+             if (!Number.isFinite(item.od)) {
+             results.push({ ...item, netOD: NaN, conc: NaN, note: "No Data", statusType: "danger" });
+             return;
+             }
+                let rawNet = item.od - globalBlankOD;
+                // 若差值在極微小範圍內（小於 1e-9），強制歸零避免 -0.0000
+                let netOD = fixFloat(Math.abs(rawNet) < 1e-9 ? 0 : rawNet);
+                let conc = fitModel.solve(netOD);  
+                let note = "";
+                let statusType = "ok"; 
+
+                if (netOD < 0) {
+                    note = i18n[currentLang].note_neg; 
+                    statusType = "danger";
+                } else if (netOD < minStdNetOD) {
+                    note = i18n[currentLang].note_low;
+                    statusType = "gray";
+                } else if (netOD > maxStdNetOD) {
+                    note = i18n[currentLang].note_high;
+                    statusType = "warning";
+                }
+
+                let finalConc = !Number.isFinite(conc) ? NaN : conc * dilution;
+                results.push({ ...item, netOD: netOD, conc: finalConc, note: note, statusType: statusType });
+            });
+            globalSampleResults = results;
+
+            let tbody = document.getElementById('resultTableBody');
+            
+            // 宣告一個變數用來暫存 HTML 字串
+            let resultHtml = '';
+            
+            results.forEach((res) => {
+                let valStr = "---";
+                if (typeof res.conc === 'number' && !isNaN(res.conc)) {
+                    valStr = res.conc.toFixed(4);
+                }
+                
+                let valClass = (res.conc < 0) ? "text-danger fw-bold" : "fw-bold text-primary";
+                
+                let badgeClass = "bg-success";
+                if(res.statusType === "warning") badgeClass = "bg-warning text-dark";
+                if(res.statusType === "danger") badgeClass = "bg-danger";
+                if(res.statusType === "gray") badgeClass = "bg-secondary";
+                
+                let statusBadge = res.note 
+                    ? `<span class="badge ${badgeClass}">${res.note}</span>` 
+                    : `<span class="badge bg-success">OK</span>`;
+
+                // 【修改重點】：把資料加到字串變數中
+                resultHtml += `<tr>
+                    <td>${escapeHTML(res.name)}</td>
+                    <td>${!Number.isFinite(res.od) ? "---" : res.od.toFixed(4)}</td>
+                    <td class="text-muted">${!Number.isFinite(res.netOD) ? "---" : res.netOD.toFixed(4)}</td>
+                    <td class="${valClass}">${valStr}</td>
+                    <td>${statusBadge}</td>
+                </tr>`;
+            });
+
+            // 迴圈結束後，一次性把組合好的字串渲染到畫面上（若無樣本則顯示提示）
+            tbody.innerHTML = resultHtml || `<tr><td colspan="5" class="text-center text-muted p-4">${currentLang === 'zh' ? '標準曲線已完成計算（目前未輸入樣本數據）' : 'Standard curve calculated (No sample data entered)'}</td></tr>`;
+
+            if(typeof Chart !== 'undefined') {
+                drawChart(processedStdData, fitModel, results);
+            }
+            calculateRecipe(); 
+        }
+
+        function drawChart(stdData, fitModel, sampleResults) {
+    const ctx = document.getElementById('elisaChart').getContext('2d');
+    
+    // 1. 計算標準曲線的最大 X 值
+    let maxStdX = Math.max(...stdData.map(d => d.x));
+    
+    // 【修改核心】：直接將 X 軸最大值鎖定為標準品的最大濃度
+    // 我們不再去檢查 sampleResults，這樣即便稀釋倍數很大，圖表也不會被拉長
+    let maxX = maxStdX;
+
+    // 產生迴歸線的點 (只畫到標準品最大值的 1.1 倍，稍微延伸一點點即可，不畫到樣本濃度去)
+    let fitPoints = [];
+    for(let i=0; i<=100; i++) {
+        let x = (maxX * 1.1) * (i/100); 
+        let y = fitModel.predict(x);
+        fitPoints.push({x: x, y: y});
+    }
+
+    // --- 以下為原本的圖表繪製邏輯 (Plugin 與 Config) ---
+
+    const whiteBackgroundPlugin = {
+        id: 'customCanvasBackgroundColor',
+        beforeDraw: (chart) => {
+            const ctx = chart.ctx;
+            ctx.save();
+            ctx.globalCompositeOperation = 'destination-over';
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, chart.width, chart.height);
+            ctx.restore();
+        }
+    };
+
+    const textPlugin = {
+        id: 'equationAnnotation',
+        afterDraw: (chart) => {
+            const ctx = chart.ctx;
+            ctx.save();
+            ctx.font = 'bold 14px "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+            ctx.fillStyle = '#0d6efd';
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'bottom'; 
+            const x = chart.chartArea.right - 10;
+            const y = chart.chartArea.bottom - 10;
+            ctx.fillText(`R² = ${fitModel.r2.toFixed(5)}`, x, y);
+            ctx.fillText(fitModel.equation, x, y - 20);
+            ctx.restore();
+        }
+    };
+
+    if(myChart) myChart.destroy();
+    
+    myChart = new Chart(ctx, {
+        type: 'scatter',
+        data: {
+            datasets: [
+                { label: i18n[currentLang].chart_std_data, data: stdData, backgroundColor:'#0d6efd', pointRadius:5 },
+                { label: i18n[currentLang].chart_linear_fit, data: fitPoints, type:'line', borderColor:'#0d6efd', borderWidth:2, pointRadius:0, borderDash:[5,5], fill:false, tension:0 },
+            ]
+        },
+        options: { 
+            responsive: true, 
+            maintainAspectRatio: false, 
+            scales: { 
+                x: {
+                    type: 'linear', 
+                    position:'bottom', 
+                    title:{display:true, text:i18n[currentLang].conc_lbl},
+                    min: 0,
+                    // 這裡不需強制設 max，Chart.js 會自動根據 fitPoints (只到 maxX * 1.1) 調整範圍
+                }, 
+                y: {
+                    title:{display:true, text:i18n[currentLang].od_net_lbl},
+                    suggestedMin: 0 
+                } 
+            },
+            plugins: {
+                legend: { }
+            }
+        },
+        plugins: [whiteBackgroundPlugin, textPlugin] 
+    });
+}
+
+    function loadDemoData() {
+    if (document.getElementById('autoStdConc')) document.getElementById('autoStdConc').value = '';
+    document.getElementById('stdReplicates').value = '2'; 
+    document.getElementById('sampleReplicates').value = '2';
+    
+    cachedInputData.stdConc = ["2.000","1.500","1.000","0.750","0.500","0.250","0.125","0"];
+    cachedInputData.stdOds[0] = ["1.5869","1.2053","0.8822","0.7318","0.4956","0.3083","0.192","0.0766"];
+    cachedInputData.stdOds[1] = ["1.6808","1.3201","0.9543","0.7336","0.5099","0.3279","0.2","0.0757"];
+    cachedInputData.stdOds[2] = [];
+
+    cachedInputData.sampleName = ["A","B","C"];
+    cachedInputData.sampleOds[0] = ["0.2732","0.2176","0.2013"]; 
+    cachedInputData.sampleOds[1] = ["0.2725","0.2171","0.202"];
+    cachedInputData.sampleOds[2] = [];
+
+    // 直接呼叫渲染即可，避免被原先空白的畫面反向覆蓋快取
+    renderStandardInputs(); 
+    renderSampleInputs();
+}
+
+        function clearData() {
+    cachedInputData = { stdConc: [], stdOds: [[], [], []], sampleName: [], sampleOds: [[], [], []] };
+    renderStandardInputs(); 
+    renderSampleInputs();
+    
+    document.getElementById('resultTableBody').innerHTML = `<tr><td colspan="5" class="text-center text-muted p-4" data-i18n="no_result">${i18n[currentLang].no_result}</td></tr>`;
+    document.getElementById('recipeTableBody').innerHTML = `<tr><td colspan="5" class="text-muted py-3" data-i18n="no_result">${i18n[currentLang].no_result}</td></tr>`;
+    if(myChart) { myChart.destroy(); myChart = null; }
+    document.getElementById('r2_score').textContent = '';
+    document.getElementById('r2_warning_box').style.display = 'none';
+    globalStdData = []; globalSampleResults = []; globalFitResult = null; globalBlankOD = 0; globalAppliedDilution = 1;
+    
+    if (document.getElementById('csvFileInput')) document.getElementById('csvFileInput').value = '';
+    if (document.getElementById('autoStdConc')) document.getElementById('autoStdConc').value = '';
+
+    document.getElementById('dilutionFactor').value = '1';
+    document.getElementById('wb_mass').value = '20';
+    document.getElementById('wb_vol').value = '20';
+    document.getElementById('wb_buffer').value = '4';
+    document.getElementById('wb_n').value = '2';
+}
+
+    function fillStandardConc() {
+    const select = document.getElementById('autoStdConc');
+    if (select.value) {
+        // 【修正】強制關閉 Jspreadsheet 正在編輯的單元格，確保最後輸入的數值被寫入表格實例
+        if (stdSpreadsheet && stdSpreadsheet.edition) { 
+           try { stdSpreadsheet.closeEditor(stdSpreadsheet.edition[0], true); } catch(e){} 
+        }
+        
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+            document.activeElement.blur(); 
+        }
+        // 先保存現有表格上的 OD 數據 (避免被清空)，但不覆蓋濃度
+        if (stdSpreadsheet) {
+            let data = stdSpreadsheet.getData();
+            let ods = [[], [], []];
+            data.forEach(row => {
+                for(let c=1; c<row.length; c++) {
+                    if(c-1 < 3) ods[c-1].push(row[c] !== null ? row[c] : '');
+                }
+            });
+            // 修正：同步使用 activeStdCols 動態偵測，避免下拉選擇濃度時清空隱藏欄位的 OD 數據
+            let activeStdCols = stdSpreadsheet.options.columns.length - 1;
+            for(let r=0; r<activeStdCols && r<3; r++) cachedInputData.stdOds[r] = [...ods[r]];
+        }
+        // 更新選擇的濃度
+        cachedInputData.stdConc = select.value.split(',');
+        
+        renderStandardInputs(); // 觸發重新渲染標準品表格
+        
+        // 填完後將下拉選單恢復為預設選項
+        select.value = "";
+    }
+}
+
+        function downloadChart() {
+            if (!myChart) {
+                alert(currentLang === 'zh' ? "請先進行計算以產生圖表。" : "Please calculate first to generate the chart.");
+                return;
+            }
+            const canvas = document.getElementById('elisaChart');
+            const link = document.createElement('a');
+            link.download = `Standard_Curve_${new Date().getTime()}.png`;
+            link.href = canvas.toDataURL('image/png');
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // ==========================================
+        //  MODIFIED EXPORT FUNCTION (CSV METHOD)
+        // ==========================================
+        function exportExcel() {
+            // 在驗證前強制更新全域結果
+            calculate();
+            
+            // 若標準曲線擬合失敗，calculate() 已經彈出過錯誤視窗，這裡直接 return 避免二次彈窗
+            if (!globalFitResult) return;
+
+            let csvContent = "";
+            const now = new Date().toLocaleString();
+            let dilution = globalAppliedDilution;
+            
+            // 修正數值 0 不顯示的問題
+            // 【修正】除了處理雙引號，強制將字串內的換行符號(\r 或 \n)替換為空格，防止 CSV 結構因隱藏換行而崩潰
+            const row = (arr) => arr.map(x => {
+                let str = String((x === null || x === undefined) ? "" : x);
+                str = str.replace(/\r?\n|\r/g, " "); // 消除換行符
+                return `"${str.replace(/"/g, '""')}"`;
+            }).join(",") + "\n";
+
+            // --- PART 1: 參數與標頭 ---
+            csvContent += row(["Protein Quantification Report (Bradford/BCA)"]);
+            csvContent += row(["Date", now]);
+            csvContent += row(["Model", "Linear Regression (y=ax+b)"]);
+            csvContent += row(["Blank OD Used", globalBlankOD]);
+            csvContent += row(["Dilution Factor", dilution]);
+            
+            let cleanEquation = globalFitResult ? globalFitResult.equation.replace(/<[^>]*>/g, " ").trim() : "";
+            csvContent += row(["Equation", cleanEquation]);
+            csvContent += row(["R2", globalFitResult ? globalFitResult.r2.toFixed(6) : ""]);
+            csvContent += row([]); 
+
+            // --- PART 2: 標準曲線數據 (已移至最前) ---
+            let maxStdReps = 0;
+            globalStdData.forEach(pt => { if(pt.rawOds && pt.rawOds.length > maxStdReps) maxStdReps = pt.rawOds.length; });
+            
+            let stdHeader = ["Concentration (X) (µg/μL)"];
+            for(let i=1; i<=maxStdReps; i++) stdHeader.push(`OD #${i}`);
+            stdHeader.push("Mean OD (Y)", "Blank-subtracted OD");
+
+            csvContent += row(["--- Standard Curve Data ---"]);
+            csvContent += row(stdHeader);
+
+            globalStdData.forEach(pt => {
+                let r = [pt.x];
+                for(let i=0; i<maxStdReps; i++) r.push((pt.rawOds && pt.rawOds[i] !== null && pt.rawOds[i] !== undefined) ? pt.rawOds[i] : "");
+                r.push(pt.y.toFixed(4), (pt.y - globalBlankOD).toFixed(4));
+                csvContent += row(r);
+            });
+            csvContent += row([]); 
+
+            // --- PART 3: 定量結果 ---
+            let maxSampleReps = 0;
+            globalSampleResults.forEach(res => { if(res.rawOds && res.rawOds.length > maxSampleReps) maxSampleReps = res.rawOds.length; });
+
+            let sampleHeader = ["Sample Name"];
+            for(let i=1; i<=maxSampleReps; i++) sampleHeader.push(`OD #${i}`);
+            sampleHeader.push("Mean OD", "Blank-subtracted OD", "Conc (µg/μL)", "Status");
+            
+            csvContent += row(["--- Calculation Results ---"]);
+            csvContent += row(sampleHeader);
+
+            globalSampleResults.forEach(res => {
+                let r = [res.name];
+                for(let i=0; i<maxSampleReps; i++) r.push((res.rawOds && res.rawOds[i] !== null && res.rawOds[i] !== undefined) ? res.rawOds[i] : "");
+                
+                // 加入 NaN 判斷，若無數值則輸出 "---" 以對齊網頁 UI
+                let odStr = !Number.isFinite(res.od) ? "---" : res.od.toFixed(4);
+                let netOdStr = !Number.isFinite(res.netOD) ? "---" : res.netOD.toFixed(4);
+                let concStr = (typeof res.conc === 'number' && !isNaN(res.conc)) ? res.conc.toFixed(4) : "---";
+                
+                r.push(odStr, netOdStr, concStr, (res.note || "OK"));
+                csvContent += row(r);
+            });
+            csvContent += row([]); 
+
+            // --- PART 4: Western Blot Recipe ---
+            let targetMass = parseFloat(document.getElementById('wb_mass').value) || 0;
+            let targetVol = parseFloat(document.getElementById('wb_vol').value) || 0;
+            let bufferX = parseFloat(document.getElementById('wb_buffer').value) || 1;
+            let prepNRaw = parseFloat(document.getElementById('wb_n').value);
+            let prepN = isNaN(prepNRaw) ? 1 : prepNRaw;
+
+            csvContent += row(["--- Western Blot Recipe Calculation ---"]);
+            csvContent += row(["Target Mass (µg)", targetMass]);
+            csvContent += row(["Target Vol (µL)", targetVol]);
+            csvContent += row(["Buffer (X)", bufferX]);
+            csvContent += row(["Replicates (n)", prepN]);
+            
+            csvContent += row([]); // 新增空行
+
+            csvContent += row(["Sample Name", "Protein Vol (µL)", "Diluent (µL)", "Buffer Vol (µL)", "Total Vol (µL)"]);
+
+            globalSampleResults.forEach(res => {
+                let wbData = getWBValues(res.conc, targetMass, targetVol, bufferX, prepN);
+                if (wbData.valid) {
+                    let v = wbData.vals;
+                    csvContent += row([
+                        res.name,
+                        v.v_prot.toFixed(2),
+                        v.v_water.toFixed(2),
+                        v.v_buff.toFixed(2),
+                        v.v_total.toFixed(2)
+                    ]);
+                } else {
+                     let errMsg = (wbData.reason === "BuffX <= 1") ? "Buffer X <= 1" : "Invalid";
+                     csvContent += row([res.name, errMsg, "---", "---", "---"]);
+                }
+            });
+
+            // 觸發下載
+            const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8' });
+            const link = document.createElement("a");
+            const url = URL.createObjectURL(blob);
+            
+            link.setAttribute("href", url);
+            // 取得使用者電腦當下時間並格式化為 YYYYMMDDHHmm
+            const dateObj = new Date();
+            const yyyy = dateObj.getFullYear();
+            const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const dd = String(dateObj.getDate()).padStart(2, '0');
+            const hh = String(dateObj.getHours()).padStart(2, '0');
+            const min = String(dateObj.getMinutes()).padStart(2, '0');
+            const timeString = `${yyyy}${mm}${dd}${hh}${min}`;
+            // 將格式化後的時間字串帶入檔名
+            link.setAttribute("download", `Protein_Quant_Result_${timeString}.csv`);
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+        // ==========================================
+        //  IMPORT FUNCTION (CSV METHOD)
+        // ==========================================
+        function importCSV(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result;
+                try {
+                    // 驗證是否為本工具輸出的特徵格式，避免錯殺
+                    if (!text.includes("--- Standard Curve Data ---")) {
+                        throw new Error("Invalid File Format");
+                    }
+                    
+                    parseCSVContent(text);
+                    alert(i18n[currentLang].import_success);
+                } catch (err) {
+                    console.error(err);
+                    alert(currentLang === 'zh' ? "CSV 解析失敗，請確認檔案是否為本工具輸出的格式。" : "Parse failed. Please ensure the file was generated by this tool.");
+                }
+                // 清除 input 數值，讓使用者可以再次選取同一個檔案
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        function parseCSVContent(csvText) {
+            // --- 修正：使用全文本狀態機，支援儲存格內換行 ---
+            let rows = [];
+            let cellsTemp = [];
+            let currentCell = '';
+            let insideQuotes = false;
+            
+            for (let i = 0; i < csvText.length; i++) {
+                let char = csvText[i];
+                let nextChar = csvText[i + 1];
+
+                if (char === '"' && insideQuotes && nextChar === '"') {
+                    currentCell += '"';
+                    i++;
+                } else if (char === '"') {
+                    insideQuotes = !insideQuotes;
+                } else if (char === ',' && !insideQuotes) {
+                    cellsTemp.push(currentCell);
+                    currentCell = '';
+                } else if ((char === '\n' || char === '\r') && !insideQuotes) {
+                    if (char === '\r' && nextChar === '\n') i++; // 略過 Windows 的 \r\n
+                    cellsTemp.push(currentCell);
+                    rows.push(cellsTemp);
+                    cellsTemp = [];
+                    currentCell = '';
+                } else {
+                    currentCell += char;
+                }
+            }
+            if (cellsTemp.length > 0 || currentCell !== '') {
+                cellsTemp.push(currentCell);
+                rows.push(cellsTemp);
+            }
+
+            // 變數初始化宣告
+            let mode = null;
+            let importedDilution = 1;
+            let importedWbMass = null, importedWbVol = null, importedWbBuffer = null, importedWbN = null;
+            let stdConcs = [];
+            let stdOds = [[], [], []];
+            let stdRepCount = 0;
+
+            let sampleNames = [];
+            let sampleOds = [[], [], []];
+            let sampleRepCount = 0;
+            
+            // 替換原本的 lines 迴圈
+            for (let i = 0; i < rows.length; i++) {
+                let cells = rows[i];
+                // 過濾掉空行
+                if (cells.length === 0 || (cells.length === 1 && !cells[0].trim())) continue;
+                if (cells[0] === "Dilution Factor" && cells[1]) {
+                    let parsedDilution = parseFloat(cells[1]);
+                    importedDilution = isNaN(parsedDilution) ? 1 : parsedDilution;
+                    continue;
+                }
+                
+                // 判斷目前解析到的區段
+                if (cells[0] && cells[0].includes("--- Standard Curve Data ---")) {
+                    mode = "std_header";
+                    continue;
+                } else if (cells[0] === "--- Calculation Results ---") {
+                    mode = "sample_header";
+                    continue;
+                } else if (cells[0] === "--- Western Blot Recipe Calculation ---") {
+                    mode = "wb_data"; // 修正：改變 mode 以脫離 sample_data 狀態，防止將參數誤判為樣本
+                    continue;
+                }
+
+                if (mode === "wb_data") {
+                    if (cells[0] === "Target Mass (µg)" && cells[1]) importedWbMass = cells[1];
+                    if (cells[0] === "Target Vol (µL)" && cells[1]) importedWbVol = cells[1];
+                    if (cells[0] === "Buffer (X)" && cells[1]) importedWbBuffer = cells[1];
+                    if (cells[0] === "Replicates (n)" && cells[1]) importedWbN = cells[1];
+                    continue;
+                }
+                
+                if (mode === "std_header") {
+                    stdRepCount = cells.filter(c => c.startsWith('OD #')).length;
+                    mode = "std_data";
+                    continue;
+                }
+                
+                if (mode === "std_data") {
+                    if (!cells[0] || isNaN(parseFloat(cells[0]))) { continue; }
+                    
+                    stdConcs.push(cells[0]);
+                    for (let r = 0; r < stdRepCount; r++) {
+                        if(!stdOds[r]) stdOds[r] = [];
+                        stdOds[r].push(cells[1 + r] || '');
+                    }
+                }
+                
+                if (mode === "sample_header") {
+                    sampleRepCount = cells.filter(c => c.startsWith('OD #')).length;
+                    mode = "sample_data";
+                    continue;
+                }
+                
+                if (mode === "sample_data") {
+                    if (!cells[0]) { continue; }
+                    
+                    sampleNames.push(cells[0]);
+                    for (let r = 0; r < sampleRepCount; r++) {
+                        if(!sampleOds[r]) sampleOds[r] = [];
+                        sampleOds[r].push(cells[1 + r] || '');
+                    }
+                }
+            }
+
+            // CSV 內容解析無誤，準備覆蓋畫面，此時才清空舊資料
+            clearData();
+
+        if (stdConcs.length > 0) {
+            document.getElementById('stdReplicates').value = stdRepCount > 0 ? (stdRepCount > 3 ? 3 : stdRepCount) : 1;
+            cachedInputData.stdConc = [...stdConcs];
+            for (let r = 0; r < stdRepCount && r < 3; r++) {
+                cachedInputData.stdOds[r] = [...stdOds[r]];
+            }
+        }
+
+        if (sampleNames.length > 0) {
+            document.getElementById('sampleReplicates').value = sampleRepCount > 0 ? (sampleRepCount > 3 ? 3 : sampleRepCount) : 1;
+            cachedInputData.sampleName = [...sampleNames];
+            for (let r = 0; r < sampleRepCount && r < 3; r++) {
+                cachedInputData.sampleOds[r] = [...sampleOds[r]];
+            }
+        }
+            
+            // 透過快取資料直接重新渲染表格
+            renderStandardInputs();
+            renderSampleInputs();
+            document.getElementById('dilutionFactor').value = importedDilution;
+            
+            // 新增：將 CSV 中讀取的 WB 參數回填到輸入框
+            if (importedWbMass !== null) document.getElementById('wb_mass').value = importedWbMass;
+            if (importedWbVol !== null) document.getElementById('wb_vol').value = importedWbVol;
+            if (importedWbBuffer !== null) document.getElementById('wb_buffer').value = importedWbBuffer;
+            if (importedWbN !== null) document.getElementById('wb_n').value = importedWbN;
+            calculate();
+        }
+    </script>
+</body>
+</html>
