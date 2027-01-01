@@ -485,6 +485,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   background: var(--bg-subtle);
 }
@@ -511,7 +512,8 @@ html, body {
   margin-bottom: 0;
 }
 
-.field label {
+.field label:not(.checkbox-row):not(.seq-search-rc):not(.mini-label),
+.field-group-label {
   display: block;
   font-size: 12px;
   font-weight: 600;
@@ -614,7 +616,7 @@ input:focus, select:focus, textarea:focus {
 
 .seq-gutter {
   margin: 0;
-  padding: 9px 8px 28px 6px;
+  padding: 9px 8px 48px 6px;
   min-width: 50px;
   height: 100%;
   background: var(--bg-subtle);
@@ -642,7 +644,7 @@ input:focus, select:focus, textarea:focus {
   position: absolute;
   inset: 0;
   margin: 0;
-  padding: 9px 26px 28px 10px;
+  padding: 9px 40px 48px 10px;
   width: 100%;
   height: 100%;
   font-family: var(--font-mono);
@@ -1397,6 +1399,7 @@ textarea.seq-input {
 .pair-card-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -2300,8 +2303,8 @@ textarea.seq-input {
 
       <!-- Mode Tabs -->
       <nav class="mode-tabs" role="tablist">
-        <button type="button" class="mode-tab active" role="tab" aria-selected="true" data-mode="design" data-i18n="modeDesign">設計引子</button>
-        <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="check" data-i18n="modeCheck">檢測既有引子</button>
+        <button type="button" class="mode-tab active" role="tab" aria-selected="true" aria-controls="viewDesign" data-mode="design" data-i18n="modeDesign">設計引子</button>
+        <button type="button" class="mode-tab" role="tab" aria-selected="false" aria-controls="viewCheck" data-mode="check" data-i18n="modeCheck">檢測既有引子</button>
       </nav>
 
       <!-- Header Utility Actions (Streamlined & Right-Aligned) -->
@@ -2373,7 +2376,7 @@ textarea.seq-input {
   <!-- Main Workspace -->
   <main class="workspace">
     <!-- ==================== MODE 1: DESIGN PRIMERS ==================== -->
-    <section id="viewDesign" class="design-grid">
+    <section id="viewDesign" class="design-grid" role="tabpanel">
       <!-- Left Column: Sequence & Parameters -->
       <div class="input-column">
         <!-- NCBI RefSeq / Gene Import Card (Route B) -->
@@ -2483,13 +2486,13 @@ textarea.seq-input {
 
             <!-- Parameter Sub-Tabs -->
             <div class="param-tabs" role="tablist">
-              <button type="button" class="param-tab active" role="tab" aria-selected="true" data-ptab="basic" data-i18n="tabBasic">基礎參數</button>
-              <button type="button" class="param-tab" role="tab" aria-selected="false" data-ptab="thermo" data-i18n="tabThermo">熱力學與結構</button>
-              <button type="button" class="param-tab" role="tab" aria-selected="false" data-ptab="regions" data-i18n="tabRegions">區域與進階</button>
+              <button type="button" class="param-tab active" role="tab" aria-selected="true" aria-controls="ptab-basic" data-ptab="basic" data-i18n="tabBasic">基礎參數</button>
+              <button type="button" class="param-tab" role="tab" aria-selected="false" aria-controls="ptab-thermo" data-ptab="thermo" data-i18n="tabThermo">熱力學與結構</button>
+              <button type="button" class="param-tab" role="tab" aria-selected="false" aria-controls="ptab-regions" data-ptab="regions" data-i18n="tabRegions">區域與進階</button>
             </div>
 
             <!-- TAB 1: Basic -->
-            <div class="param-panel" id="ptab-basic">
+            <div class="param-panel" id="ptab-basic" role="tabpanel">
               <div class="field">
                 <label for="pProductRange" data-i18n="lblProductRange">擴增產物長度範圍 (bp)</label>
                 <input type="text" id="pProductRange" value="150-250 100-300 301-400 401-500 501-600 601-700 701-850 851-1000" />
@@ -2497,44 +2500,44 @@ textarea.seq-input {
               </div>
 
               <div class="field">
-                <label data-i18n="lblPrimerSize">引子長度 (bp)</label>
-                <div class="triple-grid">
+                <div class="field-group-label" id="grpPrimerSize" data-i18n="lblPrimerSize">引子長度 (bp)</div>
+                <div class="triple-grid" role="group" aria-labelledby="grpPrimerSize">
                   <div>
                     <label class="mini-label" for="pMinSize" data-i18n="lblMin">最小</label>
-                    <input type="number" id="pMinSize" min="10" max="40" step="1" value="18" />
+                    <input type="number" id="pMinSize" min="10" max="60" step="1" value="18" />
                   </div>
                   <div>
                     <label class="mini-label" for="pOptSize" data-i18n="lblOpt">最佳</label>
-                    <input type="number" id="pOptSize" min="10" max="50" step="1" value="20" />
+                    <input type="number" id="pOptSize" min="10" max="60" step="1" value="20" />
                   </div>
                   <div>
                     <label class="mini-label" for="pMaxSize" data-i18n="lblMax">最大</label>
-                    <input type="number" id="pMaxSize" min="10" max="50" step="1" value="25" />
+                    <input type="number" id="pMaxSize" min="10" max="60" step="1" value="25" />
                   </div>
                 </div>
               </div>
 
               <div class="field">
-                <label data-i18n="lblTm">熔解溫度 Tm (°C)</label>
-                <div class="triple-grid">
+                <div class="field-group-label" id="grpPrimerTm" data-i18n="lblTm">熔解溫度 Tm (°C)</div>
+                <div class="triple-grid" role="group" aria-labelledby="grpPrimerTm">
                   <div>
                     <label class="mini-label" for="pMinTm" data-i18n="lblMin">最小</label>
-                    <input type="number" id="pMinTm" min="30" max="95" step="0.5" value="57.0" />
+                    <input type="number" id="pMinTm" min="10" max="99" step="0.5" value="57.0" />
                   </div>
                   <div>
                     <label class="mini-label" for="pOptTm" data-i18n="lblOpt">最佳</label>
-                    <input type="number" id="pOptTm" min="30" max="95" step="0.5" value="60.0" />
+                    <input type="number" id="pOptTm" min="10" max="99" step="0.5" value="60.0" />
                   </div>
                   <div>
                     <label class="mini-label" for="pMaxTm" data-i18n="lblMax">最大</label>
-                    <input type="number" id="pMaxTm" min="30" max="95" step="0.5" value="63.0" />
+                    <input type="number" id="pMaxTm" min="10" max="99" step="0.5" value="63.0" />
                   </div>
                 </div>
               </div>
 
               <div class="field">
-                <label data-i18n="lblGC">GC 含量 (%)</label>
-                <div class="triple-grid">
+                <div class="field-group-label" id="grpPrimerGC" data-i18n="lblGC">GC 含量 (%)</div>
+                <div class="triple-grid" role="group" aria-labelledby="grpPrimerGC">
                   <div>
                     <label class="mini-label" for="pMinGC" data-i18n="lblMin">最小</label>
                     <input type="number" id="pMinGC" min="0" max="100" step="1" value="40" />
@@ -2553,7 +2556,7 @@ textarea.seq-input {
               <div class="double-grid field">
                 <div>
                   <label for="pMaxDiffTm" class="has-tip" data-i18n="lblMaxDiffTm" data-tip-i18n="tipBadgeTmDiff">左右引子最大 Tm 差 (°C)</label>
-                  <input type="number" id="pMaxDiffTm" min="0.5" max="20" step="0.5" value="3.0" />
+                  <input type="number" id="pMaxDiffTm" min="0" max="100" step="0.5" value="3.0" />
                 </div>
                 <div>
                   <label for="pNumReturn" data-i18n="lblNumReturn">回傳引子組數</label>
@@ -2585,7 +2588,7 @@ textarea.seq-input {
             </div>
 
             <!-- TAB 2: Thermodynamics & Secondary Structures -->
-            <div class="param-panel hidden" id="ptab-thermo">
+            <div class="param-panel hidden" id="ptab-thermo" role="tabpanel">
               <div class="field">
                 <label for="pPolymerase" data-i18n="lblPolymerase">聚合酶與緩衝液預設 (決定建議 Ta)</label>
                 <select id="pPolymerase">
@@ -2627,48 +2630,48 @@ textarea.seq-input {
                 </div>
                 <div>
                   <label for="pDnaConc" data-i18n="lblDnaConc">引子濃度 (nM)</label>
-                  <input type="number" id="pDnaConc" min="1" max="5000" step="10" value="50.0" />
+                  <input type="number" id="pDnaConc" min="0" max="5000" step="10" value="50.0" />
                 </div>
               </div>
 
               <div class="double-grid field">
                 <div>
                   <label for="pMaxSelfAny" class="has-tip" data-i18n="lblMaxSelfAny" data-tip-i18n="tipColSelfAny">自我互補 Tm 上限 (°C)</label>
-                  <input type="number" id="pMaxSelfAny" min="10" max="80" step="1" value="45.0" />
+                  <input type="number" id="pMaxSelfAny" min="0" max="100" step="1" value="45.0" />
                 </div>
                 <div>
                   <label for="pMaxSelfEnd" class="has-tip" data-i18n="lblMaxSelfEnd" data-tip-i18n="tipColSelfEnd">自我 3' 端互補 Tm 上限 (°C)</label>
-                  <input type="number" id="pMaxSelfEnd" min="10" max="80" step="1" value="35.0" />
+                  <input type="number" id="pMaxSelfEnd" min="0" max="100" step="1" value="35.0" />
                 </div>
               </div>
 
               <div class="double-grid field">
                 <div>
                   <label for="pMaxHairpin" class="has-tip" data-i18n="lblMaxHairpin" data-tip-i18n="tipColHairpin">髮夾結構 Hairpin Tm 上限 (°C)</label>
-                  <input type="number" id="pMaxHairpin" min="10" max="80" step="1" value="45.0" />
+                  <input type="number" id="pMaxHairpin" min="0" max="100" step="1" value="45.0" />
                 </div>
                 <div>
                   <label for="pMaxEndStab" class="has-tip" data-i18n="lblMaxEndStab" data-tip-i18n="tipColEndStab">3' 端最大穩定度 ΔG (kcal/mol)</label>
-                  <input type="number" id="pMaxEndStab" min="3" max="20" step="0.5" value="8.0" />
+                  <input type="number" id="pMaxEndStab" min="0" max="100" step="0.5" value="8.0" />
                 </div>
               </div>
 
               <div class="double-grid field">
                 <div>
                   <label for="pMaxPairAny" class="has-tip" data-i18n="lblMaxPairAny" data-tip-i18n="tipParamPairAny">引子對互補 Tm 上限 (°C)</label>
-                  <input type="number" id="pMaxPairAny" min="10" max="80" step="1" value="45.0" />
+                  <input type="number" id="pMaxPairAny" min="0" max="100" step="1" value="45.0" />
                 </div>
                 <div>
                   <label for="pMaxPairEnd" class="has-tip" data-i18n="lblMaxPairEnd" data-tip-i18n="tipBadgePairDimer">引子對 3' 端二聚體 Tm 上限 (°C)</label>
-                  <input type="number" id="pMaxPairEnd" min="10" max="80" step="1" value="35.0" />
+                  <input type="number" id="pMaxPairEnd" min="0" max="100" step="1" value="35.0" />
                 </div>
               </div>
             </div>
 
             <!-- TAB 3: Regions & Advanced -->
-            <div class="param-panel hidden" id="ptab-regions">
-              <div class="field">
-                <label data-i18n="lblPickOptions">設計項目</label>
+            <div class="param-panel hidden" id="ptab-regions" role="tabpanel">
+              <div class="field" role="group" aria-labelledby="grpPickOptions">
+                <div class="field-group-label" id="grpPickOptions" data-i18n="lblPickOptions">設計項目</div>
                 <label class="checkbox-row">
                   <input type="checkbox" id="chkPickLeft" checked />
                   <span data-i18n="chkPickLeft">設計正向引子 (Left / Forward)</span>
@@ -2687,49 +2690,49 @@ textarea.seq-input {
               <div class="sub-section hidden" id="internalOligoBox">
                 <h4 class="sub-section-title" data-i18n="lblInternalSection">內探針 (Internal Oligo) 參數</h4>
                 <div class="field">
-                  <label data-i18n="lblInternalSize">探針長度 (bp)</label>
-                  <div class="triple-grid">
+                  <div class="field-group-label" id="grpIntSize" data-i18n="lblInternalSize">探針長度 (bp)</div>
+                  <div class="triple-grid" role="group" aria-labelledby="grpIntSize">
                     <div>
                       <label class="mini-label" for="pIntMinSize" data-i18n="lblMin">最小</label>
-                      <input type="number" id="pIntMinSize" min="12" max="40" value="18" />
+                      <input type="number" id="pIntMinSize" min="10" max="60" value="18" />
                     </div>
                     <div>
                       <label class="mini-label" for="pIntOptSize" data-i18n="lblOpt">最佳</label>
-                      <input type="number" id="pIntOptSize" min="12" max="45" value="22" />
+                      <input type="number" id="pIntOptSize" min="10" max="60" value="22" />
                     </div>
                     <div>
                       <label class="mini-label" for="pIntMaxSize" data-i18n="lblMax">最大</label>
-                      <input type="number" id="pIntMaxSize" min="12" max="45" value="27" />
+                      <input type="number" id="pIntMaxSize" min="10" max="60" value="27" />
                     </div>
                   </div>
                 </div>
                 <div class="field">
-                  <label data-i18n="lblInternalTm">探針 Tm (°C)</label>
-                  <div class="triple-grid">
+                  <div class="field-group-label" id="grpIntTm" data-i18n="lblInternalTm">探針 Tm (°C)</div>
+                  <div class="triple-grid" role="group" aria-labelledby="grpIntTm">
                     <div>
                       <label class="mini-label" for="pIntMinTm" data-i18n="lblMin">最小</label>
-                      <input type="number" id="pIntMinTm" min="40" max="95" step="0.5" value="65.0" />
+                      <input type="number" id="pIntMinTm" min="10" max="99" step="0.5" value="65.0" />
                     </div>
                     <div>
                       <label class="mini-label" for="pIntOptTm" data-i18n="lblOpt">最佳</label>
-                      <input type="number" id="pIntOptTm" min="40" max="95" step="0.5" value="68.0" />
+                      <input type="number" id="pIntOptTm" min="10" max="99" step="0.5" value="68.0" />
                     </div>
                     <div>
                       <label class="mini-label" for="pIntMaxTm" data-i18n="lblMax">最大</label>
-                      <input type="number" id="pIntMaxTm" min="40" max="95" step="0.5" value="72.0" />
+                      <input type="number" id="pIntMaxTm" min="10" max="99" step="0.5" value="72.0" />
                     </div>
                   </div>
                 </div>
                 <div class="field">
-                  <label data-i18n="lblInternalGC">探針 GC% 範圍</label>
-                  <div class="double-grid">
+                  <div class="field-group-label" id="grpIntGC" data-i18n="lblInternalGC">探針 GC% 範圍</div>
+                  <div class="double-grid" role="group" aria-labelledby="grpIntGC">
                     <div>
                       <label class="mini-label" for="pIntMinGC" data-i18n="lblMin">最小</label>
-                      <input type="number" id="pIntMinGC" min="10" max="90" value="35" />
+                      <input type="number" id="pIntMinGC" min="0" max="100" value="35" />
                     </div>
                     <div>
                       <label class="mini-label" for="pIntMaxGC" data-i18n="lblMax">最大</label>
-                      <input type="number" id="pIntMaxGC" min="10" max="90" value="65" />
+                      <input type="number" id="pIntMaxGC" min="0" max="100" value="65" />
                     </div>
                   </div>
                 </div>
@@ -2925,7 +2928,7 @@ textarea.seq-input {
     </section>
 
     <!-- ==================== MODE 2: CHECK EXISTING PRIMERS ==================== -->
-    <section id="viewCheck" class="check-grid hidden">
+    <section id="viewCheck" class="check-grid hidden" role="tabpanel">
       <div class="card">
         <div class="card-header">
           <h2 class="card-title" data-i18n="checkTitle">檢測既有引子 (Check Primers)</h2>
@@ -2935,8 +2938,8 @@ textarea.seq-input {
         </div>
         <div class="card-body">
           <div class="param-tabs" role="tablist" style="margin-bottom:14px;">
-            <button type="button" class="param-tab active" role="tab" aria-selected="true" data-ctab="single" data-i18n="checkTabSingle">單組引子檢測</button>
-            <button type="button" class="param-tab" role="tab" aria-selected="false" data-ctab="multiplex" data-i18n="checkTabMultiplex">Multiplex 多引子矩陣</button>
+            <button type="button" class="param-tab active" role="tab" aria-selected="true" aria-controls="ctab-single" data-ctab="single" data-i18n="checkTabSingle">單組引子檢測</button>
+            <button type="button" class="param-tab" role="tab" aria-selected="false" aria-controls="ctab-multiplex" data-ctab="multiplex" data-i18n="checkTabMultiplex">Multiplex 多引子矩陣</button>
           </div>
 
           <!-- Quick Polymerase / Buffer Sync Bar for Check & Multiplex -->
@@ -2953,7 +2956,7 @@ textarea.seq-input {
           </div>
 
           <!-- Check Sub-Panel 1: Single Pair / Probe -->
-          <div id="ctab-single">
+          <div id="ctab-single" role="tabpanel">
             <p style="margin:0 0 14px;font-size:12.5px;color:var(--text-secondary);" data-i18n="checkDesc"></p>
             <div class="field">
               <label for="chkLeftSeq" data-i18n="checkLeftLbl">正向引子序列 (5' → 3')</label>
@@ -2980,7 +2983,7 @@ textarea.seq-input {
           </div>
 
           <!-- Check Sub-Panel 2: Multiplex N x N Cross-Dimer Matrix -->
-          <div id="ctab-multiplex" class="hidden">
+          <div id="ctab-multiplex" class="hidden" role="tabpanel">
             <p style="margin:0 0 12px;font-size:12.5px;color:var(--text-secondary);" data-i18n="mxDesc"></p>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
               <button type="button" class="btn btn-xs" id="btnMultiplexDemo" data-i18n="mxBtnDemo">填入 6 引子範例</button>
@@ -3126,7 +3129,7 @@ textarea.seq-input {
         <div class="cart-resusp-bar">
           <strong data-i18n="cartResuspTitle">回溶加水量快速試算：</strong>
           <label><span data-i18n="cartResuspYield">合成量 (nmol)</span> <input type="number" id="cartResuspNmol" min="1" max="10000" step="1" value="25" /></label>
-          <label><span data-i18n="cartResuspTarget">目標母液濃度 (µM)</span> <input type="number" id="cartResuspConc" min="1" max="1000" step="10" value="100" /></label>
+          <label><span data-i18n="cartResuspTarget">目標母液濃度 (µM)</span> <input type="number" id="cartResuspConc" min="0" max="1000" step="10" value="100" /></label>
           <span><span data-i18n="cartResuspAdd">加入無核酸酶水 / TE：</span> <span class="cart-resusp-out" id="cartResuspResult">250.0 µL</span></span>
         </div>
         <div id="cartHost"></div>
@@ -3281,7 +3284,7 @@ textarea.seq-input {
       ncbiLblDb: 'Primer-BLAST 專一性資料庫',
       ncbiLblExcludeSnp: '在 Primer-BLAST 中啟用避開常見 SNP (NO_SNP)',
       ncbiLblApiKey: 'My NCBI API Key（選填，免費申請可從 3 次/秒提升至 10 次/秒）',
-      ncbiApiKeyPlaceholder: '留空亦可正常使用（內建節流 ≤ 2.5 次/秒）',
+      ncbiApiKeyPlaceholder: '留空亦可正常使用（內建節流 ~2.6 次/秒）',
       ncbiLblEmail: '聯絡 Email（依 NCBI E-utilities 規範隨請求附帶）',
       ncbiPolicyNote: '本工具嚴格遵守 NCBI 官方速率規範並內建本機快取；Primer-BLAST 驗證採用官方網頁表單送出，無封鎖 IP 風險。',
       ncbiBtnSaveCfg: '儲存設定',
@@ -3455,7 +3458,7 @@ textarea.seq-input {
       guideExcluded: '角括號標記「排除區域」，禁止任何引子與此區段重疊。',
       guideIncluded: '大括號標記「包含區域」，限定引子僅能在此區間內挑選。',
       errSeqShort: '序列長度不足，請輸入至少 18 bp 以上的有效 DNA 序列。',
-      errInvalidParamRange: '參數範圍無效（最小值不可大於最大值）：{field}',
+      errInvalidParamRange: '參數設定無效或超出合理範圍：{field}',
 
       // Results Header & Summary
       resFoundPairs: '找到 {n} 組最佳引子對',
@@ -3577,7 +3580,7 @@ textarea.seq-input {
       checkOligoTooLongWarn: '引子序列超過 {max} nt，為避免瀏覽器卡頓已略過分析（請確認是否誤將模板貼入引子欄）。',
       checkBindingTitle: '模板結合位點驗證',
       checkFoundAt: '結合於模板第 {pos} bp',
-      checkNotFound: '在模板中找不到完全匹配的結合位點',
+      checkNotFound: '在模板中找不到符合的結合位點（含 ≤2 個錯配）',
       checkAmplicon: '預期擴增產物長度：{size} bp',
       checkAmpliconFull: '預期擴增產物：{size} bp · GC {gc}% · 預測熔解峰 Tm {tm}°C',
       checkThermoSummary: '熱力學指標明細',
@@ -3673,7 +3676,7 @@ textarea.seq-input {
       btnNudgeReset: '重設微調',
       badgeJunctionSpan: "跨接合點 {side} @{pos} (5':{n5}/3':{n3})",
       tipBadgeJunctionSpan: "顯示哪一條引子跨越外顯子接合點，以及 5' 與 3' 端各自跨越的鹼基數（nt）。",
-      nudgeLimitToast: '已達引子長度（10–50 bp）或模板／相鄰引子邊界上限。',
+      nudgeLimitToast: '已達引子長度（10–60 bp）或模板／相鄰引子邊界上限。',
       nudgeResetToast: '已還原此組引子至原始設計！',
       nudgeTip5Minus: "從 5' 端縮短 1 bp",
       nudgeTip5Plus: "從 5' 端延伸 1 bp",
@@ -3878,7 +3881,7 @@ textarea.seq-input {
       ncbiLblDb: 'Primer-BLAST Specificity Database',
       ncbiLblExcludeSnp: 'Enable SNP Exclusion (NO_SNP) in Primer-BLAST',
       ncbiLblApiKey: 'My NCBI API Key (optional, raises limit from 3 to 10 req/s)',
-      ncbiApiKeyPlaceholder: 'Optional (built-in rate limiter <= 2.5 req/s without key)',
+      ncbiApiKeyPlaceholder: 'Optional (built-in rate limiter ~2.6 req/s without key)',
       ncbiLblEmail: 'Contact Email (sent per NCBI E-utilities guidelines)',
       ncbiPolicyNote: 'Strictly obeys NCBI rate limits with session caching. Primer-BLAST verification uses standard form POST with zero IP ban risk.',
       ncbiBtnSaveCfg: 'Save Settings',
@@ -4052,7 +4055,7 @@ textarea.seq-input {
       guideExcluded: 'Angle brackets define an Excluded region forbidden for primer binding.',
       guideIncluded: 'Curly braces define an Included window restricting primer placement.',
       errSeqShort: 'Sequence is too short. Please enter at least 18 bp of valid DNA.',
-      errInvalidParamRange: 'Invalid parameter range (Min cannot exceed Max): {field}',
+      errInvalidParamRange: 'Invalid parameter value or range: {field}',
 
       // Results Header & Summary
       resFoundPairs: 'Found {n} Optimal Primer Pairs',
@@ -4174,7 +4177,7 @@ textarea.seq-input {
       checkOligoTooLongWarn: 'Oligo exceeds {max} nt—skipped to prevent browser freeze (did you paste a template into a primer box?).',
       checkBindingTitle: 'Template Binding Verification',
       checkFoundAt: 'Binds at template position {pos} bp',
-      checkNotFound: 'No exact match found on template',
+      checkNotFound: 'No matching binding site found on template (even with ≤2 mismatches)',
       checkAmplicon: 'Expected Amplicon Size: {size} bp',
       checkAmpliconFull: 'Expected Amplicon: {size} bp · GC {gc}% · Predicted Melt Tm {tm}°C',
       checkThermoSummary: 'Thermodynamic Breakdown',
@@ -4270,7 +4273,7 @@ textarea.seq-input {
       btnNudgeReset: 'Reset Nudge',
       badgeJunctionSpan: "Junction {side} @{pos} (5':{n5}/3':{n3})",
       tipBadgeJunctionSpan: "Shows which primer spans an exon-exon junction and its 5' / 3' overlap lengths (nt).",
-      nudgeLimitToast: 'Reached oligo length (10–50 bp) or template / mate boundary.',
+      nudgeLimitToast: 'Reached oligo length (10–60 bp) or template / mate boundary.',
       nudgeResetToast: 'Restored original designed primer coordinates!',
       nudgeTip5Minus: "Trim 1 bp from 5' end",
       nudgeTip5Plus: "Extend 1 bp at 5' end",
@@ -4749,7 +4752,8 @@ textarea.seq-input {
   };
 
   function complementBase(b) {
-    return COMPLEMENT_MAP[b] || 'N';
+    const u = (b || '').toUpperCase();
+    return COMPLEMENT_MAP[u === 'U' ? 'T' : u] || 'N';
   }
 
   function isWatsonCrick(a, b) {
@@ -4956,7 +4960,7 @@ textarea.seq-input {
       const tm1M_K = (dH * 1000.0) / (dS + concTerm);
       const fGC = calcGC(clean) / 100.0;
       const monOnlyM = Math.max(0, parseNum(saltMonovalent, 50)) / 1000.0;
-      const freeMgM = Math.max(0, parseNum(saltDivalent, 0) - parseNum(dntpConc, 0)) / 1000.0;
+      const freeMgM = Math.max(0, Math.max(0, parseNum(saltDivalent, 0)) - Math.max(0, parseNum(dntpConc, 0))) / 1000.0;
       const ratioR = monOnlyM > 0 ? (Math.sqrt(freeMgM) / monOnlyM) : (freeMgM > 0 ? 1e9 : 0);
 
       let invTm;
@@ -5383,22 +5387,33 @@ textarea.seq-input {
         if (matches < 3) return;
         // Evaluate full mismatch-bridged span
         evalDirect(a, b, matches);
-        // When internal mismatches exist, also evaluate every pure contiguous matched core (>= 3 bp)
-        // so destabilizing flanking mismatches (e.g. A·C/C·C + weak A-T) never mask a strong core like GCGCGC.
+        // When internal mismatches exist, also evaluate sub-spans trimmed at mismatch boundaries
+        // (including all pure contiguous matched cores >= 3 bp and intermediate mismatch-bridged sub-spans)
+        // so destabilizing flanking mismatches (e.g. C·C + stray 1-bp A-T) never mask a stronger inner duplex.
         if (hasMM) {
-          let rStart = -1;
+          const mmPos = [];
           for (let p = a; p <= b; p++) {
-            if (isWatsonCrick(s1[p], s2Rev[p - k])) {
-              if (rStart === -1) rStart = p;
-            } else if (rStart !== -1) {
-              const rLen = p - rStart;
-              if (rLen >= 3) evalDirect(rStart, p - 1, rLen);
-              rStart = -1;
-            }
+            if (!isWatsonCrick(s1[p], s2Rev[p - k])) mmPos.push(p);
           }
-          if (rStart !== -1) {
-            const rLen = b - rStart + 1;
-            if (rLen >= 3) evalDirect(rStart, b, rLen);
+          const starts = [a];
+          const ends = [];
+          for (let m = 0; m < mmPos.length; m++) {
+            ends.push(mmPos[m] - 1);
+            starts.push(mmPos[m] + 1);
+          }
+          ends.push(b);
+          for (let si = 0; si < starts.length; si++) {
+            const subA = starts[si];
+            for (let ei = si; ei < ends.length; ei++) {
+              const subB = ends[ei];
+              if (subA === a && subB === b) continue;
+              if (subB - subA + 1 < 3) continue;
+              let subMatches = 0;
+              for (let p = subA; p <= subB; p++) {
+                if (isWatsonCrick(s1[p], s2Rev[p - k])) subMatches++;
+              }
+              if (subMatches >= 3) evalDirect(subA, subB, subMatches);
+            }
           }
         }
       };
@@ -5663,11 +5678,11 @@ textarea.seq-input {
     bestAny.ncbiScore = Number(bestNcbiAny.score.toFixed(1));
     bestEnd.ncbiScore = Number(bestNcbiEnd.score.toFixed(1));
 
-    // When thermodynamic Tm is 0°C, use the highest-scoring NCBI alignment offset so the diagram stays informative
-    if (bestAny.tm === 0 && bestNcbiAny.score > 0) {
+    // When no thermodynamic duplex was detected, fall back to the highest-scoring NCBI alignment offset so the diagram stays informative
+    if (bestAny.tm === 0 && bestAny.dG37 >= 0 && bestAny.score === 0 && bestNcbiAny.score > 0) {
       bestAny.offset = bestNcbiAny.offset;
     }
-    if (bestEnd.tm === 0 && bestNcbiEnd.score > 0) {
+    if (bestEnd.tm === 0 && bestEnd.dG37 >= 0 && bestEnd.score === 0 && bestNcbiEnd.score > 0) {
       bestEnd.offset = bestNcbiEnd.offset;
     }
 
@@ -6211,8 +6226,10 @@ textarea.seq-input {
   /**
    * Evaluate local template secondary structure around a primer/probe binding site (±22 bp window)
    * using Zuker DP folding to flag stable template hairpins that could block primer annealing.
+   * When oligoStrand === '+', the oligo hybridizes to the antisense ('-') template strand so we fold reverseComplement(window).
+   * When oligoStrand === '-' (or omitted for backwards compatibility), we fold the sense ('+') template strand.
    */
-  function analyzeTemplateStructure(templateSeq, bindStart0, bindEnd0, opts, includeAlignment) {
+  function analyzeTemplateStructure(templateSeq, bindStart0, bindEnd0, opts, includeAlignment, oligoStrand) {
     const cleanTpl = String(templateSeq || '').toUpperCase().replace(/U/g, 'T');
     const tLen = cleanTpl.length;
     if (tLen < 15 || bindStart0 < 0 || bindEnd0 >= tLen || bindEnd0 < bindStart0) {
@@ -6221,9 +6238,11 @@ textarea.seq-input {
     const flank = 22;
     const wStart = Math.max(0, bindStart0 - flank);
     const wEnd = Math.min(tLen - 1, bindEnd0 + flank);
-    const winSeq = cleanTpl.slice(wStart, wEnd + 1);
-    const localBindStart = bindStart0 - wStart;
-    const localBindEnd = bindEnd0 - wStart;
+    const rawWinSeq = cleanTpl.slice(wStart, wEnd + 1);
+    const foldAntisense = oligoStrand === '+';
+    const winSeq = foldAntisense ? reverseComplement(rawWinSeq) : rawWinSeq;
+    const localBindStart = foldAntisense ? (wEnd - bindEnd0) : (bindStart0 - wStart);
+    const localBindEnd = foldAntisense ? (wEnd - bindStart0) : (bindEnd0 - wStart);
 
     const monM = effectiveMonovalentM(
       opts && opts.saltMonovalent !== undefined ? opts.saltMonovalent : 50,
@@ -6282,8 +6301,9 @@ textarea.seq-input {
     if (includeAlignment && maxTm > 0) {
       const bindHighlight = winSeq.slice(0, localBindStart) + '[' + winSeq.slice(localBindStart, localBindEnd + 1) + ']' + winSeq.slice(localBindEnd + 1);
       const dbHighlight = dotBracket.slice(0, localBindStart) + '[' + dotBracket.slice(localBindStart, localBindEnd + 1) + ']' + dotBracket.slice(localBindEnd + 1);
+      const strandTag = foldAntisense ? ' antisense (-)' : '';
       const multiNote = stemCount > 1 ? ` (${stemCount} adjacent stems, ΣΔG₃₇=${combinedDG} kcal/mol)` : '';
-      visual = `Template ${wStart + 1}..${wEnd + 1} ([...] = binding site)${multiNote}:\n` +
+      visual = `Template${strandTag} ${wStart + 1}..${wEnd + 1} ([...] = binding site)${multiNote}:\n` +
         `Seq:  ${bindHighlight}\n` +
         `Fold: ${dbHighlight}` +
         (fold.alignment ? `\n\n${fold.alignment}` : '');
@@ -6361,6 +6381,8 @@ textarea.seq-input {
 
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
+        // Stop FEATURES parsing if a column-0 top-level GenBank section begins (e.g. BASE COUNT, CONTIG, WGS)
+        if (/^[A-Z][A-Z0-9 _-]*\b/.test(line)) break;
         // Feature key starts at column 5 (2-6 leading spaces, then key, then spaces, then location)
         const m = line.match(/^ {1,8}([A-Za-z0-9_'\-]+)\s+(\S.*)$/);
         if (m && !m[1].startsWith('/')) {
@@ -6639,8 +6661,12 @@ textarea.seq-input {
    */
   function parseRegionList(str, oneBased) {
     if (!str || !str.trim()) return [];
-    // Normalize spaces around ',' and '-' so "120, 40" or "120 - 160" parse cleanly
-    const normalized = str.trim().replace(/\s*,\s*/g, ',').replace(/\s*-\s*/g, '-');
+    // Normalize spaces around '-' first, separate comma-delimited hyphen ranges ("120-160, 300-350" -> "120-160 300-350"),
+    // then normalize spaces around ',' for "start, length" pairs ("120, 40" -> "120,40").
+    const normalized = str.trim()
+      .replace(/\s*-\s*/g, '-')
+      .replace(/(\d+-\d+)\s*,\s*(?=\d)/g, '$1 ')
+      .replace(/\s*,\s*/g, ',');
     const tokens = normalized.split(/[\s;]+/);
     const out = [];
     for (let t of tokens) {
@@ -6668,10 +6694,11 @@ textarea.seq-input {
    */
   function parseProductSizeRanges(str) {
     if (!str || !str.trim()) return [[100, 300]];
-    const tokens = str.trim().split(/[\s,;]+/).filter(Boolean);
+    const normalized = str.trim().replace(/(\d)\s*-\s*(\d)/g, '$1-$2');
+    const tokens = normalized.split(/[\s,;]+/).filter(Boolean);
     const ranges = [];
     for (let t of tokens) {
-      const m = t.match(/^(\d+)\s*-\s*(\d+)$/);
+      const m = t.match(/^(\d+)-(\d+)$/);
       if (m) {
         const min = parseInt(m[1], 10);
         const max = parseInt(m[2], 10);
@@ -6689,7 +6716,8 @@ textarea.seq-input {
   function validateProductSizeRanges(str) {
     const raw = String(str || '').trim();
     if (!raw) return false;
-    const tokens = raw.split(/[\s,;]+/).filter(Boolean);
+    const normalized = raw.replace(/(\d)\s*-\s*(\d)/g, '$1-$2');
+    const tokens = normalized.split(/[\s,;]+/).filter(Boolean);
     if (!tokens.length) return false;
     for (let t of tokens) {
       const m = t.match(/^(\d+)-(\d+)$/);
@@ -7302,8 +7330,8 @@ textarea.seq-input {
       .map(Number)
       .filter(n => Number.isFinite(n) && n > 0 && n < seq.length);
 
-    const incStart = included ? Math.max(0, included[0]) : 0;
-    const incEnd = included ? Math.min(seq.length, included[0] + included[1]) : seq.length;
+    const incStart = included ? Math.max(0, Math.min(seq.length, included[0])) : 0;
+    const incEnd = included ? Math.max(incStart, Math.min(seq.length, included[0] + included[1])) : seq.length;
 
     const fixedLeftClean = (params.fixedLeftPrimer || '').toUpperCase().replace(/U/g, 'T').replace(/[^ATGCNRYKMSWBDHV]/g, '');
     const fixedRightClean = (params.fixedRightPrimer || '').toUpperCase().replace(/U/g, 'T').replace(/[^ATGCNRYKMSWBDHV]/g, '');
@@ -7373,7 +7401,7 @@ textarea.seq-input {
         const full = Object.assign({}, cand);
         const sd = analyzeDimer(full.sequence, full.sequence, thermoOpts, true);
         const hp = analyzeHairpin(full.sequence, thermoOpts, true);
-        const tplSt = analyzeTemplateStructure(seq, full.start, full.end, thermoOpts, true);
+        const tplSt = analyzeTemplateStructure(seq, full.start, full.end, thermoOpts, true, full.strand || (kind === 'right' ? '-' : '+'));
         full.selfAnyAlignment = sd.any.alignment;
         full.selfEndAlignment = sd.end.alignment;
         full.hairpinAlignment = hp.alignment;
@@ -7467,14 +7495,26 @@ textarea.seq-input {
       };
     }
 
+    const maxRangeProd = ranges.reduce((m, r) => Math.max(m, r[1]), 0) || 1000;
+    let leftBounds = { start: incStart, end: incEnd };
+    let rightBounds = { start: incStart, end: incEnd };
+
     if (!hasFixedLeft) {
       const maxRightStart = hasFixedRight
         ? Math.max(...rightRes.candidates.map(c => c.start))
         : incEnd;
-      const leftBounds = {
-        start: incStart,
-        end: Math.min(targets.length ? Math.min(incEnd, minTargetStart) : incEnd, maxRightStart)
-      };
+      const minRightEnd = hasFixedRight
+        ? Math.min(...rightRes.candidates.map(c => c.end))
+        : incStart;
+      let lbStart = incStart;
+      if (targets.length) {
+        lbStart = Math.max(lbStart, maxTargetEnd - maxRangeProd);
+      }
+      if (hasFixedRight) {
+        lbStart = Math.max(lbStart, minRightEnd - maxRangeProd + 1);
+      }
+      const lbEnd = Math.min(targets.length ? Math.min(incEnd, minTargetStart) : incEnd, maxRightStart);
+      leftBounds = { start: Math.min(lbStart, lbEnd), end: lbEnd };
       let leftParams = params;
       if (hasFixedRight) {
         const refTm = rightRes.candidates[0].tm;
@@ -7491,10 +7531,18 @@ textarea.seq-input {
       const minLeftEnd = hasFixedLeft
         ? Math.min(...leftRes.candidates.map(c => c.end + 1))
         : incStart;
-      const rightBounds = {
-        start: Math.max(targets.length ? Math.max(incStart, maxTargetEnd) : incStart, minLeftEnd),
-        end: incEnd
-      };
+      const maxLeftStart = hasFixedLeft
+        ? Math.max(...leftRes.candidates.map(c => c.start))
+        : incEnd;
+      const rbStart = Math.max(targets.length ? Math.max(incStart, maxTargetEnd) : incStart, minLeftEnd);
+      let rbEnd = incEnd;
+      if (targets.length) {
+        rbEnd = Math.min(rbEnd, minTargetStart + maxRangeProd);
+      }
+      if (hasFixedLeft) {
+        rbEnd = Math.min(rbEnd, maxLeftStart + maxRangeProd);
+      }
+      rightBounds = { start: rbStart, end: Math.max(rbStart, rbEnd) };
       let rightParams = params;
       if (hasFixedLeft) {
         const refTm = leftRes.candidates[0].tm;
@@ -7509,18 +7557,52 @@ textarea.seq-input {
 
     let internalRes = { candidates: [], explain: null };
     if (pickInternal) {
-      internalRes = findCandidates(seq, 'internal', params, { start: incStart, end: incEnd }, excluded, []);
+      let intStart = incStart;
+      let intEnd = incEnd;
+      if (targets.length) {
+        intStart = Math.max(intStart, maxTargetEnd - maxRangeProd);
+        intEnd = Math.min(intEnd, minTargetStart + maxRangeProd);
+      }
+      if (hasFixedLeft) {
+        const minLS = Math.min(...leftRes.candidates.map(c => c.end + 1));
+        const maxLS = Math.max(...leftRes.candidates.map(c => c.start));
+        intStart = Math.max(intStart, minLS);
+        intEnd = Math.min(intEnd, maxLS + maxRangeProd);
+      }
+      if (hasFixedRight) {
+        const minRE = Math.min(...rightRes.candidates.map(c => c.end));
+        const maxRS = Math.max(...rightRes.candidates.map(c => c.start));
+        intStart = Math.max(intStart, minRE - maxRangeProd + 1);
+        intEnd = Math.min(intEnd, maxRS);
+      }
+      internalRes = findCandidates(seq, 'internal', params, { start: Math.min(intStart, intEnd), end: intEnd }, excluded, []);
     }
 
     // Keep top pool of candidates for fast O(L*R) pairing (up to 800 per side, dynamic bucket size for long templates)
-    // When junctions are active on long templates, also guarantee candidates in the mate-flanking windows around junctions
-    const maxRangeProd = ranges.reduce((m, r) => Math.max(m, r[1]), 1000);
-    const juncMateWindows = junctions.length > 0
-      ? junctions.map(j => [Math.max(incStart, j - maxRangeProd), Math.min(incEnd, j + maxRangeProd)])
-      : null;
-    const leftPool = selectDiversePool(leftRes.candidates, 800, junctions.length > 0, incEnd - incStart, juncMateWindows);
-    const rightPool = selectDiversePool(rightRes.candidates, 800, junctions.length > 0, incEnd - incStart, juncMateWindows);
-    const internalPool = pickInternal ? selectDiversePool(internalRes.candidates, 500, false, incEnd - incStart, targets.length && params.internalCoverTarget ? targets.map(t => [t[0], t[0] + t[1]]) : juncMateWindows) : [];
+    // Guarantee mate-flanking focus windows around junctions, targets, and fixed primers on long templates
+    const focusWindows = [];
+    if (junctions.length > 0) {
+      for (const j of junctions) {
+        focusWindows.push([Math.max(incStart, j - maxRangeProd), Math.min(incEnd, j + maxRangeProd)]);
+      }
+    }
+    if (targets.length > 0) {
+      focusWindows.push([Math.max(incStart, minTargetStart - maxRangeProd), Math.min(incEnd, maxTargetEnd + maxRangeProd)]);
+    }
+    if (hasFixedLeft) {
+      for (const c of leftRes.candidates) {
+        focusWindows.push([c.start, Math.min(incEnd, c.start + maxRangeProd)]);
+      }
+    }
+    if (hasFixedRight) {
+      for (const c of rightRes.candidates) {
+        focusWindows.push([Math.max(incStart, c.end - maxRangeProd + 1), c.end + 1]);
+      }
+    }
+    const activeFocus = focusWindows.length ? focusWindows : null;
+    const leftPool = selectDiversePool(leftRes.candidates, 800, junctions.length > 0, Math.max(1, leftBounds.end - leftBounds.start), activeFocus);
+    const rightPool = selectDiversePool(rightRes.candidates, 800, junctions.length > 0, Math.max(1, rightBounds.end - rightBounds.start), activeFocus);
+    const internalPool = pickInternal ? selectDiversePool(internalRes.candidates, 500, false, incEnd - incStart, targets.length && params.internalCoverTarget ? targets.map(t => [t[0], t[0] + t[1]]) : activeFocus) : [];
 
     const pairExplain = {
       considered: 0,
@@ -7596,8 +7678,8 @@ textarea.seq-input {
             continue;
           }
 
-          // Tm difference check
-          const tmDiff = Math.abs(L.tm - R.tm);
+          // Tm difference check (rounded to 0.01°C to avoid IEEE-754 boundary rejections)
+          const tmDiff = Number(Math.abs(L.tm - R.tm).toFixed(2));
           if (tmDiff > params.maxDiffTm) {
             pairExplain.tmDiff++;
             continue;
@@ -7856,7 +7938,7 @@ textarea.seq-input {
    */
   function findAllBindingSites(primerSeq, templateSeq, maxMismatches) {
     const p = (primerSeq || '').toUpperCase().replace(/U/g, 'T').replace(/[^ATGCNRYKMSWBDHV]/g, '');
-    const t = (templateSeq || '').toUpperCase();
+    const t = (templateSeq || '').toUpperCase().replace(/U/g, 'T');
     const pLen = p.length;
     const tLen = t.length;
     const maxMM = parseNum(maxMismatches, 2);
@@ -7988,7 +8070,7 @@ textarea.seq-input {
 
     const lSelf = analyzeDimer(L.sequence, L.sequence, thermoOpts, true);
     const lHp = analyzeHairpin(L.sequence, thermoOpts, true);
-    const lTpl = analyzeTemplateStructure(templateSeq, L.start, L.end, thermoOpts, true);
+    const lTpl = analyzeTemplateStructure(templateSeq, L.start, L.end, thermoOpts, true, '+');
     L.selfAnyAlignment = lSelf.any.alignment;
     L.selfEndAlignment = lSelf.end.alignment;
     L.hairpinAlignment = lHp.alignment;
@@ -7999,7 +8081,7 @@ textarea.seq-input {
 
     const rSelf = analyzeDimer(R.sequence, R.sequence, thermoOpts, true);
     const rHp = analyzeHairpin(R.sequence, thermoOpts, true);
-    const rTpl = analyzeTemplateStructure(templateSeq, R.start, R.end, thermoOpts, true);
+    const rTpl = analyzeTemplateStructure(templateSeq, R.start, R.end, thermoOpts, true, '-');
     R.selfAnyAlignment = rSelf.any.alignment;
     R.selfEndAlignment = rSelf.end.alignment;
     R.hairpinAlignment = rHp.alignment;
@@ -8015,7 +8097,7 @@ textarea.seq-input {
       I = Object.assign({}, pair.internal);
       const iSelf = analyzeDimer(I.sequence, I.sequence, thermoOpts, true);
       const iHp = analyzeHairpin(I.sequence, thermoOpts, true);
-      const iTpl = analyzeTemplateStructure(templateSeq, I.start, I.end, thermoOpts, true);
+      const iTpl = analyzeTemplateStructure(templateSeq, I.start, I.end, thermoOpts, true, I.strand || '+');
       I.selfAnyAlignment = iSelf.any.alignment;
       I.selfEndAlignment = iSelf.end.alignment;
       I.hairpinAlignment = iHp.alignment;
@@ -8070,7 +8152,7 @@ textarea.seq-input {
     const isInternal = kind === 'internal';
     const isRight = kind === 'right';
     const isAntisense = strand === '-';
-    const rawSub = templateSeq.slice(s0, e0 + 1);
+    const rawSub = templateSeq.slice(s0, e0 + 1).toUpperCase().replace(/U/g, 'T');
     const oligoSeq = (fixedSequence && fixedSequence.length >= 2)
       ? fixedSequence.toUpperCase().replace(/U/g, 'T').replace(/[^ATGCNRYKMSWBDHV]/g, '')
       : (isAntisense ? reverseComplement(rawSub) : rawSub);
@@ -8083,7 +8165,7 @@ textarea.seq-input {
       saltFormula: params.saltFormula
     };
     const ev = evaluateOligo(oligoSeq, thermoOpts, true);
-    const tplStruct = analyzeTemplateStructure(templateSeq, s0, e0, thermoOpts, true);
+    const tplStruct = analyzeTemplateStructure(templateSeq, s0, e0, thermoOpts, true, strand);
     const optTm = isInternal ? params.internalOptTm : params.optTm;
     const optSize = isInternal ? params.internalOptSize : params.optSize;
     let cCount = 0;
@@ -8165,10 +8247,38 @@ textarea.seq-input {
       saltFormula: params.saltFormula
     };
     const junctions = (regions && regions.junctions) || [];
-    const L = buildOligoAtCoords(templateSeq, 'left', '+', ls, le, params, junctions, coords.left.fixed ? coords.left.sequence : null);
-    if (coords.left.fixed) { L.fixed = true; if (coords.left.fixedMismatches !== undefined) L.fixedMismatches = coords.left.fixedMismatches; }
-    const R = buildOligoAtCoords(templateSeq, 'right', '-', rs, re, params, junctions, coords.right.fixed ? coords.right.sequence : null);
-    if (coords.right.fixed) { R.fixed = true; if (coords.right.fixedMismatches !== undefined) R.fixedMismatches = coords.right.fixedMismatches; }
+    const lFixed = !!coords.left.fixed;
+    const rFixed = !!coords.right.fixed;
+    let L;
+    let R;
+    if (lFixed && !rFixed) {
+      L = buildOligoAtCoords(templateSeq, 'left', '+', ls, le, params, junctions, coords.left.sequence || null);
+      L.fixed = true;
+      if (coords.left.fixedMismatches !== undefined) L.fixedMismatches = coords.left.fixedMismatches;
+      L.penalty = Number(((L.fixedMismatches || 0) * 2.0).toFixed(4));
+      const rParams = Object.assign({}, params, { optTm: L.tm });
+      R = buildOligoAtCoords(templateSeq, 'right', '-', rs, re, rParams, junctions, null);
+    } else if (rFixed && !lFixed) {
+      R = buildOligoAtCoords(templateSeq, 'right', '-', rs, re, params, junctions, coords.right.sequence || null);
+      R.fixed = true;
+      if (coords.right.fixedMismatches !== undefined) R.fixedMismatches = coords.right.fixedMismatches;
+      R.penalty = Number(((R.fixedMismatches || 0) * 2.0).toFixed(4));
+      const lParams = Object.assign({}, params, { optTm: R.tm });
+      L = buildOligoAtCoords(templateSeq, 'left', '+', ls, le, lParams, junctions, null);
+    } else {
+      L = buildOligoAtCoords(templateSeq, 'left', '+', ls, le, params, junctions, lFixed ? (coords.left.sequence || null) : null);
+      if (lFixed) {
+        L.fixed = true;
+        if (coords.left.fixedMismatches !== undefined) L.fixedMismatches = coords.left.fixedMismatches;
+        L.penalty = Number(((L.fixedMismatches || 0) * 2.0).toFixed(4));
+      }
+      R = buildOligoAtCoords(templateSeq, 'right', '-', rs, re, params, junctions, rFixed ? (coords.right.sequence || null) : null);
+      if (rFixed) {
+        R.fixed = true;
+        if (coords.right.fixedMismatches !== undefined) R.fixedMismatches = coords.right.fixedMismatches;
+        R.penalty = Number(((R.fixedMismatches || 0) * 2.0).toFixed(4));
+      }
+    }
     let I = null;
     if (coords.internal) {
       I = buildOligoAtCoords(templateSeq, 'internal', coords.internal.strand || '+', is0, ie0, params, []);
@@ -8241,24 +8351,39 @@ textarea.seq-input {
       if (!issues.some(x => x.key === key && x.detail === detail)) issues.push({ key, detail });
     };
 
-    const checkSide = (o, tag, isInt) => {
+    const checkSide = (o, tag, isInt, sideParams) => {
       if (!o) return;
-      if (Array.isArray(reg.excluded) && reg.excluded.length && overlapsAny(o.start, o.length, reg.excluded)) {
-        pushUnique('excluded', tag);
-      }
-      if (Array.isArray(reg.included) && reg.included.length === 2) {
-        const incS = reg.included[0];
-        const incE = incS + reg.included[1] - 1;
-        if (o.start < incS || o.end > incE) pushUnique('included', tag);
-      }
-      for (const iss of evaluateOligoChecks(o, params, isInt)) {
-        pushUnique(iss.key, `${tag}: ${iss.val}/${iss.limit}`);
+      if (!o.fixed) {
+        if (Array.isArray(reg.excluded) && reg.excluded.length && overlapsAny(o.start, o.length, reg.excluded)) {
+          pushUnique('excluded', tag);
+        }
+        if (Array.isArray(reg.included) && reg.included.length === 2) {
+          const incS = reg.included[0];
+          const incE = incS + reg.included[1] - 1;
+          if (o.start < incS || o.end > incE) pushUnique('included', tag);
+        }
+        for (const iss of evaluateOligoChecks(o, sideParams || params, isInt)) {
+          pushUnique(iss.key, `${tag}: ${iss.val}/${iss.limit}`);
+        }
       }
     };
 
-    checkSide(pair.left, 'L', false);
-    checkSide(pair.right, 'R', false);
-    if (pair.internal) checkSide(pair.internal, 'P', true);
+    const lSideParams = (pair.right.fixed && !pair.left.fixed)
+      ? Object.assign({}, params, {
+          minTm: Math.min(params.minTm, Number((pair.right.tm - params.maxDiffTm).toFixed(2))),
+          maxTm: Math.max(params.maxTm, Number((pair.right.tm + params.maxDiffTm).toFixed(2)))
+        })
+      : params;
+    const rSideParams = (pair.left.fixed && !pair.right.fixed)
+      ? Object.assign({}, params, {
+          minTm: Math.min(params.minTm, Number((pair.left.tm - params.maxDiffTm).toFixed(2))),
+          maxTm: Math.max(params.maxTm, Number((pair.left.tm + params.maxDiffTm).toFixed(2)))
+        })
+      : params;
+
+    checkSide(pair.left, 'L', false, lSideParams);
+    checkSide(pair.right, 'R', false, rSideParams);
+    if (pair.internal) checkSide(pair.internal, 'P', true, params);
 
     if (Array.isArray(reg.targets) && reg.targets.length) {
       let minT = Infinity, maxT = -1;
@@ -8488,15 +8613,15 @@ textarea.seq-input {
       const primaryAmp = amplicons.find(a => a.exact) || amplicons[0] || null;
 
       if (bestLeftHit && left) {
-        const lt = analyzeTemplateStructure(tpl, bestLeftHit.start0, bestLeftHit.end0, thermoOpts, true);
+        const lt = analyzeTemplateStructure(tpl, bestLeftHit.start0, bestLeftHit.end0, thermoOpts, true, bestLeftHit.strand);
         left.tplHairpinTh = lt.tm; left.tplHairpinDG = lt.dG37; left.tplOverlapPct = lt.overlapPct; left.tplStructAlignment = lt.alignment;
       }
       if (bestRightHit && right) {
-        const rt = analyzeTemplateStructure(tpl, bestRightHit.start0, bestRightHit.end0, thermoOpts, true);
+        const rt = analyzeTemplateStructure(tpl, bestRightHit.start0, bestRightHit.end0, thermoOpts, true, bestRightHit.strand);
         right.tplHairpinTh = rt.tm; right.tplHairpinDG = rt.dG37; right.tplOverlapPct = rt.overlapPct; right.tplStructAlignment = rt.alignment;
       }
       if (bestProbeHit && probe) {
-        const pt = analyzeTemplateStructure(tpl, bestProbeHit.start0, bestProbeHit.end0, thermoOpts, true);
+        const pt = analyzeTemplateStructure(tpl, bestProbeHit.start0, bestProbeHit.end0, thermoOpts, true, bestProbeHit.strand);
         probe.tplHairpinTh = pt.tm; probe.tplHairpinDG = pt.dG37; probe.tplOverlapPct = pt.overlapPct; probe.tplStructAlignment = pt.alignment;
       }
 
@@ -8605,16 +8730,32 @@ textarea.seq-input {
         }
       }
 
-      // 2. Comma / semicolon-separated columns (CSV / SSV, including quoted CSV fields)
+      // 2. Comma / semicolon-separated columns (RFC-4180 quote-aware CSV / SSV)
       if (/[,;]/.test(line)) {
-        const sepParts = line.split(/[,;]+/).map(stripQuotes).filter(Boolean);
-        if (sepParts.length >= 2) {
-          const seqCol = sepParts.slice(1).find(tok => looksLikeDna(tok));
+        const sepParts = [];
+        let field = '';
+        let inQuotes = false;
+        for (let ci = 0; ci < line.length; ci++) {
+          const ch = line[ci];
+          if (ch === '"') {
+            if (inQuotes && line[ci + 1] === '"') { field += '"'; ci++; }
+            else inQuotes = !inQuotes;
+          } else if (!inQuotes && (ch === ',' || ch === ';')) {
+            sepParts.push(field.trim());
+            field = '';
+          } else {
+            field += ch;
+          }
+        }
+        sepParts.push(field.trim());
+        const cleanParts = sepParts.map(stripQuotes).filter(Boolean);
+        if (cleanParts.length >= 2) {
+          const seqCol = cleanParts.slice(1).find(tok => looksLikeDna(tok));
           if (seqCol) {
             const seq = sanitize(seqCol);
-            if (seq.length >= 2) out.push({ name: sepParts[0], sequence: seq });
-          } else if (looksLikeDna(sepParts[0])) {
-            const seq = sanitize(sepParts[0]);
+            if (seq.length >= 2) out.push({ name: cleanParts[0], sequence: seq });
+          } else if (looksLikeDna(cleanParts[0])) {
+            const seq = sanitize(cleanParts[0]);
             if (seq.length >= 2) out.push({ name: `Primer_${out.length + 1}`, sequence: seq });
           }
           // Skip CSV header rows (e.g. "Name,Sequence,Tm")
@@ -8622,8 +8763,8 @@ textarea.seq-input {
         }
       }
 
-      // 3. Colon-separated format ("GAPDH_F:CACCATCTTCCAGGAGCGAG" or "GAPDH_F: CACCAT... 60.0")
-      const colonIdx = line.indexOf(':');
+      // 3. Colon-separated format ("GAPDH_F:CACCATCTTCCAGGAGCGAG" or "chr1:12345_F:CACCAT... 60.0")
+      const colonIdx = line.lastIndexOf(':');
       if (colonIdx > 0) {
         const left = stripQuotes(line.slice(0, colonIdx));
         const right = line.slice(colonIdx + 1).trim();
@@ -8635,7 +8776,17 @@ textarea.seq-input {
         }
       }
 
-      // 4. Whitespace-separated columns ("GAPDH_F CACCAT..." or "GAPDH_F CACCAT... 60.0") or space-grouped DNA
+      // 3b. Plain sequence wrapped in 5'- ... -3' with spaces (e.g. "5'- CACCATCTTCCAGGAGCGAG -3'")
+      if (/^5'-?\s+/i.test(line) || /\s+-?3'$/i.test(line)) {
+        const strippedLine = stripEnds(line);
+        if (looksLikeDna(strippedLine, 2)) {
+          const seq = sanitize(strippedLine);
+          if (seq.length >= 2) out.push({ name: `Primer_${out.length + 1}`, sequence: seq });
+          continue;
+        }
+      }
+
+      // 4. Whitespace-separated columns ("GAPDH_F CACCAT...", "GAPDH F CACCAT...", or space-grouped DNA)
       const wsParts = line.split(/\s+/);
       if (wsParts.length >= 2) {
         const allPureDnaChunks = wsParts.every(tok => looksLikeDna(tok, 2)) && looksLikeDna(line);
@@ -8644,9 +8795,11 @@ textarea.seq-input {
           if (seq.length >= 2) out.push({ name: `Primer_${out.length + 1}`, sequence: seq });
           continue;
         }
-        if (looksLikeDna(wsParts[1]) && (!looksLikeDna(wsParts[0]) || wsParts[0].length < 10)) {
-          const seq = sanitize(wsParts[1]);
-          if (seq.length >= 2) out.push({ name: stripQuotes(wsParts[0]).replace(/:$/, ''), sequence: seq });
+        const dnaIdx = wsParts.findIndex((tok, idx) => idx >= 1 && looksLikeDna(tok));
+        if (dnaIdx >= 1 && (!looksLikeDna(wsParts[0]) || wsParts[0].length < 10)) {
+          const seq = sanitize(wsParts[dnaIdx]);
+          const nameJoined = stripQuotes(wsParts.slice(0, dnaIdx).join(' ')).replace(/:$/, '').trim();
+          if (seq.length >= 2 && nameJoined) out.push({ name: nameJoined, sequence: seq });
           continue;
         }
         if (looksLikeDna(line)) {
@@ -8737,7 +8890,7 @@ textarea.seq-input {
       const endHigh = isSelf ? params.maxSelfEndTh : params.maxPairComplEndTh;
       const anyHigh = isSelf ? params.maxSelfAnyTh : params.maxPairComplAnyTh;
       if (endTm > endHigh || anyTm > anyHigh) return 'high';
-      if (endTm > endHigh - 8 || anyTm > anyHigh - 8) return 'warn';
+      if ((endTm > 0 && endTm > endHigh - 8) || (anyTm > 0 && anyTm > anyHigh - 8)) return 'warn';
       return 'safe';
     };
 
@@ -8823,7 +8976,10 @@ textarea.seq-input {
 
   function formatRegionsForBoulder(str) {
     if (!str || !str.trim()) return '';
-    const normalized = str.trim().replace(/\s*,\s*/g, ',').replace(/\s*-\s*/g, '-');
+    const normalized = str.trim()
+      .replace(/\s*-\s*/g, '-')
+      .replace(/(\d+-\d+)\s*,\s*(?=\d)/g, '$1 ')
+      .replace(/\s*,\s*/g, ',');
     return normalized.split(/[\s;]+/).map(tok => {
       if (!tok || tok.startsWith('-')) return '';
       if (tok.includes(',')) {
@@ -8854,7 +9010,8 @@ textarea.seq-input {
       ''
     ];
     if (sequenceId) lines.push('P3_FILE_ID=' + sequenceId);
-    lines.push('PRIMER_TASK=' + (params.task || 'generic'));
+    const exportedTask = params.task === 'pick_internal_only' ? 'pick_hyb_probe_only' : (params.task || 'generic');
+    lines.push('PRIMER_TASK=' + exportedTask);
     lines.push('PRIMER_FIRST_BASE_INDEX=1');
     lines.push('PRIMER_PICK_LEFT_PRIMER=' + (params.pickLeft ? 1 : 0));
     lines.push('PRIMER_PICK_RIGHT_PRIMER=' + (params.pickRight ? 1 : 0));
@@ -9001,6 +9158,8 @@ textarea.seq-input {
       } else if (key === 'PRIMER_TASK') {
         if (val === 'generic') {
           out.task = 'pick_pcr_primers';
+        } else if (val === 'pick_hyb_probe_only') {
+          out.task = 'pick_internal_only';
         } else if (['pick_pcr_primers', 'pick_pcr_primers_and_hyb_probe', 'pick_left_only', 'pick_right_only', 'pick_internal_only'].includes(val)) {
           out.task = val;
         }
@@ -9077,7 +9236,10 @@ textarea.seq-input {
     if (firstBaseIndex === 0) {
       const shiftRegionStr = (str) => {
         if (!str) return str;
-        const norm = str.trim().replace(/\s*,\s*/g, ',').replace(/\s*-\s*/g, '-');
+        const norm = str.trim()
+          .replace(/\s*-\s*/g, '-')
+          .replace(/(\d+-\d+)\s*,\s*(?=\d)/g, '$1 ')
+          .replace(/\s*,\s*/g, ',');
         return norm.split(/[\s;]+/).map(tok => {
           if (tok.includes(',')) {
             const p = tok.split(',').map(Number);
@@ -9329,15 +9491,19 @@ textarea.seq-input {
 
   const FETCH_TIMEOUT_MS = 20000;
 
-  async function fetchWithTimeout(url, init, timeoutMs) {
+  async function fetchTextWithTimeout(url, init, timeoutMs) {
     const ms = timeoutMs || FETCH_TIMEOUT_MS;
     if (typeof AbortController === 'undefined') {
-      return fetch(url, init);
+      const resp = await fetch(url, init);
+      const text = resp.ok ? await resp.text() : '';
+      return { status: resp.status, ok: resp.ok, text };
     }
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), ms);
     try {
-      return await fetch(url, Object.assign({}, init || {}, { signal: ctrl.signal }));
+      const resp = await fetch(url, Object.assign({}, init || {}, { signal: ctrl.signal }));
+      const text = resp.ok ? await resp.text() : '';
+      return { status: resp.status, ok: resp.ok, text };
     } catch (err) {
       if (err && err.name === 'AbortError') {
         throw new Error('NCBI request timed out');
@@ -9351,8 +9517,18 @@ textarea.seq-input {
   function looksLikeNcbiErrorBody(text) {
     if (!text || !text.trim()) return true;
     const t = text.trim();
-    if (t.startsWith('<eFetchResult>') && t.includes('<ERROR>')) return true;
-    if (t.startsWith('{') && /"error"\s*:\s*"[^"]+"/i.test(t) && !t.includes('"esearchresult"') && !t.includes('"result"')) return true;
+    if (/<eFetchResult\b[\s\S]*?<ERROR\b/i.test(t)) return true;
+    if (t.startsWith('{')) {
+      try {
+        const obj = JSON.parse(t);
+        if (obj && typeof obj === 'object') {
+          if (typeof obj.error === 'string' && obj.error.trim()) return true;
+          if (obj.esearchresult && typeof obj.esearchresult.ERROR === 'string' && obj.esearchresult.ERROR.trim()) return true;
+        }
+      } catch (e) {
+        return true;
+      }
+    }
     return false;
   }
 
@@ -9385,7 +9561,7 @@ textarea.seq-input {
       let attempt = 0;
       while (attempt < 3) {
         attempt++;
-        const resp = await fetchWithTimeout(url, null, FETCH_TIMEOUT_MS);
+        const resp = await fetchTextWithTimeout(url, null, FETCH_TIMEOUT_MS);
         if ((resp.status === 429 || (resp.status >= 500 && resp.status < 600)) && attempt < 3) {
           await delay(900 * attempt);
           lastRequestAt = Date.now();
@@ -9397,7 +9573,7 @@ textarea.seq-input {
         if (!resp.ok) {
           throw new Error(`NCBI HTTP ${resp.status}`);
         }
-        const text = await resp.text();
+        const text = resp.text;
         if (cacheKey && !looksLikeNcbiErrorBody(text)) {
           cacheSet(cacheKey, text);
         }
@@ -9426,17 +9602,15 @@ textarea.seq-input {
   }
 
   /**
-   * Decode XML entities (named & numeric decimal/hex)
+   * Decode XML entities (named & numeric decimal/hex) in a single pass with codepoint bounds checking.
    */
   function decodeXml(str) {
-    return String(str || '')
-      .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-      .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&apos;/g, "'")
-      .replace(/&amp;/g, '&');
+    const NAMED = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+    return String(str || '').replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(lt|gt|quot|apos|amp));/g, (full, hex, dec, name) => {
+      if (name) return NAMED[name];
+      const cp = hex !== undefined ? parseInt(hex, 16) : parseInt(dec, 10);
+      return (Number.isFinite(cp) && cp >= 0 && cp <= 0x10FFFF) ? String.fromCodePoint(cp) : full;
+    });
   }
 
   function extractFirstTag(xml, tag) {
@@ -9499,8 +9673,8 @@ textarea.seq-input {
           });
         }
       }
-      // Fallback for compact mock XML without <GBInterval> wrapper
-      if (!intervals.length) {
+      // Fallback for compact mock XML without <GBInterval> wrapper (never resurrect skipped external-accession <GBInterval>s)
+      if (!intervals.length && !/<GBInterval\b/i.test(fBody)) {
         const fNum = Number(extractFirstTag(fBody, 'GBInterval_from') || extractFirstTag(fBody, 'GBInterval_point'));
         const tNum = Number(extractFirstTag(fBody, 'GBInterval_to') || extractFirstTag(fBody, 'GBInterval_point'));
         const hasIsComp = /<GBInterval_iscomp\b[^>]*value\s*=\s*["']true["']/i.test(fBody);
@@ -9624,38 +9798,61 @@ textarea.seq-input {
     const q = String(query || '').trim();
     if (!q) return [];
     const qSafe = q.replace(/"/g, '').trim();
+    if (!qSafe) return [];
 
     // Direct accession lookup
-    if (isAccessionLike(q)) {
+    if (isAccessionLike(qSafe)) {
       const searchUrl = buildEutilsUrl('esearch.fcgi', {
         db: 'nuccore',
         term: `"${qSafe}"[Accession]`,
         retmax: 5,
         retmode: 'json'
       });
-      const raw = await throttledFetchText(searchUrl, 'esearch_acc_' + q.toUpperCase());
+      const raw = await throttledFetchText(searchUrl, 'esearch_acc_' + qSafe.toUpperCase());
       const json = safeParseJson(raw);
       const ids = (json.esearchresult && json.esearchresult.idlist) || [];
       if (!ids.length) {
         // Fallback: return direct accession entry so fetchGenBankRecord can still try efetch
-        return [{ uid: q, accession: q.toUpperCase(), title: q.toUpperCase(), length: 0, organism: getOrganismSciName(organismValue), isCurated: /^N[MR]_/i.test(q) }];
+        return [{ uid: qSafe, accession: qSafe.toUpperCase(), title: qSafe.toUpperCase(), length: 0, organism: getOrganismSciName(organismValue), isCurated: /^N[MR]_/i.test(qSafe) }];
       }
       return fetchSummariesByIds(ids);
     }
 
-    // Gene symbol / keyword search (supports both mRNA and non-coding RNA like MALAT1/XIST)
+    // Gene symbol / keyword search: query curated RefSeq (NM_/NR_) first so abundant predicted XM_/XR_
+    // transcripts never crowd out canonical curated isoforms before sorting.
     const orgSci = getOrganismSciName(organismValue);
     const orgFilter = orgSci ? ` AND "${orgSci.replace(/"/g, '')}"[Organism]` : '';
-    const term1 = `"${qSafe}"[Gene]${orgFilter} AND refseq[filter] AND (biomol_mrna[prop] OR biomol_ncrna[prop])`;
-    const url1 = buildEutilsUrl('esearch.fcgi', {
+    const baseGeneTerm = `"${qSafe}"[Gene]${orgFilter} AND refseq[filter] AND (biomol_mrna[prop] OR biomol_ncrna[prop])`;
+    const curatedTerm = `${baseGeneTerm} AND srcdb_refseq_known[prop]`;
+    const urlCurated = buildEutilsUrl('esearch.fcgi', {
       db: 'nuccore',
-      term: term1,
-      retmax: 12,
+      term: curatedTerm,
+      retmax: 20,
       retmode: 'json'
     });
-    const raw1 = await throttledFetchText(url1, 'esearch_gene_' + term1.toLowerCase());
-    const parsed1 = safeParseJson(raw1);
-    let ids = (parsed1.esearchresult && parsed1.esearchresult.idlist) || [];
+    const rawCur = await throttledFetchText(urlCurated, 'esearch_gene_cur_' + curatedTerm.toLowerCase());
+    const parsedCur = safeParseJson(rawCur);
+    let ids = (parsedCur.esearchresult && parsedCur.esearchresult.idlist) || [];
+
+    // Supplement with all RefSeq RNA (including XM_/XR_) if fewer than 12 curated hits were found
+    if (ids.length < 12) {
+      const urlAll = buildEutilsUrl('esearch.fcgi', {
+        db: 'nuccore',
+        term: baseGeneTerm,
+        retmax: 25,
+        retmode: 'json'
+      });
+      const rawAll = await throttledFetchText(urlAll, 'esearch_gene_' + baseGeneTerm.toLowerCase());
+      const parsedAll = safeParseJson(rawAll);
+      const allIds = (parsedAll.esearchresult && parsedAll.esearchresult.idlist) || [];
+      const seen = new Set(ids);
+      for (let id of allIds) {
+        if (!seen.has(id)) {
+          seen.add(id);
+          ids.push(id);
+        }
+      }
+    }
 
     // Fallback broader search if strict [Gene] + refseq RNA yields 0 hits
     if (!ids.length) {
@@ -9663,7 +9860,7 @@ textarea.seq-input {
       const url2 = buildEutilsUrl('esearch.fcgi', {
         db: 'nuccore',
         term: term2,
-        retmax: 10,
+        retmax: 15,
         retmode: 'json'
       });
       const raw2 = await throttledFetchText(url2, 'esearch_title_' + term2.toLowerCase());
@@ -9672,7 +9869,8 @@ textarea.seq-input {
     }
 
     if (!ids.length) return [];
-    return fetchSummariesByIds(ids);
+    const items = await fetchSummariesByIds(ids.slice(0, 30));
+    return items.slice(0, 12);
   }
 
   async function fetchSummariesByIds(ids) {
@@ -9755,23 +9953,47 @@ textarea.seq-input {
     if (!geneSymbol) return [];
     const limit = Math.min(8, maxCount || 6);
     const geneSafe = String(geneSymbol).replace(/"/g, '').trim();
-    const orgFilter = organismSci ? ` AND "${String(organismSci).replace(/"/g, '')}"[Organism]` : '';
-    const term = `"${geneSafe}"[Gene]${orgFilter} AND refseq[filter] AND (biomol_mrna[prop] OR biomol_ncrna[prop])`;
-    const searchUrl = buildEutilsUrl('esearch.fcgi', {
+    if (!geneSafe) return [];
+    const cleanOrg = getOrganismSciName(organismSci);
+    const orgFilter = cleanOrg ? ` AND "${cleanOrg.replace(/"/g, '')}"[Organism]` : '';
+    const baseTerm = `"${geneSafe}"[Gene]${orgFilter} AND refseq[filter] AND (biomol_mrna[prop] OR biomol_ncrna[prop])`;
+    const curatedTerm = `${baseTerm} AND srcdb_refseq_known[prop]`;
+
+    // Query curated RefSeq (NM_/NR_) first so predicted XM_/XR_ isoforms do not displace canonical splice variants
+    const curUrl = buildEutilsUrl('esearch.fcgi', {
       db: 'nuccore',
-      term,
-      retmax: limit + 6,
+      term: curatedTerm,
+      retmax: limit + 10,
       retmode: 'json'
     });
-    const rawSearch = await throttledFetchText(searchUrl, 'esearch_iso_' + term.toLowerCase());
-    const parsedSearch = safeParseJson(rawSearch);
-    let ids = (parsedSearch.esearchresult && parsedSearch.esearchresult.idlist) || [];
+    const rawCur = await throttledFetchText(curUrl, 'esearch_iso_cur_' + curatedTerm.toLowerCase());
+    const parsedCur = safeParseJson(rawCur);
+    let ids = (parsedCur.esearchresult && parsedCur.esearchresult.idlist) || [];
+
+    if (ids.length < limit) {
+      const searchUrl = buildEutilsUrl('esearch.fcgi', {
+        db: 'nuccore',
+        term: baseTerm,
+        retmax: limit + 16,
+        retmode: 'json'
+      });
+      const rawSearch = await throttledFetchText(searchUrl, 'esearch_iso_' + baseTerm.toLowerCase());
+      const parsedSearch = safeParseJson(rawSearch);
+      const allIds = (parsedSearch.esearchresult && parsedSearch.esearchresult.idlist) || [];
+      const seen = new Set(ids);
+      for (let id of allIds) {
+        if (!seen.has(id)) {
+          seen.add(id);
+          ids.push(id);
+        }
+      }
+    }
     if (!ids.length) return [];
 
     // Prefer curated NM_/NR_ isoforms before slicing to limit
     if (ids.length > limit) {
       try {
-        const ranked = await fetchSummariesByIds(ids);
+        const ranked = await fetchSummariesByIds(ids.slice(0, 30));
         if (ranked.length) ids = ranked.map(r => r.uid);
       } catch (e) {}
     }
@@ -9955,6 +10177,17 @@ textarea.seq-input {
     'glycine_max', 'solanum_lycopersicum', 'sars-cov-2', 'bacillus_subtilis'
   ]);
 
+  // Known Ensembl vertebrate trinomial species slugs (preserved instead of truncating to binomial)
+  const KNOWN_TRINOMIAL_SLUGS = new Set([
+    'canis_lupus_familiaris',
+    'mustela_putorius_furo',
+    'gorilla_gorilla_gorilla',
+    'equus_asinus_asinus',
+    'cricetulus_griseus_crigri',
+    'cricetulus_griseus_chok1gshd',
+    'bos_indicus_hybrid'
+  ]);
+
   function isSpeciesSupportedOnMain(organismOrTaxid) {
     const raw = String(organismOrTaxid || '').trim();
     if (!raw) return true;
@@ -9964,6 +10197,7 @@ textarea.seq-input {
       if (UNSUPPORTED_TAXIDS.has(taxMatch[1])) return false;
     }
     const slug = resolveSpeciesSlug(raw);
+    if (!slug) return false;
     if (UNSUPPORTED_SPECIES.has(slug)) return false;
     // Also catch strain suffixes like "escherichia_coli_str._k-12" or "arabidopsis_thaliana_ecotype_col-0"
     for (let u of UNSUPPORTED_SPECIES) {
@@ -10008,28 +10242,41 @@ textarea.seq-input {
     if (taxMatch && TAXID_TO_SPECIES[taxMatch[1]]) {
       return TAXID_TO_SPECIES[taxMatch[1]];
     }
+    // Pure unknown numeric TaxID (e.g. "9685" or "taxid:9685" with no scientific name): never silently map to homo_sapiens
+    if (/^(?:taxid:)?\d+$/i.test(raw)) {
+      return null;
+    }
     // Strip parenthetical groups non-greedily so "Xenopus (Silurana) tropicalis (taxid:8364)" -> "xenopus_tropicalis"
-    const cleaned = raw.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    const cleaned = raw.replace(/\([^)]*\)/g, ' ').replace(/\btaxid:\d+\b/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
     const words = cleaned.split(' ').filter(Boolean);
+    if (words.length >= 3 && !/^\d+$/.test(words[0])) {
+      const tri = words.slice(0, 3).join('_');
+      if (KNOWN_TRINOMIAL_SLUGS.has(tri)) return tri;
+    }
     if (words.length >= 2 && !/^\d+$/.test(words[0])) {
-      // Keep binomial genus_species (or trinomial for known subspecies like canis_lupus_familiaris)
       return words.slice(0, 2).join('_');
     }
     const sci = cleaned.replace(/\s+/g, '_');
-    return (sci && !/^\d+$/.test(sci)) ? sci : 'homo_sapiens';
+    return (sci && !/^\d+$/.test(sci) && !/^taxid:/i.test(sci)) ? sci : null;
   }
 
   const FETCH_TIMEOUT_MS = 20000;
 
-  async function fetchWithTimeout(url, init, timeoutMs) {
+  async function fetchTextWithTimeout(url, init, timeoutMs) {
     const ms = timeoutMs || FETCH_TIMEOUT_MS;
     if (typeof AbortController === 'undefined') {
-      return fetch(url, init);
+      const resp = await fetch(url, init);
+      const retryAfter = resp.headers && resp.headers.get ? resp.headers.get('Retry-After') : null;
+      const text = resp.ok ? await resp.text() : '';
+      return { status: resp.status, ok: resp.ok, retryAfter, text };
     }
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), ms);
     try {
-      return await fetch(url, Object.assign({}, init || {}, { signal: ctrl.signal }));
+      const resp = await fetch(url, Object.assign({}, init || {}, { signal: ctrl.signal }));
+      const retryAfter = resp.headers && resp.headers.get ? resp.headers.get('Retry-After') : null;
+      const text = resp.ok ? await resp.text() : '';
+      return { status: resp.status, ok: resp.ok, retryAfter, text };
     } catch (err) {
       if (err && err.name === 'AbortError') {
         throw new Error('Ensembl request timed out');
@@ -10071,9 +10318,9 @@ textarea.seq-input {
       let attempt = 0;
       while (attempt < 3) {
         attempt++;
-        const resp = await fetchWithTimeout(url, null, FETCH_TIMEOUT_MS);
+        const resp = await fetchTextWithTimeout(url, null, FETCH_TIMEOUT_MS);
         if ((resp.status === 429 || (resp.status >= 500 && resp.status < 600)) && attempt < 3) {
-          const retryAfter = Number(resp.headers.get('Retry-After')) || 1.5;
+          const retryAfter = Number(resp.retryAfter) || 1.5;
           await delay(Math.min(5000, Math.max(600, retryAfter * 1000)));
           lastRequestAt = Date.now();
           continue;
@@ -10087,7 +10334,7 @@ textarea.seq-input {
         if (!resp.ok) {
           throw new Error(`Ensembl HTTP ${resp.status}`);
         }
-        const text = await resp.text();
+        const text = resp.text;
         const parsed = JSON.parse(text);
         if (cacheKey) cacheSet(cacheKey, text);
         return parsed;
@@ -10127,19 +10374,19 @@ textarea.seq-input {
       let attempt = 0;
       while (attempt < 3) {
         attempt++;
-        const resp = await fetchWithTimeout(url, {
+        const resp = await fetchTextWithTimeout(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           body: JSON.stringify(bodyObj)
         }, FETCH_TIMEOUT_MS);
         if ((resp.status === 429 || (resp.status >= 500 && resp.status < 600)) && attempt < 3) {
-          const retryAfter = Number(resp.headers.get('Retry-After')) || 1.5;
+          const retryAfter = Number(resp.retryAfter) || 1.5;
           await delay(Math.min(5000, Math.max(600, retryAfter * 1000)));
           lastRequestAt = Date.now();
           continue;
         }
         if (!resp.ok) return null;
-        const text = await resp.text();
+        const text = resp.text;
         const parsed = JSON.parse(text);
         if (cacheKey) cacheSet(cacheKey, text);
         return parsed;
@@ -10319,11 +10566,18 @@ textarea.seq-input {
       if (ncbiInternal.length >= 2) {
         for (let s = 0; s <= ensExons.length - ncbiInternal.length; s++) {
           let ok = true;
+          const offset = ncbiExons[1].start - ensExons[s].cdnaStart;
           for (let k = 0; k < ncbiInternal.length; k++) {
-            if (ensExons[s + k].length !== ncbiInternal[k]) { ok = false; break; }
+            if (
+              ensExons[s + k].length !== ncbiInternal[k] ||
+              ncbiExons[1 + k].start - ensExons[s + k].cdnaStart !== offset ||
+              ncbiExons[1 + k].end - ensExons[s + k].cdnaEnd !== offset
+            ) {
+              ok = false;
+              break;
+            }
           }
           if (ok) {
-            const offset = ncbiExons[1].start - ensExons[s].cdnaStart;
             const exonShift = s - 1;
             const startIdx = Math.max(0, exonShift);
             const endIdx = Math.min(ensExons.length, exonShift + ncbiExons.length);
@@ -10384,7 +10638,7 @@ textarea.seq-input {
    * Applies optional `coordOffset`, `exonShift`, and `exonEnd` (from alignToTemplateExons) so variants on extra
    * Ensembl-only upstream 5' or downstream 3' exons never alias onto NCBI exons.
    */
-  function mapVariationsToCdnaSnps(rawVars, txInfo, mafThreshold, expectedCdnaLen, coordOffset, exonShift, exonEnd) {
+  function mapVariationsToCdnaSnps(rawVars, txInfo, mafThreshold, expectedCdnaLen, coordOffset, exonShift, exonEnd, allowCommonSetFallback) {
     if (!Array.isArray(rawVars) || !txInfo || !txInfo.exons) return [];
     const minMaf = (mafThreshold !== undefined && mafThreshold !== null && mafThreshold !== '' && Number.isFinite(Number(mafThreshold)))
       ? Number(mafThreshold)
@@ -10410,14 +10664,17 @@ textarea.seq-input {
         } else if (!v.isCommonSet) {
           // Without a numeric MAF, only retain variants guaranteed by Ensembl's 1kg_3_com common set (MAF >= 1%)
           continue;
-        } else if (minMaf > 0.01) {
+        } else if (minMaf > 0.01 && !allowCommonSetFallback) {
           continue;
         }
       }
 
+      if (v.start === null || v.start === undefined || v.start === '') continue;
       const gA = Number(v.start);
-      const gB = Number(v.end) || gA;
-      if (!Number.isFinite(gA)) continue;
+      if (!Number.isFinite(gA) || gA <= 0) continue;
+      const hasEnd = v.end !== null && v.end !== undefined && v.end !== '';
+      const gB = hasEnd ? Number(v.end) : gA;
+      if (!Number.isFinite(gB) || gB <= 0) continue;
       const gLo = Math.min(gA, gB);
       const gHi = Math.max(gA, gB);
 
@@ -10637,6 +10894,11 @@ textarea.seq-input {
       throw err;
     }
     const species = resolveSpeciesSlug(o.taxid && TAXID_TO_SPECIES[String(o.taxid)] ? String(o.taxid) : orgInput);
+    if (!species) {
+      const err = new Error('UNSUPPORTED_SPECIES');
+      err.code = 'UNSUPPORTED_SPECIES';
+      throw err;
+    }
     const mafThreshold = (o.mafThreshold !== undefined && o.mafThreshold !== null && o.mafThreshold !== '' && Number.isFinite(Number(o.mafThreshold)))
       ? Number(o.mafThreshold)
       : 0.01;
@@ -10764,9 +11026,14 @@ textarea.seq-input {
       const exonicRaw = [];
       for (let i = 0; i < rawVars.length; i++) {
         const v = rawVars[i];
-        if (!v || !v.id) continue;
-        const gLo = Math.min(Number(v.start), Number(v.end) || Number(v.start));
-        const gHi = Math.max(Number(v.start), Number(v.end) || Number(v.start));
+        if (!v || !v.id || v.start === null || v.start === undefined || v.start === '') continue;
+        const gA = Number(v.start);
+        if (!Number.isFinite(gA) || gA <= 0) continue;
+        const hasEnd = v.end !== null && v.end !== undefined && v.end !== '';
+        const gB = hasEnd ? Number(v.end) : gA;
+        if (!Number.isFinite(gB) || gB <= 0) continue;
+        const gLo = Math.min(gA, gB);
+        const gHi = Math.max(gA, gB);
         let hitsExon = false;
         for (let ei = 0; ei < validExons.length; ei++) {
           if (gLo <= validExons[ei].genomicEnd && gHi >= validExons[ei].genomicStart) {
@@ -10779,7 +11046,7 @@ textarea.seq-input {
         }
       }
 
-      // Batch-hydrate exact MAF in chunks of 200 (up to 600 IDs)
+      // Batch-hydrate exact MAF in chunks of 200 (up to 600 IDs, including species-native non-rs IDs like WBVar...)
       const uniqueIds = [];
       const seenId = new Set();
       for (let pass = 0; pass < 2; pass++) {
@@ -10787,9 +11054,10 @@ textarea.seq-input {
           const v = exonicRaw[i];
           if (pass === 0 && !v.isCommonSet) continue;
           if (pass === 1 && v.isCommonSet) continue;
-          if (/^rs\d+/i.test(v.id) && !seenId.has(v.id)) {
-            seenId.add(v.id);
-            uniqueIds.push(v.id);
+          const vid = String(v.id || '').trim();
+          if (vid && !/\s/.test(vid) && !seenId.has(vid)) {
+            seenId.add(vid);
+            uniqueIds.push(vid);
           }
         }
       }
@@ -10802,6 +11070,7 @@ textarea.seq-input {
         const hydratedMap = {};
         const chunkSize = 200;
         let anySuccess = false;
+        let succeededCount = 0;
         for (let off = 0; off < idsToHydrate.length; off += chunkSize) {
           const batch = idsToHydrate.slice(off, off + chunkSize);
           try {
@@ -10814,6 +11083,7 @@ textarea.seq-input {
             if (mafMap && typeof mafMap === 'object') {
               Object.assign(hydratedMap, mafMap);
               anySuccess = true;
+              succeededCount += batch.length;
             } else {
               mafHydrationFailed = true;
             }
@@ -10822,7 +11092,7 @@ textarea.seq-input {
           }
         }
         if (!anySuccess) mafHydrationFailed = true;
-        hydratedVariantCount = idsToHydrate.length;
+        hydratedVariantCount = succeededCount;
         for (let i = 0; i < exonicRaw.length; i++) {
           const info = hydratedMap[exonicRaw[i].id];
           if (info && info.MAF !== undefined && info.MAF !== null && info.MAF !== '') {
@@ -10833,15 +11103,16 @@ textarea.seq-input {
             }
           }
         }
-        if (anySuccess && !useHumanCommonSet && mafThreshold > 0 && numericMafCount === 0) {
-          mafUnavailableForSpecies = true;
-        }
+      }
+      // Flag MAF unavailability whenever exonic variants exist for a non-human species and none yielded a numeric MAF
+      if (!useHumanCommonSet && mafThreshold > 0 && exonicRaw.length > 0 && numericMafCount === 0 && !mafHydrationFailed) {
+        mafUnavailableForSpecies = true;
       }
 
-      // If MAF POST hydration failed (e.g. file:// CORS preflight) while mafThreshold > 0.01,
-      // fall back to effective 0.01 common-set filtering instead of silently dropping 100% of SNPs
-      const effectiveMaf = (mafHydrationFailed && useHumanCommonSet && mafThreshold > 0.01) ? 0.01 : mafThreshold;
-      snps = mapVariationsToCdnaSnps(exonicRaw, txInfo, effectiveMaf, expectedCdnaLen, alignment.coordOffset, alignment.exonShift, endExon);
+      // If MAF POST hydration partially/fully failed while mafThreshold > 0.01, keep strict mafThreshold for
+      // variants that DID get a hydrated numeric MAF and only allow unhydrated 1kg_3_com common-set fallback
+      const allowCommonSetFallback = !!(mafHydrationFailed && useHumanCommonSet && mafThreshold > 0.01);
+      snps = mapVariationsToCdnaSnps(exonicRaw, txInfo, mafThreshold, expectedCdnaLen, alignment.coordOffset, alignment.exonShift, endExon, allowCommonSetFallback);
     }
 
     return Object.assign({}, txInfo, {
@@ -10925,7 +11196,12 @@ textarea.seq-input {
   let seqSearchMatches = [];
   let seqSearchIdx = -1;
   let seqSearchActiveRange = null; // { start0, end0 }
+  let seqSearchLastQuery = '';
+  let seqSearchLastRc = true;
+  let seqSearchLastJump = null; // { start, end }
+  let seqSearchStatusKind = null; // 'jump' | 'hit' | 'nohit' | null
   let seqSearchTimer = null;
+  let lastNcbiSearchHits = [];
   let workspaceGen = 0;
   let ncbiReqSeq = 0;
   let ensemblReqSeq = 0;
@@ -10988,27 +11264,32 @@ textarea.seq-input {
     if (diag) diag.innerHTML = '';
   }
 
-  function clearExternalAnnotations(keepResults) {
-    workspaceGen++;
+  function resetPendingFetchesUI() {
     ncbiReqSeq++; // Cancel any in-flight NCBI fetch
     uploadReqSeq++; // Cancel any in-flight FileReader
-    currentNcbiRecord = null;
-    currentEnsemblInfo = null;
-    siblingIsoforms = [];
+    lastNcbiSearchHits = [];
     const fetchBtn = $('#btnNcbiFetch');
     if (fetchBtn) {
       fetchBtn.disabled = false;
       fetchBtn.textContent = I18n.t('ncbiBtnFetch');
     }
-    const annBox = $('#ncbiAnnotationBox');
-    if (annBox) {
-      annBox.classList.add('hidden');
-      annBox.innerHTML = '';
-    }
     const resBox = $('#ncbiSearchResults');
     if (resBox) {
       resBox.classList.add('hidden');
       resBox.innerHTML = '';
+    }
+  }
+
+  function clearExternalAnnotations(keepResults) {
+    workspaceGen++;
+    resetPendingFetchesUI();
+    currentNcbiRecord = null;
+    currentEnsemblInfo = null;
+    siblingIsoforms = [];
+    const annBox = $('#ncbiAnnotationBox');
+    if (annBox) {
+      annBox.classList.add('hidden');
+      annBox.innerHTML = '';
     }
     if (!keepResults) {
       invalidateDesignResults();
@@ -11024,7 +11305,14 @@ textarea.seq-input {
       const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
       if (raw) {
         const arr = JSON.parse(raw);
-        if (Array.isArray(arr)) projectHistory = arr;
+        if (Array.isArray(arr)) {
+          projectHistory = arr.filter(p => p && typeof p === 'object' && typeof p.id === 'string' && p.id.trim()).map(p => Object.assign({}, p, {
+            name: typeof p.name === 'string' && p.name.trim() ? p.name : 'Untitled',
+            pinned: !!p.pinned,
+            rawSequence: typeof p.rawSequence === 'string' ? p.rawSequence : '',
+            params: (p.params && typeof p.params === 'object') ? p.params : {}
+          }));
+        }
       }
     } catch (e) {}
     updateHistoryBadge();
@@ -11161,7 +11449,13 @@ textarea.seq-input {
       const raw = localStorage.getItem(CART_STORAGE_KEY);
       if (raw) {
         const arr = JSON.parse(raw);
-        if (Array.isArray(arr)) primerCart = arr;
+        if (Array.isArray(arr)) {
+          primerCart = arr.filter(it => it && typeof it === 'object' && typeof it.sequence === 'string' && it.sequence.trim().length > 0).map((it, i) => Object.assign({}, it, {
+            id: typeof it.id === 'string' && it.id ? it.id : `cart_${Date.now()}_${i}`,
+            name: typeof it.name === 'string' && it.name.trim() ? it.name : `Primer_${i + 1}`,
+            sequence: it.sequence.trim()
+          }));
+        }
       }
     } catch (e) {}
     updateCartBadge();
@@ -11301,9 +11595,14 @@ textarea.seq-input {
     const ncbiBusy = $('#btnNcbiFetch') && $('#btnNcbiFetch').disabled;
     const ensBtnBefore = $('#ncbiAnnotationBox') && $('#ncbiAnnotationBox').querySelector('#btnEnsemblEnrich');
     const ensBusy = !!(ensBtnBefore && ensBtnBefore.disabled);
+    const isoBtnBefore = $('#ncbiAnnotationBox') && $('#ncbiAnnotationBox').querySelector('#btnLoadIsoforms');
+    const isoBusy = !!(isoBtnBefore && isoBtnBefore.disabled);
 
     $$('[data-i18n]').forEach(el => {
-      if (ncbiBusy && el.id === 'btnNcbiFetch') return;
+      if (ncbiBusy && el.id === 'btnNcbiFetch') {
+        el.textContent = I18n.t('ncbiFetching');
+        return;
+      }
       const key = el.getAttribute('data-i18n');
       if (key) el.textContent = I18n.t(key);
     });
@@ -11319,11 +11618,20 @@ textarea.seq-input {
     });
 
     updateSeqStats();
+    refreshSeqSearchStatusText();
+    const ncbiResBox = $('#ncbiSearchResults');
+    if (ncbiResBox && !ncbiResBox.classList.contains('hidden') && lastNcbiSearchHits.length) {
+      renderNcbiSearchHits(lastNcbiSearchHits);
+    }
     if (currentNcbiRecord) {
       renderNcbiAnnotationBox();
       if (ensBusy) {
         const eb = $('#ncbiAnnotationBox').querySelector('#btnEnsemblEnrich');
         if (eb) { eb.disabled = true; eb.textContent = I18n.t('ensFetching'); }
+      }
+      if (isoBusy) {
+        const ib = $('#ncbiAnnotationBox').querySelector('#btnLoadIsoforms');
+        if (ib) ib.disabled = true;
       }
     }
     if (lastResult) {
@@ -11332,9 +11640,15 @@ textarea.seq-input {
         openStructureModal(lastResult, structModalIdx);
       }
     }
-    if (checkSubMode === 'multiplex' && lastMultiplexResult) renderMultiplexResults(lastMultiplexResult);
-    else if (lastCheckResult) renderCheckResults(lastCheckResult);
-    if (!$('#cartModal').classList.contains('hidden')) renderCartModal();
+    if (checkSubMode === 'multiplex') {
+      if (lastMultiplexResult) renderMultiplexResults(lastMultiplexResult);
+    } else if (lastCheckResult) {
+      renderCheckResults(lastCheckResult);
+    }
+    if (!$('#cartModal').classList.contains('hidden')) {
+      renderCartModal();
+      updateResuspCalc();
+    }
     if (!$('#historyModal').classList.contains('hidden')) renderHistoryModal();
   }
 
@@ -11415,7 +11729,42 @@ textarea.seq-input {
   }
 
   function writeParamsToForm(p) {
-    const merged = Object.assign({}, Engine.DEFAULT_PARAMS, p || {});
+    const src = (p && typeof p === 'object') ? Object.assign({}, p) : {};
+    // Infer pickLeft/pickRight/pickInternal from task when omitted in partial JSON/settings import
+    if (src.task) {
+      if (src.task === 'pick_left_only') {
+        if (src.pickLeft === undefined) src.pickLeft = true;
+        if (src.pickRight === undefined) src.pickRight = false;
+        if (src.pickInternal === undefined) src.pickInternal = false;
+      } else if (src.task === 'pick_right_only') {
+        if (src.pickLeft === undefined) src.pickLeft = false;
+        if (src.pickRight === undefined) src.pickRight = true;
+        if (src.pickInternal === undefined) src.pickInternal = false;
+      } else if (src.task === 'pick_internal_only' || src.task === 'pick_hyb_probe_only') {
+        if (src.pickLeft === undefined) src.pickLeft = false;
+        if (src.pickRight === undefined) src.pickRight = false;
+        if (src.pickInternal === undefined) src.pickInternal = true;
+      } else if (src.task === 'pick_pcr_primers_and_hyb_probe') {
+        if (src.pickLeft === undefined) src.pickLeft = true;
+        if (src.pickRight === undefined) src.pickRight = true;
+        if (src.pickInternal === undefined) src.pickInternal = true;
+      } else if (src.task === 'pick_pcr_primers') {
+        if (src.pickLeft === undefined) src.pickLeft = true;
+        if (src.pickRight === undefined) src.pickRight = true;
+        if (src.pickInternal === undefined) src.pickInternal = false;
+      }
+    }
+    // Resolve polymerase buffer defaults before merging DEFAULT_PARAMS so partial settings like {"polymerase":"neb_q5"} match engine math
+    const polyDefaults = (src.polymerase && src.polymerase !== 'custom' && Engine.POLYMERASE_PROFILES && Engine.POLYMERASE_PROFILES[src.polymerase])
+      ? {
+          saltFormula: Engine.POLYMERASE_PROFILES[src.polymerase].saltFormula,
+          saltMonovalent: Engine.POLYMERASE_PROFILES[src.polymerase].saltMonovalent,
+          saltDivalent: Engine.POLYMERASE_PROFILES[src.polymerase].saltDivalent,
+          dntpConc: Engine.POLYMERASE_PROFILES[src.polymerase].dntpConc,
+          dnaConc: Engine.POLYMERASE_PROFILES[src.polymerase].dnaConc
+        }
+      : {};
+    const merged = Object.assign({}, Engine.DEFAULT_PARAMS, polyDefaults, src);
     $('#pProductRange').value = merged.productSizeRanges;
     $('#pOptProduct').value = merged.optProductSize;
     $('#pMinSize').value = merged.minSize;
@@ -11600,7 +11949,7 @@ textarea.seq-input {
         labels.push('');
       }
     }
-    gutter.textContent = labels.join('\n') || '1';
+    gutter.textContent = (labels.join('\n') || '1') + '\n';
     gutter.scrollTop = ta.scrollTop;
     updateSeqBackdrop();
   }
@@ -11841,6 +12190,25 @@ textarea.seq-input {
     }
   }
 
+  function refreshSeqSearchStatusText() {
+    const statusEl = $('#seqSearchStatus');
+    if (!statusEl || statusEl.classList.contains('hidden')) return;
+    if (seqSearchStatusKind === 'nohit') {
+      statusEl.textContent = I18n.t('seqSearchNoHit');
+    } else if (seqSearchStatusKind === 'jump' && seqSearchLastJump) {
+      statusEl.textContent = I18n.t('seqJumpInfo', seqSearchLastJump);
+    } else if (seqSearchStatusKind === 'hit' && seqSearchMatches.length && seqSearchIdx >= 0 && seqSearchMatches[seqSearchIdx]) {
+      const hit = seqSearchMatches[seqSearchIdx];
+      statusEl.textContent = I18n.t('seqSearchHitInfo', {
+        idx: seqSearchIdx + 1,
+        total: seqSearchMatches.length,
+        strand: hit.strand,
+        start: hit.start0 + 1,
+        end: hit.end0 + 1
+      });
+    }
+  }
+
   function executeSeqSearch(stepDir, focusEditor) {
     const queryRaw = ($('#inputSeqSearch').value || '').trim();
     const statusEl = $('#seqSearchStatus');
@@ -11850,6 +12218,9 @@ textarea.seq-input {
       seqSearchMatches = [];
       seqSearchIdx = -1;
       seqSearchActiveRange = null;
+      seqSearchLastQuery = '';
+      seqSearchLastJump = null;
+      seqSearchStatusKind = null;
       statusEl.classList.add('hidden');
       statusEl.classList.remove('no-hit');
       updateSeqBackdrop();
@@ -11861,6 +12232,9 @@ textarea.seq-input {
       seqSearchMatches = [];
       seqSearchIdx = -1;
       seqSearchActiveRange = null;
+      seqSearchLastQuery = queryRaw;
+      seqSearchLastJump = null;
+      seqSearchStatusKind = 'nohit';
       statusEl.textContent = I18n.t('seqSearchNoHit');
       statusEl.classList.remove('hidden');
       statusEl.classList.add('no-hit');
@@ -11883,6 +12257,9 @@ textarea.seq-input {
       seqSearchMatches = [];
       seqSearchIdx = -1;
       seqSearchActiveRange = { start0: n1 - 1, end0: n2 - 1 };
+      seqSearchLastQuery = queryRaw;
+      seqSearchLastJump = { start: n1, end: n2 };
+      seqSearchStatusKind = 'jump';
       const rawStart = rawMap[n1 - 1];
       const rawEnd = rawMap[n2 - 1] + 1;
       updateSeqBackdrop();
@@ -11902,6 +12279,9 @@ textarea.seq-input {
       seqSearchMatches = [];
       seqSearchIdx = -1;
       seqSearchActiveRange = null;
+      seqSearchLastQuery = queryRaw;
+      seqSearchLastJump = null;
+      seqSearchStatusKind = 'nohit';
       statusEl.textContent = I18n.t('seqSearchNoHit');
       statusEl.classList.remove('hidden');
       statusEl.classList.add('no-hit');
@@ -11912,6 +12292,11 @@ textarea.seq-input {
     const hasIupac = /[^ATGC]/.test(motif);
 
     const includeRc = $('#chkSeqSearchRc').checked;
+    const queryChanged = (queryRaw !== seqSearchLastQuery) || (includeRc !== seqSearchLastRc);
+    seqSearchLastQuery = queryRaw;
+    seqSearchLastRc = includeRc;
+    seqSearchLastJump = null;
+
     const matches = [];
     const MAX_SEARCH_MATCHES = 2000;
 
@@ -11948,6 +12333,7 @@ textarea.seq-input {
     if (!matches.length) {
       seqSearchIdx = -1;
       seqSearchActiveRange = null;
+      seqSearchStatusKind = 'nohit';
       statusEl.textContent = I18n.t('seqSearchNoHit');
       statusEl.classList.remove('hidden');
       statusEl.classList.add('no-hit');
@@ -11955,14 +12341,15 @@ textarea.seq-input {
       return;
     }
 
-    if (stepDir === 0) {
-      seqSearchIdx = 0;
+    if (stepDir === 0 || queryChanged || seqSearchIdx < 0) {
+      seqSearchIdx = stepDir < 0 ? (matches.length - 1) : 0;
     } else {
       seqSearchIdx = (seqSearchIdx + stepDir + matches.length) % matches.length;
     }
 
     const hit = matches[seqSearchIdx];
     seqSearchActiveRange = { start0: hit.start0, end0: hit.end0 };
+    seqSearchStatusKind = 'hit';
     const rawStart = rawMap[hit.start0];
     const rawEnd = rawMap[hit.end0] + 1;
     updateSeqBackdrop();
@@ -11997,7 +12384,10 @@ textarea.seq-input {
 
     if (!$('#inputSeqId').dataset.userEdited) {
       if (parsed.id) {
-        $('#inputSeqId').value = parsed.id;
+        const preferredId = (currentNcbiRecord && currentNcbiRecord.geneSymbol && parsed.id === currentNcbiRecord.accession)
+          ? `${currentNcbiRecord.geneSymbol}_${currentNcbiRecord.accession}`
+          : parsed.id;
+        $('#inputSeqId').value = preferredId;
       } else if (!currentNcbiRecord && (!lastResult || !lastResult.parsed || seq !== lastResult.parsed.sequence)) {
         $('#inputSeqId').value = '';
       }
@@ -12053,12 +12443,11 @@ textarea.seq-input {
       return;
     }
     const val = ta.value;
-    // Prevent wrapping across a leading FASTA header line ('>Name ...', even after leading blank lines)
+    // Prevent wrapping across a leading FASTA header line ('>Name ...', including its trailing newline)
     const firstNonWs = val.search(/\S/);
     if (firstNonWs >= 0 && val[firstNonWs] === '>') {
       const headerEnd = val.indexOf('\n', firstNonWs);
-      const headerLimit = headerEnd === -1 ? val.length : headerEnd;
-      if (start < headerLimit) {
+      if (headerEnd === -1 || start <= headerEnd) {
         showToast(I18n.t('wrapHeaderBlocked'));
         return;
       }
@@ -12074,6 +12463,9 @@ textarea.seq-input {
     seqSearchMatches = [];
     seqSearchIdx = -1;
     seqSearchActiveRange = null;
+    seqSearchLastQuery = '';
+    seqSearchLastJump = null;
+    seqSearchStatusKind = null;
     if (clearInput && $('#inputSeqSearch')) $('#inputSeqSearch').value = '';
     const st = $('#seqSearchStatus');
     if (st) {
@@ -12217,7 +12609,7 @@ textarea.seq-input {
         else ns -= delta;
       }
       const newLen = ne - ns + 1;
-      if (ns < 0 || ne >= seqLen || newLen < 10 || newLen > 50) return null;
+      if (ns < 0 || ne >= seqLen || newLen < 10 || (newLen > 60 && delta > 0)) return null;
       return { start: ns, end: ne };
     };
 
@@ -14179,8 +14571,12 @@ textarea.seq-input {
     const syncCustomOrgVisibility = (selEl, wrapEl, inputEl) => {
       const isCustom = selEl.value === '__custom__';
       wrapEl.classList.toggle('hidden', !isCustom);
-      if (isCustom && !inputEl.value && !isKnownOrg) {
-        inputEl.value = cfg.organism || '';
+      if (isCustom && !inputEl.value) {
+        const liveCfg = Ncbi.getConfig();
+        const liveIsKnown = Ncbi.ORGANISMS.some(it => it.value !== '__custom__' && it.value === liveCfg.organism);
+        if (!liveIsKnown && liveCfg.organism) {
+          inputEl.value = liveCfg.organism;
+        }
       }
     };
 
@@ -14295,7 +14691,11 @@ textarea.seq-input {
     });
 
     document.addEventListener('focusin', (e) => {
-      const target = e.target && e.target.closest ? e.target.closest('[data-tip-i18n], [data-tip]') : null;
+      let target = e.target && e.target.closest ? e.target.closest('[data-tip-i18n], [data-tip]') : null;
+      if (!target && e.target && e.target.id) {
+        const safeId = (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(e.target.id) : e.target.id.replace(/["\\]/g, '\\$&');
+        target = document.querySelector(`label[for="${safeId}"][data-tip-i18n], label[for="${safeId}"][data-tip]`);
+      }
       if (target) showTip(target);
     });
 
@@ -14348,6 +14748,7 @@ textarea.seq-input {
   }
 
   function renderNcbiSearchHits(hits) {
+    lastNcbiSearchHits = Array.isArray(hits) ? hits.slice() : [];
     const box = $('#ncbiSearchResults');
     const head = `<div style="padding:6px 10px;font-size:11.5px;color:var(--text-muted);border-bottom:1px solid var(--border);">${escapeHtml(I18n.t('ncbiSelectTranscript', { n: hits.length }))}</div>`;
     const rows = hits.map(h => `
@@ -14812,7 +15213,7 @@ textarea.seq-input {
       $$('.mode-tab')[0].click();
     }
     workspaceGen++;
-    ncbiReqSeq++;
+    resetPendingFetchesUI();
     invalidateDesignResults();
     const parsedSeq = Engine.parseSequenceInput(p.rawSequence || '').sequence;
     currentNcbiRecord = p.ncbiRecord ? Object.assign({}, p.ncbiRecord, { sequence: p.ncbiRecord.sequence || parsedSeq }) : null;
@@ -15021,8 +15422,19 @@ textarea.seq-input {
       setDropdownOpen(willOpen);
       if (willOpen && ddMenu) {
         ddMenu.classList.remove('align-left');
+        ddMenu.style.left = '';
+        ddMenu.style.right = '';
         const rect = ddMenu.getBoundingClientRect();
-        if (rect.left < 8) ddMenu.classList.add('align-left');
+        if (rect.left < 8) {
+          ddMenu.classList.add('align-left');
+          const rect2 = ddMenu.getBoundingClientRect();
+          if (rect2.right > window.innerWidth - 8) {
+            const ddRect = dd.getBoundingClientRect();
+            const desiredLeft = Math.max(8, window.innerWidth - rect2.width - 8);
+            ddMenu.style.left = Math.round(desiredLeft - ddRect.left) + 'px';
+            ddMenu.style.right = 'auto';
+          }
+        }
       }
     });
     document.addEventListener('click', () => setDropdownOpen(false));
@@ -15047,7 +15459,7 @@ textarea.seq-input {
 
     const applyParsedGenBankRecord = (rec, fromPaste) => {
       workspaceGen++;
-      ncbiReqSeq++;
+      resetPendingFetchesUI();
       invalidateDesignResults();
       clearRegionAndFixedInputs();
       resetSeqSearchState(true);
@@ -15453,6 +15865,10 @@ textarea.seq-input {
         if (currentNcbiRecord) renderNcbiAnnotationBox();
         updateRegionStatsBadge();
         updateSeqBackdrop();
+        if (currentMode === 'check') {
+          if (checkSubMode === 'multiplex' && lastMultiplexResult) runMultiplexCheck();
+          else if (checkSubMode === 'single' && lastCheckResult) runCheckPrimers();
+        }
         showToast(I18n.t('settingsLoadedToast'));
       };
       reader.readAsText(file);
@@ -15833,9 +16249,25 @@ textarea.seq-input {
         return;
       }
       closeCartModal();
-      $$('.mode-tab').forEach(t => { if (t.dataset.mode === 'check') t.click(); });
-      $$('[data-ctab]').forEach(t => { if (t.dataset.ctab === 'multiplex') t.click(); });
       $('#chkMultiplexInput').value = serializeCartForMultiplex();
+      // Switch cleanly to Check -> Multiplex without triggering stale auto-reruns on prior inputs
+      currentMode = 'check';
+      checkSubMode = 'multiplex';
+      $$('.mode-tab').forEach(t => {
+        const active = t.dataset.mode === 'check';
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      $('#viewDesign').classList.add('hidden');
+      $('#viewCheck').classList.remove('hidden');
+      $$('[data-ctab]').forEach(t => {
+        const active = t.dataset.ctab === 'multiplex';
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      $('#ctab-single').classList.add('hidden');
+      $('#ctab-multiplex').classList.remove('hidden');
+      $('#btnCheckDemo').classList.add('hidden');
       runMultiplexCheck();
     });
     $('#btnCartClear').addEventListener('click', () => {
