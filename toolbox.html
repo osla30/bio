@@ -76,6 +76,17 @@
     font-size: .78rem;
     color: var(--header-muted);
   }
+  .header-actions {
+    display: contents;
+  }
+  .top-left {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
   .top-right {
     position: absolute;
     top: 0;
@@ -84,13 +95,16 @@
     gap: 8px;
     align-items: center;
   }
-  .lang-btn {
+  .lang-btn, .lang-btn:visited {
     border: 1px solid rgba(255, 255, 255, .35);
     cursor: pointer;
     font: inherit;
     font-size: .8rem;
     font-weight: 600;
     color: #ffffff;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
     padding: 5px 12px;
     border-radius: 4px;
     background: rgba(255, 255, 255, .10);
@@ -419,7 +433,14 @@
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
   @media (max-width: 640px) {
-    .top-right { position: static; justify-content: center; margin-bottom: .75rem; }
+    .header-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: .75rem;
+    }
+    .top-left, .top-right { position: static; margin-bottom: 0; }
     header h1 { font-size: 1.35rem; }
     .search { width: 100%; }
     .tool { grid-template-columns: auto 1fr; }
@@ -440,9 +461,14 @@
 
 <header>
   <div class="header-inner">
-    <div class="top-right">
-      <button id="lang-btn" class="lang-btn" onclick="toggleLanguage()">EN / 中文</button>
-      <a href="https://osla30.github.io/bio/toolbox.png" target="_blank" rel="noopener noreferrer" class="qr-link" id="qr-link"><img src="https://osla30.github.io/bio/toolbox.png" alt="QR Code"></a>
+    <div class="header-actions">
+      <div class="top-left">
+        <a href="https://anon-guestbook.osla30.workers.dev" target="_blank" rel="noopener noreferrer" class="lang-btn" data-t="guestbook_btn">留言版</a>
+      </div>
+      <div class="top-right">
+        <button id="lang-btn" class="lang-btn" onclick="toggleLanguage()">EN / 中文</button>
+        <a href="https://osla30.github.io/bio/toolbox.png" target="_blank" rel="noopener noreferrer" class="qr-link" id="qr-link"><img src="https://osla30.github.io/bio/toolbox.png" alt="QR Code"></a>
+      </div>
     </div>
     <div class="brand">
       <span class="mascot">🧪</span>
@@ -505,6 +531,7 @@ const CATEGORIES = [
 const translations = {
   zh: {
     pageTitle: '科科計算工具箱', header_title: '科科計算工具箱',
+    guestbook_btn: '留言版',
     header_desc: '🔒 所有數據均在您本機瀏覽器上分析計算，不會上傳雲端，請安心使用',
     author_name: '我阿公都會', footer_text: '若喜歡，可自由 Donate 支持：',
     search_ph: '🔍 搜尋工具（中／英文皆可）…', no_result: '找不到符合的工具',
@@ -543,6 +570,7 @@ const translations = {
   },
   en: {
     pageTitle: 'BioToolBox', header_title: 'BioToolBox',
+    guestbook_btn: 'Guestbook',
     header_desc: '🔒 All data is calculated locally in your browser. Nothing is uploaded, so use it with peace of mind.',
     author_name: 'GrandpaCan', footer_text: 'If you find this helpful, feel free to Donate:',
     search_ph: '🔍 Search tools (EN / 中文)…', no_result: 'No matching tools found',
